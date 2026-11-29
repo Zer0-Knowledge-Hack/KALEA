@@ -1,0 +1,5 @@
+target/
+node_modules/
+# Keypairs never leave the local machine.
+*.json
+!scripts/package.json

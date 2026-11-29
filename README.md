@@ -40,6 +40,18 @@ The canonical lifecycle is `created -> escrow_locked -> fiat_sent -> released`, 
 
 Architecture: [docs/architecture.md](docs/architecture.md).
 
+## Solana (devnet)
+
+A Solana port of the escrow runs on devnet with the same lifecycle, signer rules and release split as `kalea-escrow` v1. It settles Circle devnet USDC and is an additional settlement network; the Stellar code is unchanged.
+
+| Piece | Address |
+| --- | --- |
+| Escrow program | [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://explorer.solana.com/address/EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu?cluster=devnet) |
+| Config PDA | `J7bXJ1WMfY4MUMtGzEBHaTCWyLnfGdEXdJ8hBSC2gs6g` |
+| USDC mint (devnet) | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` |
+
+Buy, sell, cancel, expiry and both dispute outcomes are verified on devnet with transaction signatures in [programs/solana-escrow/deployments/devnet.md](programs/solana-escrow/deployments/devnet.md). Build, deploy and script instructions: [programs/solana-escrow/README.md](programs/solana-escrow/README.md).
+
 ## Repository layout
 
 ```text
@@ -50,6 +62,7 @@ KALEA/
 ├── packages/
 │   └── shared/     # Shared domain types and demo data
 ├── contracts/      # Soroban escrow v1 (reward vault, insurance pending)
+├── programs/       # Solana escrow program (Anchor) and devnet scripts
 ├── legacy/         # Frozen historical prototype
 ├── brand/          # Logo and visual identity explorations
 └── docs/           # Product and technical documentation

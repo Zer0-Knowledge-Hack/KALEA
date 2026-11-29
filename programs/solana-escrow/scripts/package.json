@@ -1,0 +1,9 @@
+{
+  "name": "kalea-escrow-solana-scripts",
+  "private": true,
+  "type": "module",
+  "description": "Devnet scripts for the Kalea Solana escrow",
+  "dependencies": {
+    "@solana/kit": "8.6.0"
+  }
+}
