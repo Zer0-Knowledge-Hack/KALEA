@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Kalea Escrow Explorer</title>
+    <meta
+      name="description"
+      content="Live view of the Kalea per-order USDC escrow on Solana devnet: configuration, orders, settlement split and recent transactions."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700&family=Golos+Text:wght@400;500;600&family=Sometype+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      /* Layout: one column of instrument panels; summary strip, then config, then the order ledger, then the tx feed. */
+      :root {
+        --bg: #f3f5f7;
+        --panel: #ffffff;
+        --ink: #121a21;
+        --muted: #67737e;
+        --line: #d6dbe1;
+        --deep: #102941;
+        --on-deep: #ffffff;
+        --on-deep-muted: #9fb0c2;
+        --accent: #1e578f;
+        --apricot: #ee9e4f;
+        --ok: #2f7d4f;
+        --warn: #b7791f;
+        --bad: #c23b32;
+        --info: #2f6fd6;
+        --violet: #8f62bc;
+        --font-display: 'Funnel Display', 'Golos Text', system-ui, sans-serif;
+        --font-text: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        --font-mono: 'Sometype Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color-scheme: light;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --bg: #0b1824;
+          --panel: #102941;
+          --ink: #e8eef4;
+          --muted: #9fb0c2;
+          --line: #23405c;
+          --deep: #07111b;
+          --on-deep: #ffffff;
+          --on-deep-muted: #9fb0c2;
+          --accent: #7fb3e6;
+          --apricot: #f2b273;
+          --ok: #6cc28f;
+          --warn: #e0b060;
+          --bad: #f2998f;
+          --info: #8db4f2;
+          --violet: #c1a0e2;
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme='dark'] {
+        --bg: #0b1824;
+        --panel: #102941;
+        --ink: #e8eef4;
+        --muted: #9fb0c2;
+        --line: #23405c;
+        --deep: #07111b;
+        --on-deep: #ffffff;
+        --on-deep-muted: #9fb0c2;
+        --accent: #7fb3e6;
+        --apricot: #f2b273;
+        --ok: #6cc28f;
+        --warn: #e0b060;
+        --bad: #f2998f;
+        --info: #8db4f2;
+        --violet: #c1a0e2;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.55 var(--font-text);
+      }
+      a {
+        color: var(--accent);
+        text-underline-offset: 2px;
+      }
+      a:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--apricot);
+        outline-offset: 2px;
+      }
+      .mono {
+        font-family: var(--font-mono);
+        font-size: 0.86em;
+      }
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+      }
+      header.band {
+        background: var(--deep);
+        color: var(--on-deep);
+      }
+      header .wrap {
+        padding-block: 28px 24px;
+        display: grid;
+        gap: 14px;
+      }
+      .eyebrow {
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--on-deep-muted);
+      }
+      h1 {
+        font-family: var(--font-display);
+        font-weight: 700;
+        font-size: clamp(28px, 5vw, 40px);
+        line-height: 1.1;
+        margin: 0;
+        text-wrap: balance;
+      }
+      header p {
+        margin: 0;
+        max-width: 68ch;
+        color: var(--on-deep-muted);
+      }
+      .prog {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        align-items: center;
+      }
+      .prog a {
+        color: var(--on-deep);
+        word-break: break-all;
+      }
+      .live {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        color: var(--on-deep-muted);
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+      .dot.on {
+        background: #6cc28f;
+      }
+      main .wrap {
+        padding-block: 24px 48px;
+        display: grid;
+        gap: 24px;
+      }
+      .strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .stat {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px 16px;
+        display: grid;
+        gap: 2px;
+      }
+      .stat b {
+        font-family: var(--font-display);
+        font-size: 26px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .stat span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      section {
+        display: grid;
+        gap: 12px;
+        min-width: 0;
+      }
+      h2 {
+        font-family: var(--font-display);
+        font-weight: 500;
+        font-size: 20px;
+        margin: 0;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 14px;
+        margin: -6px 0 0;
+        max-width: 72ch;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        gap: 24px;
+      }
+      dl.kv {
+        margin: 0;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+      }
+      dl.kv dt,
+      dl.kv dd {
+        margin: 0;
+        padding: 10px 14px;
+        border-top: 1px solid var(--line);
+      }
+      dl.kv dt:first-of-type,
+      dl.kv dd:first-of-type {
+        border-top: 0;
+      }
+      dl.kv dt {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      dl.kv dd {
+        word-break: break-all;
+      }
+      .flow {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px;
+        display: grid;
+        gap: 10px;
+        font-size: 14px;
+      }
+      .flow ol {
+        margin: 0;
+        padding-left: 20px;
+        display: grid;
+        gap: 6px;
+      }
+      .split {
+        display: flex;
+        height: 10px;
+        border-radius: 5px;
+        overflow: hidden;
+        background: var(--line);
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .legend i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        margin-right: 5px;
+        vertical-align: -1px;
+      }
+      .scroll {
+        overflow-x: auto;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        min-width: 760px;
+        font-size: 14px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 10px 12px;
+        border-top: 1px solid var(--line);
+        vertical-align: top;
+      }
+      thead th {
+        border-top: 0;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      th.num {
+        text-align: right;
+      }
+      .pill {
+        display: inline-block;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid currentColor;
+        white-space: nowrap;
+      }
+      .s-escrow_locked {
+        color: var(--info);
+      }
+      .s-fiat_sent {
+        color: var(--violet);
+      }
+      .s-disputed {
+        color: var(--warn);
+      }
+      .s-released {
+        color: var(--ok);
+      }
+      .s-cancelled,
+      .s-expired {
+        color: var(--muted);
+      }
+      .ix {
+        font-family: var(--font-mono);
+        font-size: 13px;
+      }
+      .err {
+        color: var(--bad);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      button {
+        font: inherit;
+        font-size: 14px;
+        padding: 6px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--ink);
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--accent);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      footer {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      @media (max-width: 820px) {
+        .strip {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .two {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        dl.kv {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        dl.kv dd {
+          border-top: 0;
+          padding-top: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="band">
+      <div class="wrap">
+        <div class="eyebrow">Kalea · Solana devnet</div>
+        <h1>Kalea Escrow Explorer</h1>
+        <p>
+          Kalea is B2B fiat ↔ USDC ramp infrastructure for Latin America. Every order locks its USDC
+          side in a per-order escrow before anyone moves fiat. This page reads the escrow program
+          directly from Solana devnet; nothing here is cached or simulated.
+        </p>
+        <div class="prog">
+          <span class="eyebrow">Program</span>
+          <a
+            class="mono"
+            id="prog-link"
+            href="https://explorer.solana.com/address/EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu?cluster=devnet"
+            target="_blank"
+            rel="noopener"
+            >EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu</a
+          >
+          <span class="live"
+            ><span class="dot" id="dot"></span><span id="status">Connecting to devnet…</span></span
+          >
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <div class="wrap">
+        <div class="strip" aria-label="Summary">
+          <div class="stat"><b id="n-orders">–</b><span>Orders on-chain</span></div>
+          <div class="stat"><b id="n-released">–</b><span>Released to the recipient</span></div>
+          <div class="stat">
+            <b id="v-reward">–</b><span>USDC in the merchant reward vault</span>
+          </div>
+          <div class="stat"><b id="v-insurance">–</b><span>USDC in the insurance fund</span></div>
+        </div>
+
+        <div class="two">
+          <section>
+            <h2>Configuration</h2>
+            <p class="sub">
+              The config PDA <span class="mono">["config"]</span>, decoded from its account data.
+            </p>
+            <dl class="kv" id="config">
+              <dt>Status</dt>
+              <dd class="muted">Loading…</dd>
+            </dl>
+          </section>
+          <section>
+            <h2>How an order settles</h2>
+            <p class="sub">Canonical lifecycle, enforced by the program.</p>
+            <div class="flow">
+              <ol>
+                <li><b>lock</b>: the USDC provider locks the fixed total in a PDA vault.</li>
+                <li>
+                  <b>mark_paid</b>: the fiat payer marks the local payment as sent, with a receipt
+                  hash.
+                </li>
+                <li>
+                  <b>release</b>: the fiat recipient confirms; one instruction pays the split and
+                  closes the vault.
+                </li>
+              </ol>
+              <div class="muted">
+                Exits: <b>cancel</b> before fiat is sent, <b>expire</b> after the payment timeout,
+                <b>dispute</b> to freeze until the arbiter resolves.
+              </div>
+              <div class="split" aria-hidden="true">
+                <span style="flex: 1000; background: var(--accent)"></span>
+                <span style="flex: 15; background: var(--apricot)"></span>
+                <span style="flex: 1; background: var(--ok)"></span>
+              </div>
+              <div class="legend">
+                <span><i style="background: var(--accent)"></i>Recipient amount</span>
+                <span><i style="background: var(--apricot)"></i>Merchant reward 1.5% (cap 3%)</span>
+                <span><i style="background: var(--ok)"></i>Insurance 0.1% (cap 0.5%)</span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section>
+          <div class="row">
+            <h2>Orders</h2>
+            <button id="refresh" type="button">Refresh</button>
+          </div>
+          <p class="sub">
+            Every order PDA <span class="mono">["order", depositor, external_ref]</span> owned by
+            the program, newest deadline first. Amounts in USDC.
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Status</th>
+                  <th>Side</th>
+                  <th class="num">Recipient</th>
+                  <th class="num">Reward</th>
+                  <th class="num">Insurance</th>
+                  <th>Depositor → recipient</th>
+                  <th>Payment deadline</th>
+                </tr>
+              </thead>
+              <tbody id="orders">
+                <tr>
+                  <td colspan="8" class="muted">Loading orders from devnet…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section>
+          <h2>Recent transactions</h2>
+          <p class="sub">
+            The latest program transactions, labelled with the instruction from their logs.
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Instruction</th>
+                  <th>Signature</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody id="txs">
+                <tr>
+                  <td colspan="4" class="muted">Loading transactions…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <footer>
+          Data from <span class="mono">api.devnet.solana.com</span>. Test USDC only (Circle devnet
+          mint). Source:
+          <a
+            href="https://github.com/Zer0-Knowledge-Hack/KALEA/tree/main/programs/solana-escrow"
+            target="_blank"
+            rel="noopener"
+            >programs/solana-escrow</a
+          >.
+        </footer>
+      </div>
+    </main>
+
+    <script>
+      const RPC = 'https://api.devnet.solana.com';
+      const PROGRAM = 'EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu';
+      const CONFIG = 'J7bXJ1WMfY4MUMtGzEBHaTCWyLnfGdEXdJ8hBSC2gs6g';
+      const ORDER_DISC = [134, 173, 223, 185, 77, 86, 28, 51];
+      const CONFIG_DISC = [155, 12, 170, 224, 30, 250, 204, 130];
+      const STATUS = ['escrow_locked', 'fiat_sent', 'disputed', 'released', 'cancelled', 'expired'];
+      const DECIMALS = 6;
+      const $ = (id) => document.getElementById(id);
+
+      const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+      function b58(bytes) {
+        let n = 0n;
+        for (const b of bytes) n = n * 256n + BigInt(b);
+        let s = '';
+        while (n > 0n) {
+          s = B58[Number(n % 58n)] + s;
+          n /= 58n;
+        }
+        for (const b of bytes) {
+          if (b !== 0) break;
+          s = '1' + s;
+        }
+        return s;
+      }
+      const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+      const u64 = (d, o) => new DataView(d.buffer, d.byteOffset).getBigUint64(o, true);
+      const i64 = (d, o) => new DataView(d.buffer, d.byteOffset).getBigInt64(o, true);
+      const sameBytes = (d, ref) => ref.every((b, i) => d[i] === b);
+      const usdc = (v) =>
+        (Number(v) / 10 ** DECIMALS).toLocaleString('en-US', { maximumFractionDigits: 6 });
+      const short = (a) => a.slice(0, 4) + '…' + a.slice(-4);
+      const explorer = (kind, v) => `https://explorer.solana.com/${kind}/${v}?cluster=devnet`;
+      const link = (kind, v, text) =>
+        `<a class="mono" href="${explorer(kind, v)}" target="_blank" rel="noopener" title="${v}">${text ?? short(v)}</a>`;
+      const when = (unix) =>
+        unix
+          ? new Date(Number(unix) * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
+          : '–';
+
+      async function rpc(method, params) {
+        const res = await fetch(RPC, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        });
+        const j = await res.json();
+        if (j.error) throw new Error(j.error.message);
+        return j.result;
+      }
+
+      function decodeConfig(d) {
+        if (!sameBytes(d, CONFIG_DISC)) throw new Error('Unexpected config account data');
+        let o = 8;
+        const key = () => b58(d.subarray(o, (o += 32)));
+        const admin = key();
+        const hasPending = d[o++] === 1;
+        const pending = hasPending ? key() : null;
+        return {
+          admin,
+          pending,
+          arbiter: key(),
+          operator: key(),
+          mint: key(),
+          reward: key(),
+          insurance: key(),
+          paused: d[o] === 1,
+        };
+      }
+
+      function decodeOrder(d) {
+        const key = (o) => b58(d.subarray(o, o + 32));
+        return {
+          depositor: key(8),
+          recipient: key(40),
+          merchant: key(72),
+          recipientAmount: u64(d, 104),
+          reward: u64(d, 112),
+          insurance: u64(d, 120),
+          paymentDeadline: i64(d, 128),
+          status: STATUS[d[184]] ?? 'unknown',
+        };
+      }
+
+      async function tokenBalance(account) {
+        const r = await rpc('getTokenAccountBalance', [account]);
+        return r.value.uiAmountString;
+      }
+
+      function renderConfig(c) {
+        const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+        $('config').innerHTML =
+          row(
+            'State',
+            c.paused
+              ? '<span class="pill s-disputed">Paused</span>'
+              : '<span class="pill s-released">Accepting orders</span>',
+          ) +
+          row('Admin', link('address', c.admin, c.admin)) +
+          row('Arbiter', link('address', c.arbiter, c.arbiter)) +
+          row('Operator', link('address', c.operator, c.operator)) +
+          row('USDC mint', link('address', c.mint, c.mint)) +
+          row('Reward vault', link('address', c.reward, c.reward)) +
+          row('Insurance fund', link('address', c.insurance, c.insurance)) +
+          (c.pending ? row('Pending admin', link('address', c.pending, c.pending)) : '');
+      }
+
+      function renderOrders(orders) {
+        $('n-orders').textContent = orders.length;
+        $('n-released').textContent = orders.filter((o) => o.status === 'released').length;
+        if (!orders.length) {
+          $('orders').innerHTML = '<tr><td colspan="8" class="muted">No orders yet.</td></tr>';
+          return;
+        }
+        orders.sort((a, b) => Number(b.paymentDeadline - a.paymentDeadline));
+        $('orders').innerHTML = orders
+          .map((o) => {
+            const side = o.merchant === o.depositor ? 'Buy' : 'Sell';
+            return `<tr>
+              <td>${link('address', o.pubkey)}</td>
+              <td><span class="pill s-${o.status}">${o.status.replace('_', ' ')}</span></td>
+              <td>${side}</td>
+              <td class="num">${usdc(o.recipientAmount)}</td>
+              <td class="num">${usdc(o.reward)}</td>
+              <td class="num">${usdc(o.insurance)}</td>
+              <td>${link('address', o.depositor)} → ${link('address', o.recipient)}</td>
+              <td class="muted">${when(o.paymentDeadline)}</td>
+            </tr>`;
+          })
+          .join('');
+      }
+
+      async function loadTxs() {
+        const sigs = await rpc('getSignaturesForAddress', [PROGRAM, { limit: 12 }]);
+        // The public RPC rate limits bursts, so fetch in small batches and retry once.
+        const getTx = async (sig) => {
+          const params = [sig, { maxSupportedTransactionVersion: 1, commitment: 'confirmed' }];
+          try {
+            return await rpc('getTransaction', params);
+          } catch {
+            await new Promise((r) => setTimeout(r, 1200));
+            return rpc('getTransaction', params);
+          }
+        };
+        const txs = [];
+        for (let i = 0; i < sigs.length; i += 4) {
+          txs.push(
+            ...(await Promise.all(
+              sigs.slice(i, i + 4).map((s) => getTx(s.signature).catch(() => null)),
+            )),
+          );
+        }
+        const rows = await Promise.all(
+          sigs.map(async (s, idx) => {
+            let ix = '–';
+            try {
+              const tx = txs[idx];
+              const logs = tx?.meta?.logMessages ?? [];
+              const hit = logs.find((l) => l.startsWith('Program log: Instruction: '));
+              if (hit)
+                ix = hit
+                  .replace('Program log: Instruction: ', '')
+                  .replace(/([a-z])([A-Z])/g, '$1_$2')
+                  .toLowerCase();
+              else if (logs.some((l) => l.includes('BPFLoaderUpgradeab1e'))) ix = 'deploy';
+            } catch {
+              /* keep the row without a label */
+            }
+            return `<tr>
+              <td class="muted">${when(s.blockTime)}</td>
+              <td class="ix">${ix}</td>
+              <td>${link('tx', s.signature, s.signature.slice(0, 10) + '…' + s.signature.slice(-6))}</td>
+              <td>${s.err ? '<span class="err">Failed</span>' : 'Success'}</td>
+            </tr>`;
+          }),
+        );
+        $('txs').innerHTML =
+          rows.join('') || '<tr><td colspan="4" class="muted">No transactions yet.</td></tr>';
+      }
+
+      async function load() {
+        $('dot').classList.remove('on');
+        $('status').textContent = 'Reading devnet…';
+        try {
+          const cfgInfo = await rpc('getAccountInfo', [CONFIG, { encoding: 'base64' }]);
+          const cfg = decodeConfig(fromB64(cfgInfo.value.data[0]));
+          renderConfig(cfg);
+
+          const [accounts, reward, insurance] = await Promise.all([
+            rpc('getProgramAccounts', [
+              PROGRAM,
+              {
+                encoding: 'base64',
+                filters: [{ memcmp: { offset: 0, bytes: b58(Uint8Array.from(ORDER_DISC)) } }],
+              },
+            ]),
+            tokenBalance(cfg.reward),
+            tokenBalance(cfg.insurance),
+          ]);
+          $('v-reward').textContent = reward;
+          $('v-insurance').textContent = insurance;
+          renderOrders(
+            accounts.map((a) => ({ pubkey: a.pubkey, ...decodeOrder(fromB64(a.account.data[0])) })),
+          );
+
+          $('dot').classList.add('on');
+          $('status').textContent = 'Live on devnet · updated ' + new Date().toLocaleTimeString();
+          loadTxs().catch(() => {
+            $('txs').innerHTML =
+              '<tr><td colspan="4" class="err">Could not load transactions. The public RPC may be rate limiting; try Refresh.</td></tr>';
+          });
+        } catch (e) {
+          $('status').textContent =
+            'Could not reach devnet: ' + e.message + '. Try Refresh in a few seconds.';
+        }
+      }
+
+      $('refresh').addEventListener('click', load);
+      load();
+    </script>
+  </body>
+</html>

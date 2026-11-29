@@ -10,7 +10,7 @@ export const ptBr: Dictionary = {
   meta: {
     title: 'Kalea · Infraestrutura de rampas de stablecoins para empresas da LATAM',
     description:
-      'Uma única API para rampas de entrada e de saída entre moeda local e stablecoins, e pagamentos via QR na América Latina, com cotações fixas com tudo incluído, trilhos locais e liquidação on-chain. Ao vivo na testnet da Stellar.',
+      'Uma única API para rampas de entrada e de saída entre moeda local e stablecoins, e pagamentos via QR na América Latina, com cotações fixas com tudo incluído, trilhos locais e liquidação on-chain. Ao vivo na devnet da Solana e na testnet da Stellar.',
     ogImageAlt: 'Logo da Kalea sobre uma rua em perspectiva',
   },
   nav: {
@@ -26,7 +26,7 @@ export const ptBr: Dictionary = {
     language: 'Idioma',
   },
   hero: {
-    status: 'Primeira rede ao vivo — USDC na testnet da Stellar',
+    status: 'Redes ao vivo — USDC na devnet da Solana e na testnet da Stellar',
     lines: [
       ['Rampas', 'para', 'empresas', 'da', 'LATAM.'],
       ['Sem', 'complicação.'],
@@ -87,7 +87,7 @@ export const ptBr: Dictionary = {
     mergeFiat: 'Fiat · trilhos locais',
     mergeCoin: 'Stablecoin · on-chain',
     mergeOrder: 'Uma ordem',
-    note: 'Hoje em testnet: o contrato de escrow na Soroban já está implantado, e a API ainda simula o ciclo de vida do pedido enquanto é integrada.',
+    note: 'Hoje em redes de teste: o programa de escrow na Solana (devnet) e o contrato de escrow na Soroban (testnet) já estão implantados, e a API ainda simula o ciclo de vida do pedido enquanto é integrada.',
   },
   quote: {
     eyebrow: 'Cotação ao vivo',
@@ -121,11 +121,12 @@ export const ptBr: Dictionary = {
     headline: 'Trilhos locais, uma única integração.',
     sub: 'Feita para suportar USDC e USDT em blockchains EVM e não EVM.',
     columns: ['País', 'Moeda', 'Trilhos', 'Status'],
-    legend: 'Ao vivo: corredor de demonstração com preços na testnet da Stellar.',
+    legend:
+      'Ao vivo: corredor de demonstração com preços, liquidado na devnet da Solana e na testnet da Stellar.',
     networksLabel: 'Stablecoins e redes',
     live: 'Ao vivo',
     next: 'Em breve',
-    liveAsset: 'USDC na Stellar',
+    liveAsset: 'USDC na Solana e na Stellar',
     liveNote: 'Hoje, em testnet.',
     nextGroups: [
       { label: 'Stablecoins', items: 'USDT' },
@@ -182,7 +183,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Quais redes e stablecoins vocês suportam?',
-          a: 'Hoje, USDC na testnet da Stellar. A Kalea foi feita para suportar USDC e USDT em redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) e não EVM (Solana, Tron); essas vêm a seguir.',
+          a: 'Hoje, USDC na devnet da Solana, onde o programa de escrow está ao vivo, e na testnet da Stellar. A Kalea foi feita para suportar USDC e USDT em redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) e Tron; essas vêm a seguir.',
         },
         {
           q: 'Quais países são atendidos?',
@@ -224,7 +225,7 @@ export const ptBr: Dictionary = {
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',
-    status: 'Ao vivo na testnet da Stellar · mais redes em breve',
+    status: 'Ao vivo na devnet da Solana e na testnet da Stellar · mais redes em breve',
     brand: 'Marca',
     github: 'GitHub',
   },
