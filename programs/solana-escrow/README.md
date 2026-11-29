@@ -59,8 +59,22 @@ node flows.mjs <end-user-keypair.json> buy sell cancel dispute-release dispute-r
 
 The end-user key needs a little SOL (it pays the order rent on a sell) and a USDC token account. Test USDC comes from <https://faucet.circle.com> (Solana Devnet).
 
+## Tests
+
+The integration tests load the built SBF artifact into LiteSVM and exercise the same lifecycle as
+the Soroban host tests: buy and sell releases, cancel, expiry, both dispute outcomes, signer and
+state checks, paused exits, duplicate references and amount caps.
+
+```sh
+cd programs/solana-escrow
+cargo build-sbf
+cargo test
+```
+
+`cargo build-sbf` must run before the tests because they load `target/deploy/kalea_escrow.so`.
+The CI job in #44 is expected to run both commands.
+
 ## Pending
 
-- Program tests (LiteSVM) that mirror the Soroban host tests.
 - A CI job, an Anchor workspace and IDL-based clients, which the Solana toolchain issue covers.
 - Reward vault and insurance fund programs; today both are plain token accounts, as on Soroban testnet.
