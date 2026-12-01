@@ -4,7 +4,7 @@ import { RAILS } from '../../lib/catalog';
 import { joinList, useTranslations, type Locale } from '../../i18n';
 import Highlight from '../ornaments/Highlight.astro';
 import LaneUnderline from '../ornaments/LaneUnderline.astro';
-import RoadArrow from '../ornaments/RoadArrow.astro';
+import Icon from '../ui/Icon.astro';
 import { container, eyebrowLight, h2, sectionY } from './styles';
 
 interface Props {
@@ -21,14 +21,19 @@ const liveRails = featured
 
 // Each road marking says what the statement does: one straight path, many local routes, one turn on-chain.
 const statements = [
-  { arrow: 'straight', title: copy.api.title, body: copy.api.body },
-  { arrow: 'split', title: copy.rails.title, body: `${joinList(liveRails, t.and)}.` },
-  { arrow: 'turn', title: copy.settlement.title, body: copy.settlement.body },
+  { arrow: 'straight', icon: 'api', title: copy.api.title, body: copy.api.body },
+  {
+    arrow: 'split',
+    icon: 'rails',
+    title: copy.rails.title,
+    body: `${joinList(liveRails, t.and)}.`,
+  },
+  { arrow: 'turn', icon: 'shield', title: copy.settlement.title, body: copy.settlement.body },
 ] as const;
 const audiences = copy.audiences;
 ---
 
-<section id="product" class="bg-white text-ink">
+<section id="product" class="bg-surface text-ink">
   <div class:list={[container, sectionY]}>
     <div class="grid gap-8 lg:grid-cols-12 lg:items-end">
       <div class="lg:col-span-7">
@@ -44,22 +49,28 @@ const audiences = copy.audiences;
       </p>
     </div>
 
-    <ol class="mt-20 grid gap-12 sm:grid-cols-3 sm:gap-8">
+    <ol class="mt-8 grid gap-3 sm:mt-12 sm:grid-cols-3 sm:gap-4">
       {statements.map((s, i) => (
-        <li data-reveal style={`--delay:${i * 0.08}s`} class="border-t border-ink pt-6">
-          <div class="flex items-start justify-between">
+        <li
+          data-reveal
+          style={`--delay:${i * 0.08}s`}
+          class="rounded-2xl border border-line bg-white p-5 shadow-[0_8px_24px_-12px_rgba(16,41,65,0.18)]"
+        >
+          <div class="flex items-center justify-between">
+            <span class="grid size-11 place-items-center rounded-full bg-ocean-100 text-ocean">
+              <Icon name={s.icon} class="size-5" />
+            </span>
             <span class="font-mono text-xs text-muted">0{i + 1}</span>
-            <RoadArrow kind={s.arrow} class="size-12 text-ocean" />
           </div>
-          <h3 class="mt-6 text-2xl sm:mt-10 font-semibold tracking-tight">{s.title}</h3>
-          <p class="mt-2 max-w-[28ch] text-ink/75">{s.body}</p>
+          <h3 class="mt-4 text-lg font-semibold tracking-tight sm:text-xl">{s.title}</h3>
+          <p class="mt-1.5 max-w-[34ch] text-[15px] text-ink/75">{s.body}</p>
         </li>
       ))}
     </ol>
 
-    <div class="mt-20 grid gap-4 border-t border-line pt-6 lg:grid-cols-12">
+    <div class="mt-10 grid gap-4 border-t border-line pt-6 sm:mt-20 lg:grid-cols-12">
       <p class:list={[eyebrowLight, 'lg:col-span-3']}>{copy.audienceLabel}</p>
-      <ul class="flex flex-wrap gap-x-10 gap-y-3 font-display text-xl font-semibold tracking-tight sm:text-2xl lg:col-span-9">
+      <ul class="flex flex-wrap gap-x-8 gap-y-2 sm:gap-x-10 sm:gap-y-3 font-display text-lg font-semibold tracking-tight sm:text-2xl lg:col-span-9">
         {audiences.map((a) => (
           <li>{a}</li>
         ))}

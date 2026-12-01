@@ -4,6 +4,8 @@ import Base from '../../layouts/Base.astro';
 import type { Locale } from '../../i18n';
 import Nav from './Nav.astro';
 import Hero from './Hero.astro';
+import About from './About.astro';
+import Examples from './Examples.astro';
 import Value from './Value.astro';
 import HowItWorks from './HowItWorks.astro';
 import Quote from './Quote.astro';
@@ -13,6 +15,7 @@ import Pricing from './Pricing.astro';
 import Faq from './Faq.astro';
 import Cta from './Cta.astro';
 import Footer from './Footer.astro';
+import ScrollTop from './ScrollTop.astro';
 
 interface Props {
   locale: Locale;
@@ -25,8 +28,10 @@ const { locale } = Astro.props;
   <Nav locale={locale} />
   <main>
     <Hero locale={locale} />
+    <About locale={locale} />
     <Value locale={locale} />
     <HowItWorks locale={locale} />
+    <Examples locale={locale} />
     <Quote locale={locale} />
     <Coverage locale={locale} />
     <Developers locale={locale} />
@@ -35,6 +40,7 @@ const { locale } = Astro.props;
     <Cta locale={locale} />
   </main>
   <Footer locale={locale} />
+  <ScrollTop locale={locale} />
 </Base>
 
 <script>

@@ -24,6 +24,12 @@ export const ptBr: Dictionary = {
     menu: 'Menu',
     home: 'Página inicial da Kalea',
     language: 'Idioma',
+    top: 'Voltar ao topo',
+    close: 'Fechar menu',
+    more: 'Mais',
+    about: 'O que é a Kalea',
+    examples: 'Exemplos',
+    tabHow: 'Como',
   },
   hero: {
     status: 'Redes ao vivo — USDC na devnet da Solana e na testnet da Stellar',
@@ -34,6 +40,40 @@ export const ptBr: Dictionary = {
     sub: 'Uma única API para rampas de entrada, rampas de saída e pagamentos via QR em toda a América Latina.',
     primary: 'Obtenha acesso à API',
     secondary: 'Agende uma demo',
+    welcome: 'Bem-vindo à Kalea',
+    welcomeSub: 'Rampas fiat e USDC para o seu produto, com uma única API.',
+    card: {
+      recent: 'Ordens de exemplo',
+      orders: [
+        { title: 'Pix · Brasil', detail: 'On-ramp · BRL', amount: '+181.55 USDC' },
+        { title: 'SPEI · México', detail: 'Off-ramp · MXN', amount: '−50.00 USDC' },
+        { title: 'Yape · Peru', detail: 'Pagamento · PEN', amount: '+27.00 USDC' },
+      ],
+      label: 'Cotação de exemplo',
+      pays: 'O usuário paga',
+      receives: 'O usuário recebe',
+      note: 'Valores ilustrativos · testnet',
+    },
+  },
+  about: {
+    eyebrow: 'O que é a Kalea',
+    headline: 'Adicione rampas de USDC ao seu produto com uma única API.',
+    body: 'A Kalea é infraestrutura para empresas, não um app de consumo. Você chama a API, seu usuário paga ou recebe dinheiro local e o USDC é liquidado on-chain.',
+    pillars: [
+      {
+        title: 'Você integra',
+        body: 'Wallets, SaaS e provedores de checkout incorporam on-ramps, off-ramps e pagamentos QR com uma única API.',
+      },
+      {
+        title: 'Parceiros locais movem o fiat',
+        body: 'Parceiros de liquidez independentes movem o fiat local com o seu usuário a partir de suas próprias contas bancárias ou fintech. A Kalea nunca custodia fiat local.',
+      },
+      {
+        title: 'O USDC é liquidado on-chain',
+        body: 'A Kalea liquida somente USDC por meio de um escrow por ordem na Solana e na Stellar, com cotações fixas tudo incluído.',
+      },
+    ],
+    cta: 'Ver exemplos reais',
   },
   value: {
     eyebrow: 'Produto',
@@ -88,6 +128,44 @@ export const ptBr: Dictionary = {
     mergeCoin: 'Stablecoin · on-chain',
     mergeOrder: 'Uma ordem',
     note: 'Hoje em redes de teste: o programa de escrow na Solana (devnet) e o contrato de escrow na Soroban (testnet) já estão implantados, e a API ainda simula o ciclo de vida do pedido enquanto é integrada.',
+  },
+  examples: {
+    eyebrow: 'Exemplos reais',
+    headline: 'Veja como as equipes usam.',
+    sub: 'Três cenários, uma API. Os valores são ilustrativos.',
+    try: 'Teste na cotação demo',
+    items: [
+      {
+        tag: 'On-ramp',
+        title: 'Wallet no Brasil',
+        body: 'Uma wallet permite que os usuários adicionem USDC pagando com Pix.',
+        steps: [
+          'O usuário paga 1.000 BRL via Pix',
+          'Cotação fixa tudo incluído, USDC bloqueado em escrow',
+          'O usuário recebe 181.55 USDC',
+        ],
+      },
+      {
+        tag: 'Off-ramp',
+        title: 'Fintech no México',
+        body: 'Uma fintech permite que os clientes saquem seu USDC para uma conta bancária.',
+        steps: [
+          'O cliente envia 50 USDC',
+          'Um parceiro local paga MXN via SPEI',
+          'O escrow libera o USDC',
+        ],
+      },
+      {
+        tag: 'Pagamento',
+        title: 'Checkout no Peru',
+        body: 'Um checkout permite que os compradores paguem com Yape enquanto o lojista liquida em USDC.',
+        steps: [
+          'O comprador paga 100 PEN via Yape',
+          'Cotação fixa tudo incluído, USDC bloqueado em escrow',
+          'O lojista recebe USDC',
+        ],
+      },
+    ],
   },
   quote: {
     eyebrow: 'Cotação ao vivo',
@@ -148,6 +226,11 @@ export const ptBr: Dictionary = {
     docs: 'Leia a documentação',
     key: 'Solicite uma chave de API',
     response: 'Resposta',
+    apiTitle: 'API em 1 minuto',
+    tabRequest: 'Requisição',
+    tabs: 'Exemplo de API',
+    copy: 'Copiar',
+    copied: 'Copiado',
     caption: 'Preços de demonstração em testnet · valores ilustrativos',
   },
   pricing: {

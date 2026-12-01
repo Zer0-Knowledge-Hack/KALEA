@@ -1,0 +1,78 @@
+---
+import Icon from '../ui/Icon.astro';
+import type { IconName } from '../ui/icons';
+import { useTranslations, type Locale } from '../../i18n';
+import { container, eyebrowLight, h2, sectionY } from './styles';
+
+interface Props {
+  locale: Locale;
+}
+
+const copy = useTranslations(Astro.props.locale).examples;
+// One icon per step of each scenario (same order as the copy).
+const stepIcons: IconName[][] = [
+  ['fiat', 'lock', 'wallet'],
+  ['coins', 'fiat', 'release'],
+  ['fiat', 'lock', 'building'],
+];
+const tagIcons: IconName[] = ['wallet', 'building', 'quote'];
+---
+
+<!-- Real-world scenarios: the same API in three corridors. Amounts are illustrative. -->
+<section id="examples" class="bg-surface text-ink">
+  <div class:list={[container, sectionY]}>
+    <p class={eyebrowLight}>{copy.eyebrow}</p>
+    <h2 class:list={[h2, 'mt-4 max-w-2xl']}>{copy.headline}</h2>
+    <p class="mt-3 max-w-xl text-base text-ink/75 sm:text-lg">{copy.sub}</p>
+
+    <ul class="mt-8 grid gap-4 md:grid-cols-3">
+      {copy.items.map((item, i) => (
+        <li
+          data-reveal
+          style={`--delay:${i * 0.08}s`}
+          class="flex flex-col rounded-2xl border border-line bg-white p-5 shadow-[0_8px_24px_-14px_rgba(16,41,65,0.2)]"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <span class="grid size-11 place-items-center rounded-full bg-ocean-100 text-ocean">
+              <Icon name={tagIcons[i]} class="size-5" />
+            </span>
+            <span class="rounded-full bg-apricot-100 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.12em] text-ink">
+              {item.tag}
+            </span>
+          </div>
+          <h3 class="mt-4 text-lg font-semibold tracking-tight">{item.title}</h3>
+          <p class="mt-1 text-[15px] text-ink/75">{item.body}</p>
+
+          <!-- Flow: three nodes joined by a dashed line. -->
+          <ol class="relative mt-5 grid gap-4 border-t border-line pt-5">
+            <span
+              aria-hidden="true"
+              class="absolute bottom-6 left-[17px] top-9 border-l-2 border-dashed border-ocean/40"
+            />
+            {item.steps.map((step, s) => (
+              <li class="relative flex items-start gap-3">
+                <span
+                  class:list={[
+                    'relative z-10 grid size-9 shrink-0 place-items-center rounded-full',
+                    s === 2 ? 'bg-apricot text-ink' : 'bg-ocean text-white',
+                  ]}
+                >
+                  <Icon name={stepIcons[i][s]} class="size-4" />
+                </span>
+                <span class="pt-1.5 text-sm text-ink/85">{step}</span>
+              </li>
+            ))}
+          </ol>
+
+          <a
+            href="#quote"
+            class="mt-auto inline-flex items-center gap-2 pt-5 text-sm font-semibold text-ocean hover:underline"
+          >
+            {copy.try}
+            <Icon name="arrow" class="size-4" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
