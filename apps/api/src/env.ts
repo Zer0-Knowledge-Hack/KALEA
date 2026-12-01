@@ -1,5 +1,6 @@
 import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk';
-import { hashApiKey } from './auth.js';
+import { importSPKI } from 'jose';
+import { hashApiKey, isSolanaAccount } from './auth.js';
 import type { IntegratorKey, MerchantAccount } from './store.js';
 
 const network = process.env.STELLAR_NETWORK === 'public' ? 'public' : 'testnet';
@@ -22,7 +23,18 @@ function pairs(name: string, check: (value: string) => boolean): [string, string
 
 const MIN_API_KEY_LENGTH = 24;
 
+const privyAppId = process.env.PRIVY_APP_ID?.trim();
+// PEM (SPKI) public key; literal "\n" escapes are allowed so it fits on one .env line. Both values are required together.
+const privyKeyPem = process.env.PRIVY_VERIFICATION_KEY?.replaceAll('\\n', '\n').trim();
+if (Boolean(privyAppId) !== Boolean(privyKeyPem))
+  throw new Error('PRIVY_APP_ID and PRIVY_VERIFICATION_KEY must be set together');
+const privy =
+  privyAppId && privyKeyPem
+    ? { appId: privyAppId, verificationKey: await importSPKI(privyKeyPem, 'ES256') }
+    : undefined;
+
 export const env = {
+  privy,
   port: Number(process.env.PORT ?? 8787),
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
   homeDomain: process.env.HOME_DOMAIN ?? 'localhost',
@@ -39,7 +51,18 @@ export const env = {
   integratorKeys: pairs('INTEGRATOR_API_KEYS', (key) => key.length >= MIN_API_KEY_LENGTH).map(
     ([integratorId, key]): IntegratorKey => ({ integratorId, keyHash: hashApiKey(key) }),
   ),
-  merchantAccounts: pairs('MERCHANT_ACCOUNTS', (account) =>
-    StrKey.isValidEd25519PublicKey(account),
-  ).map(([merchantId, account]): MerchantAccount => ({ merchantId, account })),
+  merchantAccounts: pairs('MERCHANT_ACCOUNTS', (account) => StrKey.isValidEd25519PublicKey(account))
+    .map(([merchantId, account]): MerchantAccount => ({ merchantId, account }))
+    // Privy users are linked by their DID (did:privy:...), the stable id inside the verified access token.
+    .concat(
+      pairs('MERCHANT_PRIVY_USERS', (did) => /^did:privy:[A-Za-z0-9]+$/.test(did)).map(
+        ([merchantId, account]): MerchantAccount => ({ merchantId, account }),
+      ),
+    )
+    // Solana wallets (base58 ed25519 public keys) signing in with a message, no third party involved.
+    .concat(
+      pairs('MERCHANT_SOLANA_ACCOUNTS', isSolanaAccount).map(
+        ([merchantId, account]): MerchantAccount => ({ merchantId, account }),
+      ),
+    ),
 };
