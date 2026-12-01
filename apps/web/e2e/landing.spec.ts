@@ -93,3 +93,24 @@ test.describe('Mobile experience (375px)', () => {
     await expect(section.locator('#code-request')).toBeHidden();
   });
 });
+
+test.describe('Welcome, explanation and desktop menu', () => {
+  test('greets the visitor and explains the product with real examples', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByText('Welcome to Kalea')).toBeVisible();
+    await expect(page.locator('#about')).toContainText('Kalea never holds local fiat');
+    await expect(page.locator('#examples li').filter({ hasText: 'Wallet in Brazil' })).toHaveCount(
+      1,
+    );
+  });
+
+  test('keeps the desktop menu fixed while scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await page.evaluate(() => window.scrollTo(0, 3000));
+    await page.evaluate(() => window.scrollTo(0, 3400));
+    const nav = page.locator('#site-nav');
+    await expect(nav).toBeInViewport();
+    await expect(nav.getByRole('link', { name: 'Examples' })).toBeVisible();
+  });
+});

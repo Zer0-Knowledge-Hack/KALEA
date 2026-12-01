@@ -26,6 +26,8 @@ export const es: Dictionary = {
     top: 'Volver arriba',
     close: 'Cerrar menú',
     more: 'Más',
+    about: 'Qué es Kalea',
+    examples: 'Ejemplos',
     tabHow: 'Cómo',
   },
   hero: {
@@ -37,12 +39,40 @@ export const es: Dictionary = {
     sub: 'Una sola API para rampas de entrada, rampas de salida y pagos QR en toda América Latina.',
     primary: 'Obtén acceso a la API',
     secondary: 'Agenda una demo',
+    welcome: 'Bienvenido a Kalea',
+    welcomeSub: 'Rampas fiat y USDC para tu producto, con una sola API.',
     card: {
+      recent: 'Órdenes de ejemplo',
+      orders: [
+        { title: 'Pix · Brasil', detail: 'On-ramp · BRL', amount: '+181.55 USDC' },
+        { title: 'SPEI · México', detail: 'Off-ramp · MXN', amount: '−50.00 USDC' },
+        { title: 'Yape · Perú', detail: 'Pago · PEN', amount: '+27.00 USDC' },
+      ],
       label: 'Cotización de ejemplo',
       pays: 'El usuario paga',
       receives: 'El usuario recibe',
       note: 'Valores ilustrativos · testnet',
     },
+  },
+  about: {
+    eyebrow: 'Qué es Kalea',
+    headline: 'Suma rampas de USDC a tu producto con una sola API.',
+    body: 'Kalea es infraestructura para empresas, no una app de consumo. Tú llamas a la API, tu usuario paga o recibe dinero local y el USDC se liquida on-chain.',
+    pillars: [
+      {
+        title: 'Tú integras',
+        body: 'Wallets, SaaS y proveedores de checkout incorporan on-ramps, off-ramps y pagos QR con una sola API.',
+      },
+      {
+        title: 'Socios locales mueven el fiat',
+        body: 'Socios de liquidez independientes mueven el fiat local con tu usuario desde sus propias cuentas bancarias o fintech. Kalea nunca custodia fiat local.',
+      },
+      {
+        title: 'El USDC se liquida on-chain',
+        body: 'Kalea liquida solo USDC mediante un escrow por orden en Solana y Stellar, con cotizaciones fijas todo incluido.',
+      },
+    ],
+    cta: 'Ver ejemplos reales',
   },
   value: {
     eyebrow: 'Producto',
@@ -97,6 +127,44 @@ export const es: Dictionary = {
     mergeCoin: 'Stablecoin · on-chain',
     mergeOrder: 'Una orden',
     note: 'Hoy en redes de prueba: el programa de escrow en Solana (devnet) y el contrato de escrow en Soroban (testnet) ya están desplegados, y la API aún simula el ciclo de vida de la orden mientras se integra.',
+  },
+  examples: {
+    eyebrow: 'Ejemplos reales',
+    headline: 'Mira cómo lo usan los equipos.',
+    sub: 'Tres escenarios, una API. Los montos son ilustrativos.',
+    try: 'Pruébalo en la cotización demo',
+    items: [
+      {
+        tag: 'On-ramp',
+        title: 'Wallet en Brasil',
+        body: 'Una wallet permite a sus usuarios sumar USDC pagando con Pix.',
+        steps: [
+          'El usuario paga 1,000 BRL con Pix',
+          'Cotización fija todo incluido, USDC bloqueado en escrow',
+          'El usuario recibe 181.55 USDC',
+        ],
+      },
+      {
+        tag: 'Off-ramp',
+        title: 'Fintech en México',
+        body: 'Una fintech permite a sus clientes retirar su USDC a una cuenta bancaria.',
+        steps: [
+          'El cliente envía 50 USDC',
+          'Un socio local paga MXN por SPEI',
+          'El escrow libera el USDC',
+        ],
+      },
+      {
+        tag: 'Pago',
+        title: 'Checkout en Perú',
+        body: 'Un checkout permite a los compradores pagar con Yape mientras el comercio liquida en USDC.',
+        steps: [
+          'El comprador paga 100 PEN con Yape',
+          'Cotización fija todo incluido, USDC bloqueado en escrow',
+          'El comercio recibe USDC',
+        ],
+      },
+    ],
   },
   quote: {
     eyebrow: 'Cotización en vivo',

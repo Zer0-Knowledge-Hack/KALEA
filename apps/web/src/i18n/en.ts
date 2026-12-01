@@ -28,6 +28,8 @@ export const en = {
     top: 'Back to top',
     close: 'Close menu',
     more: 'More',
+    about: 'What is Kalea',
+    examples: 'Examples',
     tabHow: 'How',
   },
   hero: {
@@ -40,12 +42,40 @@ export const en = {
     sub: 'One API for on-ramps, off-ramps and QR payments across Latin America.',
     primary: 'Get API access',
     secondary: 'Book a demo',
+    welcome: 'Welcome to Kalea',
+    welcomeSub: 'Fiat and USDC ramps for your product, through one API.',
     card: {
+      recent: 'Sample orders',
+      orders: [
+        { title: 'Pix · Brazil', detail: 'On-ramp · BRL', amount: '+181.55 USDC' },
+        { title: 'SPEI · Mexico', detail: 'Off-ramp · MXN', amount: '−50.00 USDC' },
+        { title: 'Yape · Peru', detail: 'Payment · PEN', amount: '+27.00 USDC' },
+      ],
       label: 'Sample quote',
       pays: 'End user pays',
       receives: 'End user receives',
       note: 'Illustrative values · testnet',
     },
+  },
+  about: {
+    eyebrow: 'What is Kalea',
+    headline: 'Add USDC ramps to your product with one API.',
+    body: 'Kalea is infrastructure for businesses, not a consumer app. You call the API, your user pays or receives local money, and USDC settles on-chain.',
+    pillars: [
+      {
+        title: 'You integrate',
+        body: 'Wallets, SaaS and checkout providers embed on-ramps, off-ramps and QR payments with a single API.',
+      },
+      {
+        title: 'Local partners move fiat',
+        body: 'Independent liquidity partners move local fiat with your user from their own bank or fintech accounts. Kalea never holds local fiat.',
+      },
+      {
+        title: 'USDC settles on-chain',
+        body: 'Kalea settles only USDC through a per-order escrow on Solana and Stellar, with fixed all-in quotes.',
+      },
+    ],
+    cta: 'See real examples',
   },
   value: {
     eyebrow: 'Product',
@@ -98,6 +128,44 @@ export const en = {
     mergeCoin: 'Stablecoin · on-chain',
     mergeOrder: 'One order',
     note: 'Test networks today: the Solana escrow program (devnet) and the Soroban escrow contract (testnet) are deployed, and the API still runs the order lifecycle as a simulation while it is wired in.',
+  },
+  examples: {
+    eyebrow: 'Real examples',
+    headline: 'See how teams use it.',
+    sub: 'Three scenarios, one API. Amounts are illustrative.',
+    try: 'Try it in the quote demo',
+    items: [
+      {
+        tag: 'On-ramp',
+        title: 'Wallet in Brazil',
+        body: 'A wallet lets users add USDC by paying with Pix.',
+        steps: [
+          'User pays 1,000 BRL via Pix',
+          'Fixed all-in quote, USDC locked in escrow',
+          'User receives 181.55 USDC',
+        ],
+      },
+      {
+        tag: 'Off-ramp',
+        title: 'Fintech in Mexico',
+        body: 'A fintech lets customers cash out their USDC to a bank account.',
+        steps: [
+          'Customer sends 50 USDC',
+          'A local partner pays out MXN via SPEI',
+          'Escrow releases the USDC',
+        ],
+      },
+      {
+        tag: 'Payment',
+        title: 'Checkout in Peru',
+        body: 'A checkout lets shoppers pay with Yape while the merchant settles in USDC.',
+        steps: [
+          'Shopper pays 100 PEN via Yape',
+          'Fixed all-in quote, USDC locked in escrow',
+          'Merchant receives USDC',
+        ],
+      },
+    ],
   },
   quote: {
     eyebrow: 'Live quote',

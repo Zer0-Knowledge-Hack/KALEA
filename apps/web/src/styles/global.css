@@ -181,9 +181,11 @@ body {
   transform: var(--from, translateY(16px));
 }
 
-/* Header hide on scroll */
-.nav-hidden {
-  transform: translateY(-90px);
+/* Header hides on scroll only where the bottom tab bar exists (below xl); desktop keeps it fixed. */
+@media (max-width: 1279px) {
+  .nav-hidden {
+    transform: translateY(-90px);
+  }
 }
 
 /* FAQ accordion (native details) */
@@ -280,7 +282,7 @@ details summary::-webkit-details-marker {
 }
 
 /* Phones and tablets: leave room for the fixed bottom tab bar. */
-@media (max-width: 1023px) {
+@media (max-width: 1279px) {
   body {
     padding-bottom: calc(3.75rem + env(safe-area-inset-bottom));
   }

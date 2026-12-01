@@ -4,6 +4,8 @@ import Base from '../../layouts/Base.astro';
 import type { Locale } from '../../i18n';
 import Nav from './Nav.astro';
 import Hero from './Hero.astro';
+import About from './About.astro';
+import Examples from './Examples.astro';
 import Value from './Value.astro';
 import HowItWorks from './HowItWorks.astro';
 import Quote from './Quote.astro';
@@ -26,8 +28,10 @@ const { locale } = Astro.props;
   <Nav locale={locale} />
   <main>
     <Hero locale={locale} />
+    <About locale={locale} />
     <Value locale={locale} />
     <HowItWorks locale={locale} />
+    <Examples locale={locale} />
     <Quote locale={locale} />
     <Coverage locale={locale} />
     <Developers locale={locale} />

@@ -4,7 +4,6 @@ import { RAILS } from '../../lib/catalog';
 import { joinList, useTranslations, type Locale } from '../../i18n';
 import Highlight from '../ornaments/Highlight.astro';
 import LaneUnderline from '../ornaments/LaneUnderline.astro';
-import RoadArrow from '../ornaments/RoadArrow.astro';
 import Icon from '../ui/Icon.astro';
 import { container, eyebrowLight, h2, sectionY } from './styles';
 
@@ -34,7 +33,7 @@ const statements = [
 const audiences = copy.audiences;
 ---
 
-<section id="product" class="bg-surface text-ink sm:bg-white">
+<section id="product" class="bg-surface text-ink">
   <div class:list={[container, sectionY]}>
     <div class="grid gap-8 lg:grid-cols-12 lg:items-end">
       <div class="lg:col-span-7">
@@ -50,24 +49,21 @@ const audiences = copy.audiences;
       </p>
     </div>
 
-    <ol class="mt-8 grid gap-3 sm:mt-20 sm:grid-cols-3 sm:gap-8">
+    <ol class="mt-8 grid gap-3 sm:mt-12 sm:grid-cols-3 sm:gap-4">
       {statements.map((s, i) => (
         <li
           data-reveal
           style={`--delay:${i * 0.08}s`}
-          class="rounded-2xl border border-line bg-white p-5 shadow-[0_8px_24px_-12px_rgba(16,41,65,0.18)] sm:rounded-none sm:border-0 sm:border-t sm:border-ink sm:bg-transparent sm:p-0 sm:pt-6 sm:shadow-none"
+          class="rounded-2xl border border-line bg-white p-5 shadow-[0_8px_24px_-12px_rgba(16,41,65,0.18)]"
         >
           <div class="flex items-center justify-between">
-            <span class="grid size-11 place-items-center rounded-full bg-ocean-100 text-ocean sm:hidden">
+            <span class="grid size-11 place-items-center rounded-full bg-ocean-100 text-ocean">
               <Icon name={s.icon} class="size-5" />
             </span>
-            <span class="font-mono text-xs text-muted sm:order-first">0{i + 1}</span>
-            <RoadArrow kind={s.arrow} class="hidden size-12 text-ocean sm:block" />
+            <span class="font-mono text-xs text-muted">0{i + 1}</span>
           </div>
-          <h3 class="mt-4 text-xl font-semibold tracking-tight sm:mt-10 sm:text-2xl">{s.title}</h3>
-          <p class="mt-1.5 max-w-[34ch] text-[15px] text-ink/75 sm:mt-2 sm:max-w-[28ch] sm:text-base">
-            {s.body}
-          </p>
+          <h3 class="mt-4 text-lg font-semibold tracking-tight sm:text-xl">{s.title}</h3>
+          <p class="mt-1.5 max-w-[34ch] text-[15px] text-ink/75">{s.body}</p>
         </li>
       ))}
     </ol>

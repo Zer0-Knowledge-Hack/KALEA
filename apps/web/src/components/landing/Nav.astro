@@ -13,8 +13,10 @@ const { locale } = Astro.props;
 const { nav } = useTranslations(locale);
 // Anchors are identical in every locale.
 const links: [string, string, IconName][] = [
+  [nav.about, '#about', 'layers'],
   [nav.product, '#product', 'product'],
   [nav.howItWorks, '#how-it-works', 'route'],
+  [nav.examples, '#examples', 'wallet'],
   [nav.coverage, '#coverage', 'globe'],
   [nav.developers, '#developers', 'code'],
   [nav.pricing, '#pricing', 'tag'],
@@ -45,10 +47,14 @@ const languages = LOCALES.map((l) => ({
     <a href={localizedPath(locale)} aria-label={nav.home} class="shrink-0">
       <Logo tone="on-dark" />
     </a>
-    <ul class="hidden gap-5 lg:flex xl:gap-7">
+    <ul class="hidden gap-1 xl:flex">
       {links.map(([t, h]) => (
         <li>
-          <a href={h} class="whitespace-nowrap text-sm text-deep-soft transition hover:text-white">
+          <a
+            href={h}
+            data-tab={h}
+            class="whitespace-nowrap rounded-lg px-2.5 py-2 text-sm text-deep-soft transition hover:bg-white/5 hover:text-white aria-[current=true]:bg-white/10 aria-[current=true]:font-medium aria-[current=true]:text-white"
+          >
             {t}
           </a>
         </li>
@@ -97,7 +103,7 @@ const languages = LOCALES.map((l) => ({
         aria-label={nav.menu}
         aria-expanded="false"
         aria-controls="nav-menu"
-        class="group grid size-10 shrink-0 place-items-center rounded-xl border border-deep-line bg-white/5 lg:hidden"
+        class="group grid size-10 shrink-0 place-items-center rounded-xl border border-deep-line bg-white/5 xl:hidden"
       >
         <Icon name="menu" class="size-5 group-aria-expanded:hidden" />
         <Icon name="close" class="hidden size-5 group-aria-expanded:block" />
@@ -107,7 +113,7 @@ const languages = LOCALES.map((l) => ({
   <div
     id="nav-menu"
     hidden
-    class="max-h-[calc(100svh-4rem)] overflow-y-auto border-t border-deep-line bg-deep px-4 pb-6 pt-3 lg:hidden"
+    class="max-h-[calc(100svh-4rem)] overflow-y-auto border-t border-deep-line bg-deep px-4 pb-6 pt-3 xl:hidden"
   >
     <ul class="grid gap-1">
       {links.map(([t, h, icon], i) => (
@@ -167,7 +173,7 @@ const languages = LOCALES.map((l) => ({
 <nav
   id="tab-bar"
   aria-label={nav.menu}
-  class="fixed inset-x-0 bottom-0 z-50 border-t border-deep-line bg-deep/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg lg:hidden"
+  class="fixed inset-x-0 bottom-0 z-50 border-t border-deep-line bg-deep/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg xl:hidden"
 >
   <ul class="mx-auto grid max-w-md grid-cols-5">
     {tabs.map(([t, h, icon]) => (
