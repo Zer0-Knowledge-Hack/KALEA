@@ -36,27 +36,69 @@ The API depends only on ports expressed in order-lifecycle terms. No port expose
 
 ```ts
 // packages/settlement (ports only, no chain SDK imports)
+
+// Server side: builds transactions, never signs them for a depositor or recipient.
 export interface SettlementPort {
   readonly chain: ChainId;
-  lockEscrow(input: LockEscrowInput): Promise<EscrowRef>;
-  markFiatSent(ref: EscrowRef, actor: AccountRef): Promise<TxRef>;
-  release(ref: EscrowRef, actor: AccountRef): Promise<TxRef>;
-  cancel(ref: EscrowRef, actor: AccountRef): Promise<TxRef>;
-  expire(ref: EscrowRef): Promise<TxRef>;
-  dispute(ref: EscrowRef, actor: AccountRef): Promise<TxRef>;
-  resolveDispute(ref: EscrowRef, outcome: 'release' | 'refund'): Promise<TxRef>;
+  buildLock(input: LockEscrowInput): Promise<UnsignedTx>;
+  buildMarkFiatSent(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
+  buildRelease(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
+  buildCancel(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
+  buildExpire(ref: EscrowRef): Promise<UnsignedTx>;
+  buildDispute(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
+  buildResolve(ref: EscrowRef, outcome: 'release' | 'refund'): Promise<UnsignedTx>;
+  submit(signed: SignedTx): Promise<TxRef>;
   watch(handler: (event: SettlementEvent) => Promise<void>): Unsubscribe;
 }
 
+// Server side: pays network fees for a transaction its owner already signed.
+export interface FeeSponsorPort {
+  readonly chain: ChainId;
+  sponsor(signed: SignedTx): Promise<SignedTx>;
+}
+
+// Server side: proves who controls an account. Authentication only, never funds.
 export interface WalletAuthPort {
   readonly chain: ChainId;
   isValidAccount(account: string): boolean;
   createChallenge(account: AccountRef): Promise<Challenge>;
   verifyChallenge(signed: SignedChallenge): Promise<AccountRef>;
 }
+
+// Client side (web app, integrator app or wallet provider): the only place a user key signs.
+export interface WalletPort {
+  readonly chain: ChainId;
+  account(): Promise<AccountRef>;
+  signTransaction(tx: UnsignedTx): Promise<SignedTx>;
+  signMessage(message: Challenge): Promise<SignedChallenge>;
+}
 ```
 
-The exact signatures are refined while the Stellar adapter is extracted. The rule they follow does not change: method names come from [order-lifecycle.md](../order-lifecycle.md).
+The exact signatures are refined while the Stellar adapter is extracted. The rules they follow do not change: method names come from [order-lifecycle.md](../order-lifecycle.md), and no server-side port receives a key that belongs to a depositor or recipient.
+
+`WalletPort` is the `WalletProvider` port from [architecture.md](../architecture.md): Freighter on Stellar, a Solana wallet adapter, or an embedded wallet provider such as Privy (#46). `FeeSponsorPort` is the relayer: Pollar fee-bump transactions (CAP-0015) on Stellar, and a sponsored fee payer on Solana. On Solana the fee payer adds its own signature, which pays the fee and authorizes no token movement.
+
+### 1a. Who signs each transition
+
+Kalea is non-custodial for USDC: it holds no key that can sign for a depositor or recipient, and no key that can send order funds anywhere other than the destinations fixed in the escrow at lock time. The API builds each transaction, the wallet of the role below signs it, and the fee sponsor pays the fee.
+
+| Transition          | Signer (both contracts)                    | Kalea's part                     |
+| ------------------- | ------------------------------------------ | -------------------------------- |
+| `lock`              | Depositor's wallet                         | Builds the transaction           |
+| `mark_paid`         | Recipient's wallet                         | Builds the transaction           |
+| `release`           | Depositor's wallet                         | Builds the transaction           |
+| `dispute`           | Depositor's or recipient's wallet; any account after the confirmation timeout | Builds the transaction; submits it after the timeout |
+| `expire`            | Any account (permissionless after timeout) | Builds and submits it            |
+| `cancel`            | Recipient's wallet, or the `operator` role | See the open decision below      |
+| `resolve`           | `arbiter` role                             | See the open decision below      |
+| Config and upgrades | `admin` role (multisig)                    | Never moves order funds          |
+
+Open decisions, to be closed in `docs/escrow-spec.md` (rollout step 4) before real settlement (step 5):
+
+- **`operator`:** both contracts currently define it as "Kalea's API key, acting for integrators", allowed to cancel before fiat is sent; a cancel can only refund the depositor. The specification decides whether the integrator holds this key instead, or whether the role is removed.
+- **`arbiter`:** who resolves disputes is still open ([order-lifecycle.md](../order-lifecycle.md), Disputes). Its key custody is decided together with that role.
+
+The SEP-10 server key (`SERVER_SIGNING_SECRET`) signs authentication challenges only; it is not an account on the escrow and moves no funds.
 
 ### 2. One adapter package per network
 
@@ -64,8 +106,8 @@ The exact signatures are refined while the Stellar adapter is extracted. The rul
 packages/
   shared/          # domain (chain-agnostic) + ChainId, AccountRef, base-unit amounts
   settlement/      # ports and ChainRegistry only
-  chain-stellar/   # Soroban client, SEP-10, Stellar event watcher
-  chain-solana/    # @solana/kit client, signed-message auth, Solana event watcher
+  chain-stellar/   # Soroban tx builder, SEP-10, fee-bump sponsor, Stellar event watcher
+  chain-solana/    # @solana/kit tx builder, signed-message auth, fee payer, Solana event watcher
 contracts/
   stellar/escrow/  # Soroban kalea-escrow v1 (moved from contracts/escrow)
   solana/escrow/   # Anchor port (moved from programs/solana-escrow)
@@ -87,11 +129,19 @@ Chain SDKs (`@stellar/stellar-sdk`, `@solana/kit`, wallet libraries) are importe
 - `Order.chain` is set at creation and never changes.
 - Merchants declare the chains they operate on; `selectMerchant` filters by chain in addition to country, rail and capacity.
 - Corridors expose the chains they support in `/v1/corridors`.
+- A merchant is one Kalea identity (`merchantId`) linked to one CAIP-10 account per chain. The link is created by proving control of the account through `WalletAuthPort`, never by matching addresses. Reputation, completion rate and capacity stay attached to `merchantId`, so they are shared across chains.
 - Cross-chain movement is out of scope (see below).
 
 ### 5. Amounts on the settlement boundary are integers in base units
 
 The off-chain domain keeps its current pricing math. Every value that crosses a port is an integer in the chain's base units (`bigint`), together with the asset's decimals. Converting to and from base units happens in one shared helper, never inside the adapters.
+
+Rounding follows the rules already in `packages/shared/src/domain.ts`, applied in the base units of the order's chain (7 decimals on Stellar, 6 for Solana USDC):
+
+- Breakdown components (merchant reward, insurance fund, integrator fee) round down.
+- The variable side of the conversion rounds against the end user by at most one base unit.
+- The quote is computed once, at order creation, in the decimals of `Order.chain`. The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
+- Sub-unit dust never crosses a port: an amount that cannot be expressed in the chain's base units is rounded by the rules above before it reaches the adapter.
 
 ### 6. One escrow specification, one contract per chain
 
@@ -101,14 +151,32 @@ The off-chain domain keeps its current pricing math. Every value that crosses a 
   - **Outside deposits:** the Solana program pays any tokens sent to an order vault from outside to the insurance fund on release, so a donation cannot block the vault from closing. The Soroban contract transfers fixed amounts only.
   - **Initialization:** on Solana only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy. On Soroban the config is set atomically by `__constructor` at deploy time.
   - **Reward vault and insurance fund:** on Solana both are plain token accounts. On Soroban, #42 turns the reward vault into a contract with 7-day vesting and arbiter slashing, and adds an insurance fund contract.
+  - **Fund isolation:** the Soroban contract holds the USDC of every order in one contract balance and tracks each order in storage. The Solana program holds each order's USDC in its own vault PDA (`["vault", order]`). A bug in Soroban accounting can affect every open order; on Solana it is limited to one vault.
+  - **Upgrades:** Soroban upgrades are time-locked (`UPGRADE_DELAY_SECS`, 3 days), so counterparties see a new wasm hash before it applies. On Solana the upgrade authority can replace the program immediately, and the same key gates `initialize`. On devnet one key holds the upgrade authority, admin, arbiter and operator roles.
+  - The specification states, for each divergence, whether it is resolved (both contracts changed) or accepted as network-specific. Before any non-devnet deployment, the Solana upgrade authority moves to a multisig and is either time-locked or made immutable, and the roles are held by separate keys.
 
 ### 7. Chain events enter the domain through `canTransition()`
 
 Each adapter observes its network and emits normalized `SettlementEvent`s. The API applies them through the existing lifecycle and `canTransition()` from `@kalea/shared`. Adapters never mutate order status directly.
 
+An event is never trusted on its own:
+
+- **Finality:** adapters emit only finalized events (Solana commitment `finalized`; on Stellar, a ledger closed by consensus, which is final).
+- **Idempotency:** each event carries `(chain, txHash, eventIndex)`. The API records applied keys and ignores a key it has already applied, so a replayed event changes nothing.
+- **Reconciliation:** before applying a transition, the API reads the escrow's on-chain state for that order through the adapter and applies the event only if the chain agrees. An event that does not match on-chain state is logged and not applied.
+- **Restarts:** each adapter persists a cursor (Stellar ledger sequence or event paging token, Solana last processed signature) after the events up to it are applied. On restart `watch` resumes from the cursor, and a periodic reconciliation of open orders recovers any event that was missed.
+
 ### 8. Wallet authentication is behind the port
 
 SEP-10 stays inside `chain-stellar`. A Solana adapter would use signed-message sign-in (for example, Sign-In With Solana / CAIP-122). The Privy embedded wallets explored for onboarding in #46 are expected to fit behind the same port: Privy would provide the wallet, and the wallet would sign the sign-in message and the escrow instructions. This is **not verified yet**: signing a sign-in message or a Kalea escrow instruction with a Privy wallet has not been tested on devnet, so Privy stays a candidate until that test passes. CAIP-122 is not adopted as the single cross-chain standard, because its current tooling covers Solana and EVM but not Stellar.
+
+Every `WalletAuthPort` implementation keeps the protections SEP-10 gives on Stellar:
+
+- A single-use, server-generated nonce, consumed on the first verification.
+- The challenge is bound to Kalea's home domain and to the CAIP-2 chain id, so a signature for another site or another network is rejected.
+- A short expiry: at most 5 minutes, the same as the SEP-10 challenge in `apps/api/src/auth.ts` (300 seconds).
+
+JWT subjects move from raw `G...` addresses to CAIP-10 (`stellar:testnet:G...`). During the migration the API accepts both forms, maps a raw `G...` subject to the Stellar network it is configured for, and issues only CAIP-10 subjects. Raw subjects stop being accepted once the tokens issued before the change have expired (JWTs currently last 24 hours).
 
 ### 9. Configuration selects enabled chains
 
@@ -120,7 +188,7 @@ SEP-10 stays inside `chain-stellar`. A Solana adapter would use signed-message s
 2. **Extract Stellar:** move SEP-10 and network config from `apps/api` into `packages/chain-stellar`. Behavior and tests stay the same.
 3. **Domain:** add `Order.chain` and merchant chain support; update `selectMerchant` and `/v1/corridors`.
 4. **Specification:** write `docs/escrow-spec.md` from the two existing contracts and record any divergence between them.
-5. **Real settlement:** replace the lifecycle simulation with `SettlementPort` calls through the Stellar adapter.
+5. **Real settlement:** replace the lifecycle simulation with transactions built by `SettlementPort`, signed through `WalletPort` and sponsored through `FeeSponsorPort` on Stellar.
 6. **Second chain:** add `chain-solana` on top of the existing Solana program. This step validates that the ports are not shaped like Stellar.
 
 Each step is a separate pull request. Moving the contracts under `contracts/<network>/` can happen in any step once no open pull request touches them.
