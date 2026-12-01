@@ -1,6 +1,7 @@
 ---
 import CrownDivider from '../ornaments/CrownDivider.astro';
 import DotRoute from '../ornaments/DotRoute.astro';
+import Icon from '../ui/Icon.astro';
 import { useTranslations, type Locale } from '../../i18n';
 import {
   CONTACT_URL,
@@ -62,18 +63,23 @@ const features = [
 <section id="developers" class="bg-deep">
   <div class:list={[container, sectionY]}>
     <CrownDivider class="text-deep-line" />
-    <p class:list={[eyebrow, 'mt-16']}>{copy.eyebrow}</p>
+    <p class:list={[eyebrow, 'mt-10 sm:mt-16']}>{copy.eyebrow}</p>
     <h2 class:list={[h2, 'mt-5']}>
       {copy.headline.main} <span class="text-deep-soft">{copy.headline.soft}</span>
     </h2>
-    <div class="mt-14 grid gap-14 lg:grid-cols-12">
+    <div class="mt-8 grid gap-10 sm:mt-14 sm:gap-14 lg:grid-cols-12">
       <div class="min-w-0 lg:col-span-5">
-        <p class="max-w-md text-lg text-deep-soft">{copy.sub}</p>
-        <ul class="mt-10 border-b border-deep-line">
+        <p class="max-w-md text-base text-deep-soft sm:text-lg">{copy.sub}</p>
+        <ul class="mt-8 grid gap-2.5 sm:mt-10">
           {features.map((f) => (
-            <li class="border-t border-deep-line py-3 text-white">
-              {f.text}
-              {f.next && <span class="text-deep-muted"> {copy.next}</span>}
+            <li class="flex items-start gap-3 rounded-xl border border-deep-line bg-deep-2 px-3.5 py-3 text-[15px] text-white">
+              <span class="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-white/10 text-apricot">
+                <Icon name={f.next ? 'layers' : 'check'} class="size-3.5" />
+              </span>
+              <span>
+                {f.text}
+                {f.next && <span class="text-deep-muted"> {copy.next}</span>}
+              </span>
             </li>
           ))}
         </ul>
@@ -89,25 +95,96 @@ const features = [
         <DotRoute class="mt-16 hidden w-full max-w-sm lg:block" />
       </div>
 
+      <!-- "API in 1 minute": tabbed request/response with copy buttons. Without JavaScript both panels stay visible. -->
       <div
         data-reveal
+        data-codetabs
         style="--from:translateY(24px)"
-        class="min-w-0 self-start border border-deep-line font-mono text-[13px] leading-relaxed lg:col-span-7"
+        class="min-w-0 self-start overflow-hidden rounded-2xl border border-deep-line bg-deep-2 font-mono shadow-[0_18px_40px_-20px_rgba(0,0,0,0.6)] lg:col-span-7"
       >
-        <div class="flex items-center gap-3 border-b border-deep-line px-5 py-3.5 text-xs">
-          <span class="font-medium text-apricot">POST</span>
-          <span class="text-white">/v1/quotes</span>
+        <div class="flex items-center justify-between gap-3 border-b border-deep-line px-4 py-3">
+          <p class="flex items-center gap-2 font-display text-sm font-semibold text-white">
+            <span class="grid size-7 place-items-center rounded-full bg-white/10 text-apricot">
+              <Icon name="api" class="size-4" />
+            </span>
+            {copy.apiTitle}
+          </p>
+          <div
+            hidden
+            data-tablist
+            aria-label={copy.tabs}
+            class="flex rounded-lg bg-white/5 p-0.5 text-xs"
+          >
+            <button
+              id="code-tab-request"
+              type="button"
+              class="rounded-md px-3 py-1.5 text-deep-soft aria-selected:bg-apricot aria-selected:font-semibold aria-selected:text-ink"
+            >
+              {copy.tabRequest}
+            </button>
+            <button
+              id="code-tab-response"
+              type="button"
+              class="rounded-md px-3 py-1.5 text-deep-soft aria-selected:bg-apricot aria-selected:font-semibold aria-selected:text-ink"
+            >
+              {copy.response}
+            </button>
+          </div>
         </div>
-        <pre class="overflow-x-auto px-5 py-4 text-deep-soft"><code><span class="text-deep-muted">X-API-Key: &lt;your_api_key&gt;
+
+        <div data-tabpanel class="min-w-0">
+          <div class="flex items-center justify-between gap-3 border-b border-deep-line px-4 py-2.5 text-xs">
+            <span class="flex min-w-0 items-center gap-2">
+              <span class="rounded bg-apricot/15 px-1.5 py-0.5 font-medium text-apricot">POST</span>
+              <span class="truncate text-white">/v1/quotes</span>
+            </span>
+            <button
+              type="button"
+              data-copy="code-request"
+              data-copy-label={copy.copy}
+              data-copied-label={copy.copied}
+              class="copy-btn items-center gap-1.5 rounded-lg border border-deep-line px-2.5 py-1.5 text-deep-soft transition active:scale-95 data-[copied]:border-apricot data-[copied]:text-apricot"
+            >
+              <Icon name="copy" class="size-3.5 [[data-copied]_&]:hidden" />
+              <Icon name="check" class="hidden size-3.5 [[data-copied]_&]:block" />
+              <span data-copy-text>{copy.copy}</span>
+            </button>
+          </div>
+          <pre
+            id="code-request"
+            tabindex="0"
+            class="select-text overflow-x-auto px-4 py-3.5 text-[12px] leading-relaxed text-deep-soft sm:text-[13px]"
+          ><code><span class="text-deep-muted">X-API-Key: &lt;your_api_key&gt;
 Content-Type: application/json</span>
 
 <Fragment set:html={highlight(request)} /></code></pre>
-        <div class="flex items-center gap-3 border-y border-deep-line px-5 py-3.5 text-xs">
-          <span class="text-white">200</span>
-          <span class="text-deep-muted">{copy.response}</span>
         </div>
-        <pre class="overflow-x-auto px-5 py-4 text-deep-soft"><code><Fragment set:html={highlight(response)} /></code></pre>
-        <p class="border-t border-deep-line px-5 py-3 text-[11px] uppercase tracking-[0.14em] text-deep-muted">
+
+        <div data-tabpanel class="min-w-0 border-t border-deep-line">
+          <div class="flex items-center justify-between gap-3 border-b border-deep-line px-4 py-2.5 text-xs">
+            <span class="flex items-center gap-2">
+              <span class="rounded bg-lime/15 px-1.5 py-0.5 font-medium text-lime">200</span>
+              <span class="text-deep-muted">{copy.response}</span>
+            </span>
+            <button
+              type="button"
+              data-copy="code-response"
+              data-copy-label={copy.copy}
+              data-copied-label={copy.copied}
+              class="copy-btn items-center gap-1.5 rounded-lg border border-deep-line px-2.5 py-1.5 text-deep-soft transition active:scale-95 data-[copied]:border-apricot data-[copied]:text-apricot"
+            >
+              <Icon name="copy" class="size-3.5 [[data-copied]_&]:hidden" />
+              <Icon name="check" class="hidden size-3.5 [[data-copied]_&]:block" />
+              <span data-copy-text>{copy.copy}</span>
+            </button>
+          </div>
+          <pre
+            id="code-response"
+            tabindex="0"
+            class="select-text overflow-x-auto px-4 py-3.5 text-[12px] leading-relaxed text-deep-soft sm:text-[13px]"
+          ><code><Fragment set:html={highlight(response)} /></code></pre>
+        </div>
+        <p class="border-t border-deep-line px-4 py-3 text-[10px] uppercase tracking-[0.14em] text-deep-muted sm:text-[11px]">
           {copy.caption}
         </p>
       </div>

@@ -25,6 +25,10 @@ export const en = {
     menu: 'Menu',
     home: 'Kalea home',
     language: 'Language',
+    top: 'Back to top',
+    close: 'Close menu',
+    more: 'More',
+    tabHow: 'How',
   },
   hero: {
     status: 'Live networks — USDC on Solana devnet and Stellar testnet',
@@ -36,6 +40,12 @@ export const en = {
     sub: 'One API for on-ramps, off-ramps and QR payments across Latin America.',
     primary: 'Get API access',
     secondary: 'Book a demo',
+    card: {
+      label: 'Sample quote',
+      pays: 'End user pays',
+      receives: 'End user receives',
+      note: 'Illustrative values · testnet',
+    },
   },
   value: {
     eyebrow: 'Product',
@@ -147,6 +157,11 @@ export const en = {
     docs: 'Read the docs',
     key: 'Request an API key',
     response: 'Response',
+    apiTitle: 'API in 1 minute',
+    tabRequest: 'Request',
+    tabs: 'API example',
+    copy: 'Copy',
+    copied: 'Copied',
     caption: 'Demo pricing on testnet · illustrative values',
   },
   pricing: {

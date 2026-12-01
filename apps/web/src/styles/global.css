@@ -103,6 +103,19 @@ body {
   );
 }
 
+/* Same chamfer, but only from sm up (phones use rounded cards). */
+@media (min-width: 640px) {
+  .cut-tr-sm {
+    clip-path: polygon(
+      0 0,
+      calc(100% - var(--cut, var(--radius-chamfer))) 0,
+      100% var(--cut, var(--radius-chamfer)),
+      100% 100%,
+      0 100%
+    );
+  }
+}
+
 /* Dusk: Deep to Ocean to Violet with an Apricot glow at the horizon. The only gradient in the system. */
 .dusk {
   background:
@@ -233,4 +246,45 @@ details summary::-webkit-details-marker {
     opacity: 1;
     transform: none;
   }
+}
+
+/* Scroll-to-top button: hidden until the page is scrolled (landing.ts toggles .is-visible). */
+.scroll-top {
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease,
+    visibility 0.25s;
+}
+.scroll-top.is-visible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  visibility: visible;
+}
+/* Hide the button while the phone menu panel is open. */
+.menu-open .scroll-top {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Copy buttons only make sense with JavaScript. */
+.copy-btn {
+  display: none;
+}
+.js .copy-btn {
+  display: inline-flex;
+}
+
+/* Phones and tablets: leave room for the fixed bottom tab bar. */
+@media (max-width: 1023px) {
+  body {
+    padding-bottom: calc(3.75rem + env(safe-area-inset-bottom));
+  }
+}
+pre {
+  max-width: 100%;
 }

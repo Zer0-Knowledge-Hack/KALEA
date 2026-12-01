@@ -24,6 +24,10 @@ export const ptBr: Dictionary = {
     menu: 'Menu',
     home: 'Página inicial da Kalea',
     language: 'Idioma',
+    top: 'Voltar ao topo',
+    close: 'Fechar menu',
+    more: 'Mais',
+    tabHow: 'Como',
   },
   hero: {
     status: 'Redes ao vivo — USDC na devnet da Solana e na testnet da Stellar',
@@ -34,6 +38,12 @@ export const ptBr: Dictionary = {
     sub: 'Uma única API para rampas de entrada, rampas de saída e pagamentos via QR em toda a América Latina.',
     primary: 'Obtenha acesso à API',
     secondary: 'Agende uma demo',
+    card: {
+      label: 'Cotação de exemplo',
+      pays: 'O usuário paga',
+      receives: 'O usuário recebe',
+      note: 'Valores ilustrativos · testnet',
+    },
   },
   value: {
     eyebrow: 'Produto',
@@ -148,6 +158,11 @@ export const ptBr: Dictionary = {
     docs: 'Leia a documentação',
     key: 'Solicite uma chave de API',
     response: 'Resposta',
+    apiTitle: 'API em 1 minuto',
+    tabRequest: 'Requisição',
+    tabs: 'Exemplo de API',
+    copy: 'Copiar',
+    copied: 'Copiado',
     caption: 'Preços de demonstração em testnet · valores ilustrativos',
   },
   pricing: {
