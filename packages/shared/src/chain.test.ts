@@ -42,6 +42,7 @@ describe('account references', () => {
   it('rejects an invalid address when formatting', () => {
     expect(() => formatAccountRef('solana:devnet', 'has space')).toThrow(TypeError);
     expect(() => formatAccountRef('solana:devnet', '')).toThrow(TypeError);
+    expect(() => formatAccountRef('solana:mainnet' as 'solana:devnet', 'a')).toThrow(TypeError);
   });
 });
 
@@ -55,6 +56,18 @@ describe('base units', () => {
   it('ignores binary floating point noise', () => {
     expect(toBaseUnits(0.1 + 0.2, 7, 'ceil')).toBe(3_000_000n);
     expect(toBaseUnits(4.35, 2, 'floor')).toBe(435n);
+  });
+
+  it('never inverts the rounding direction', () => {
+    expect(toBaseUnits(10_000_000.12345679, 7, 'floor')).toBe(100_000_001_234_567n);
+    expect(toBaseUnits(10_000_000.12345671, 7, 'ceil')).toBe(100_000_001_234_568n);
+    expect(toBaseUnits(1.999999999999999, 7, 'floor')).toBe(19_999_999n);
+    expect(toBaseUnits(1.000000000000001, 7, 'ceil')).toBe(10_000_001n);
+  });
+
+  it.each([Number.NaN, -1, 1.5, 16])('rejects %s decimals', (decimals) => {
+    expect(() => toBaseUnits(1, decimals, 'floor')).toThrow(RangeError);
+    expect(() => fromBaseUnits(1n, decimals)).toThrow(RangeError);
   });
 
   it('converts back to a decimal amount', () => {

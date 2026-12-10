@@ -2,7 +2,6 @@
  * Chain-agnostic identifiers and amounts for the settlement boundary
  * (docs/adr/0001-multichain-settlement.md, decisions 3 and 5).
  */
-import { roundTo } from './domain';
 
 /** CAIP-2 network identifiers Kalea can settle on. */
 export const CHAIN_IDS = ['stellar:testnet', 'stellar:pubnet', 'solana:devnet'] as const;
@@ -24,7 +23,8 @@ export type AccountRef = `${ChainId}:${string}`;
 const ADDRESS = /^[-.%a-zA-Z0-9]{1,128}$/;
 
 export function formatAccountRef(chain: ChainId, address: string): AccountRef {
-  if (!ADDRESS.test(address)) throw new TypeError(`Invalid account address: "${address}"`);
+  if (!isChainId(chain) || !ADDRESS.test(address))
+    throw new TypeError(`Invalid account: "${chain}:${address}"`);
   return `${chain}:${address}`;
 }
 
@@ -46,15 +46,26 @@ export interface BaseAmount {
 // Above this, a JavaScript number no longer holds every base unit exactly.
 const MAX_UNITS = 10 ** 15;
 
+function scale(decimals: number): number {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 15)
+    throw new RangeError(`Invalid decimals: ${decimals}`);
+  return 10 ** decimals;
+}
+
 /** `mode` is required so every caller states its rounding direction. */
 export function toBaseUnits(amount: number, decimals: number, mode: 'floor' | 'ceil'): bigint {
-  const factor = 10 ** decimals;
-  if (!Number.isFinite(amount) || amount < 0 || amount * factor > MAX_UNITS)
+  const scaled = amount * scale(decimals);
+  if (!Number.isFinite(amount) || amount < 0 || scaled > MAX_UNITS)
     throw new RangeError(`Amount out of range: ${amount}`);
-  return BigInt(Math.round(roundTo(amount, decimals, mode) * factor));
+  // Only the error of the multiplication itself counts as noise (4.35 * 100 = 434.99999999999994).
+  // A wider tolerance would round some amounts against the requested direction.
+  const nearest = Math.round(scaled);
+  const isNoise = Math.abs(scaled - nearest) <= scaled * Number.EPSILON * 2;
+  return BigInt(isNoise ? nearest : Math[mode](scaled));
 }
 
 export function fromBaseUnits(units: bigint, decimals: number): number {
+  const factor = scale(decimals);
   if (units < 0n || units > BigInt(MAX_UNITS)) throw new RangeError(`Units out of range: ${units}`);
-  return Number(units) / 10 ** decimals;
+  return Number(units) / factor;
 }
