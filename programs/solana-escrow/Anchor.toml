@@ -1,0 +1,10 @@
+# Only used to generate the IDL (`npm run idl`). Build with `cargo build-sbf` and deploy with `solana program deploy`; `anchor build` or `anchor deploy` would not reproduce the deployed binary.
+[workspace]
+members = ["."]
+
+[programs.devnet]
+kalea_escrow = "EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

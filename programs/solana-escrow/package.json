@@ -1,0 +1,22 @@
+{
+  "name": "kalea-escrow-solana-js",
+  "private": true,
+  "type": "module",
+  "description": "JavaScript tooling for the Kalea Solana escrow: generated client and devnet scripts",
+  "workspaces": [
+    "client",
+    "scripts"
+  ],
+  "scripts": {
+    "regen": "npm run idl && npm run generate",
+    "idl": "mkdir -p idl && anchor idl build -o idl/kalea_escrow.json && prettier --write idl/kalea_escrow.json",
+    "generate": "npm run generate --workspace client",
+    "typecheck": "npm run typecheck --workspace client"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "overrides": {
+    "prettier": "3.9.10"
+  }
+}
