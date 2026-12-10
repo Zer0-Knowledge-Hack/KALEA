@@ -35,6 +35,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # issue-gate.yml tests the base branch's copy, so test this change's copy here.
+      - run: node --test .github/scripts/issue-gate.test.js
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm typecheck

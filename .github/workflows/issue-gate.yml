@@ -5,7 +5,7 @@ name: Issue gate
 # a sticky comment listing what remains. Rules: CONTRIBUTING.md, "Closes vs Refs".
 # Logic and tests: .github/scripts/issue-gate.js. Make `Issue gate / issue-gate` a
 # required status check (repository admin). The job id and name are `issue-gate`,
-# distinct from the `gate` job of ci.yml, so the two required checks never collide.
+# distinct from the jobs of ci.yml, so required checks never collide.
 #
 # Which issues the PR closes comes from GitHub's own `closingIssuesReferences`
 # (GraphQL), not from parsing the body: it covers keyword and URL forms and issues
@@ -16,8 +16,8 @@ name: Issue gate
 # cannot edit the gate that judges it. Never check out or execute PR-controlled
 # code here (no `ref: pull_request.head.*`); the PR body, title and labels are
 # read as data inside github-script and never interpolated into a shell.
-# Consequence: a PR that changes the gate is judged and unit-tested by the
-# current base version; its new tests run once it is merged.
+# Consequence: a PR that changes the gate is judged by the current base version.
+# The `check` job of ci.yml runs the tests of the PR's own copy before it merges.
 #
 # MERGE QUEUE: `issue-gate` must also report on the queue's `merge_group` event.
 # A PR enters the queue only after this check passed on its pull request, and a
