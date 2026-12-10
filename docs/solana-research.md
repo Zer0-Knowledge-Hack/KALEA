@@ -1,6 +1,8 @@
 # Solana tooling research
 
-Research for the migration from Stellar to Solana (issue #43), for the Dev3pack Solana University Hackathon MVP. Researched on 2026-11-28 from primary sources. Versions change quickly; check the linked sources before you pin them.
+Research for the migration from Stellar to Solana (issue #43), for the Dev3pack Solana University Hackathon MVP. Researched on 2026-11-28 from primary sources.
+
+> **Dated snapshot.** This note records what was known on 2026-11-28, before the hackathon deadline. Versions change quickly, and some recommendations here were later refined. The versions that built the deployed program are in [`programs/solana-escrow/deployments/devnet.md`](../programs/solana-escrow/deployments/devnet.md) (Agave 4.4.2, Anchor 1.2.2), and the pinned toolchain is in the Docker setup from #44.
 
 ## Summary of decisions
 
@@ -23,11 +25,13 @@ Solana publishes an official MCP server.
 - Tools: `list_sections`, `get_documentation`, `Solana_Documentation_Search`, `Solana_Expert__Ask_For_Help`, and `program_autofixer` (Anchor and Pinocchio).
 - Claude Code: `claude mcp add --transport http solana-mcp https://mcp.solana.com/mcp`.
 - Cursor: `{"mcpServers":{"solanaMcp":{"url":"https://mcp.solana.com/mcp"}}}` in `.cursor/mcp.json`.
-- Agent skills from the Solana Foundation: `npx skills add solana-foundation/solana-dev-skill`.
+- Agent skills from the Solana Foundation: `npx skills add solana-foundation/solana-dev-skill`. The installer takes the default branch, which can change without review, so read the skill at a tagged release first (v2.9.0 on 2026-12-10) and note which one you installed.
 
 Privy also publishes a docs MCP server at `https://docs.privy.io/mcp`, plus `https://docs.privy.io/llms.txt`.
 
 This repository ships a project-scoped [`.mcp.json`](../.mcp.json) with both servers, so Claude Code picks them up when it opens the repo. Both endpoints answered an MCP `initialize` request with HTTP 200 on 2026-11-28.
+
+Their responses enter the agent's context, so they are a prompt-injection and supply-chain surface in a repo that holds escrow code. Treat them as read-only documentation sources: never allow their tools to run commands or edit files without review, and do not enable them in sessions that hold keypairs or secrets. Claude Code asks each contributor to approve project servers; other agents may not. [CONTRIBUTING.md](../CONTRIBUTING.md#security-rules) states the same rule.
 
 Sources: <https://mcp.solana.com/>, <https://solana.ai/>, <https://github.com/solana-foundation/solana-dev-skill>, <https://docs.privy.io/basics/get-started/using-llms.md>.
 
@@ -72,7 +76,7 @@ Privy caveats:
 
 - The docs only show SOL and SPL transfer examples. Signing a custom program instruction is inferred from the generic flow and must be confirmed with one real devnet transaction early in #46.
 - Users can export keys through the Privy API with their access token even if the app does not expose export. This is consistent with self-custody.
-- Session signers or authorization keys would let the app sign for users. Kalea must not enable them.
+- Session signers or authorization keys would let the app sign for users. Kalea must not enable them, and #46 has to check it as an acceptance criterion, not only state it.
 - Pricing and free-tier limits were not found in the docs.
 
 Rejected alternatives: Phantom Connect (its portal is "not accepting new applications at this time"), Para and Web3Auth (Solana devnet sponsorship was not documented in the pages reviewed).
@@ -96,7 +100,11 @@ Source: <https://developers.circle.com/stablecoins/usdc-contract-addresses>.
 This replaces the Stellar CAP-0015 fee-bump plan. There are two options:
 
 1. **Privy native sponsorship.** Pass `sponsor: true` on `signAndSendTransaction`, enabled per chain in the Privy dashboard. It costs network fees plus a convenience fee (amount not published).
-2. **Kalea fee payer.** The client sets a Kalea relayer key as `feePayer`, the user signs, and the backend adds the fee-payer signature and submits. Privy documents this flow. The relayer only pays fees and never controls user funds.
+2. **Kalea fee payer.** The client sets a Kalea relayer key as `feePayer`, the user signs, and the backend adds the fee-payer signature and submits. Privy documents this flow. The relayer only pays fees and never controls user funds. Because it signs whatever the backend accepts, the backend must validate each transaction before it co-signs, or anyone can make it pay for arbitrary transactions and drain its SOL:
+   - only the escrow program id and its expected instructions, with no other programs or instructions in the transaction;
+   - transaction size and compute-unit limits, and no priority fee above a fixed cap;
+   - a rate limit per caller and per account;
+   - a small SOL balance on the relayer key, topped up from elsewhere, with an alert when it runs low.
 
 Kora (a Solana Foundation paymaster) is an option for later.
 
@@ -114,6 +122,6 @@ Source: <https://docs.privy.io/wallets/gas-and-asset-management/gas/solana.md>.
 
 - **Time.** Submissions close 2026-11-29 03:00 BOT (07:00 UTC). Priority is the escrow program on devnet plus one complete buy flow.
 - **Custom program signing through Privy** is inferred, not demonstrated in the docs.
-- **Windows tooling.** Anchor 1.2.x is supported on Linux and macOS; Windows contributors need WSL2.
+- **Windows tooling.** Anchor 1.2.x and the Agave CLI are supported on Linux and macOS; Windows contributors need WSL2 or the Docker toolchain from #44.
 - **Unverified pages.** The official installer one-liner and the installation guide at <https://solana.com/docs/intro/installation> returned HTTP 429 during research. Confirm commands there while working on #44.
 - **Privy pricing** for gas sponsorship and monthly users was not found.
