@@ -50,6 +50,9 @@ codama.update(
       instruction: 'lock',
       defaultValue: pdaValueNode('order', [
         pdaSeedValueNode('depositor', accountValueNode('depositor')),
+        // `argumentValueNode('externalRef')` relies on the Anchor importer flattening
+        // `p: LockParams` into top-level arguments. If a Codama upgrade stops doing that,
+        // `lock` no longer finds `externalRef`: check the order address after upgrading.
         pdaSeedValueNode('externalRef', argumentValueNode('externalRef')),
       ]),
     },

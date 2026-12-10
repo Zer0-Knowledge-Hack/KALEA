@@ -14,7 +14,7 @@
     "typecheck": "npm run typecheck --workspace client"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=24"
   },
   "overrides": {
     "prettier": "3.9.10"
