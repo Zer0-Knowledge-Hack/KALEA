@@ -2,15 +2,16 @@ name: Contracts audit
 
 # The RustSec check reads a live advisory database, so it is not a required
 # check: a new advisory must not block unrelated pull requests. It runs when a
-# Rust workspace changes, weekly against `main`, and on demand.
+# Rust manifest or lockfile changes, weekly against `main`, and on demand.
 
 on:
   push:
     branches: [main]
     paths: &paths
-      - 'contracts/**'
-      - 'programs/**'
-      - '.github/workflows/contracts-audit.yml'
+      - 'contracts/**/Cargo.toml'
+      - 'contracts/Cargo.lock'
+      - 'programs/**/Cargo.toml'
+      - 'programs/**/Cargo.lock'
   pull_request:
     branches: [main]
     paths: *paths
