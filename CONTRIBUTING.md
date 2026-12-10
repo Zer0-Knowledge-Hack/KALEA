@@ -8,7 +8,7 @@ Every change reaches `main` through a reviewed pull request, and the maintainer 
 2. **Branch from `main`** with a typed name: `feat/<topic>`, `fix/<topic>`, `docs/<topic>` or `chore/<topic>`.
 3. **Build with tests first**, commit in small work units using [Conventional Commits](https://www.conventionalcommits.org/).
 4. **Run the checks locally**: `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @kalea/web build`.
-5. **Open a pull request** to `main`, linking the issue. CI (`check`) must pass, and the maintainer merges.
+5. **Open a pull request** to `main`, linking the issue. CI (`check`, `contracts`, `scan`) must pass, and the maintainer adds it to the merge queue, which squash-merges it.
 
 Pull requests that skip step 1 may be closed without review, even if the code is good. The issue is where scope gets agreed.
 
