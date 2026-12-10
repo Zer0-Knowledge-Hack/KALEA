@@ -128,6 +128,14 @@ Open the PR against `main`. The description is pre-filled from `.github/pull_req
 - **Notes for reviewers**: anything out of scope or requiring attention.
 - For chained PRs, **Chain context**: position, base, dependencies and a diagram that marks the current PR.
 
+### Closes vs Refs
+
+The `issue-gate` check compares the pull request with its issue:
+
+- `Closes #N`: every item under "Acceptance criteria" in the issue is ticked.
+- `Refs #N`: partial work. The check comments the items that remain.
+- A pull request that changes code must reference an issue. A maintainer can add the `no-issue` label to skip the check.
+
 ### Review and merge
 
 - `main` is protected. Every change must enter through a reviewed pull request. Direct pushes and force pushes are blocked (`allow_force_pushes: false`, `enforce_admins: true`).
