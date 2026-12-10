@@ -42,6 +42,7 @@ The web runs on port 3000 because the API only accepts browser requests from `WE
 | Path | What | Checks |
 | --- | --- | --- |
 | `packages/shared` | Domain model: corridors, rails, quotes, orders, lifecycle | `vitest` |
+| `packages/settlement` | Chain-agnostic settlement ports and chain registry | `vitest`, `tsc` |
 | `apps/api` | Hono API on Node.js: integrator `/v1`, merchant SEP-10, public demo endpoints | `vitest`, `tsc` |
 | `apps/web` | Astro static site with Preact islands | `astro check`, `astro build`, `playwright` (E2E) |
 | `contracts` | Soroban smart contracts (`kalea-escrow` v1) | `cargo test`, `stellar contract build` |

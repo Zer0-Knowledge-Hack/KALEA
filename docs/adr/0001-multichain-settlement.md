@@ -1,6 +1,6 @@
 # ADR 0001: Multichain settlement through ports and chain adapters
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-30
 - **Scope:** `packages/shared`, `apps/api`, `apps/web`, `contracts/`, `programs/`
 - **Supersedes:** issues #43, #44, #45 and #46 (Stellar-to-Solana migration plan)

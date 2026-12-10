@@ -37,6 +37,7 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure on Stellar for Latin America**.
 | Directory | Role | Stack | Testing |
 | --- | --- | --- | --- |
 | `packages/shared/` | Domain types, corridor catalogs, order lifecycle state machine | Pure TypeScript | Vitest (Unit) |
+| `packages/settlement/` | Chain-agnostic settlement ports and `ChainRegistry` (ADR 0001) | Pure TypeScript | Vitest (Unit) |
 | `apps/api/` | Integrator `/v1` API, merchant SEP-10 challenge/login, demo endpoints | Hono, Node.js, Zod | Vitest (Unit & Integration) |
 | `apps/web/` | B2B integrator landing (en, es, pt-br), interactive quote demo, brand guidelines | Astro 7 (`^7.4.7`), Preact islands, Tailwind 4 | Playwright (E2E) |
 | `contracts/` | Soroban smart contracts (`kalea-escrow` v1) | Rust (`#![no_std]`), Soroban SDK 28 | `cargo test` (Host unit tests) |
