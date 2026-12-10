@@ -701,6 +701,12 @@ fn admin_instructions_reject_other_signers() {
         kalea_escrow::instruction::SetPaused { paused: true }.data(),
     );
     assert_code(env.send(ix, &[&operator]), not_allowed);
+    let arbiter = env.arbiter.insecure_clone();
+    let ix = env.admin_ix(
+        arbiter.pubkey(),
+        kalea_escrow::instruction::SetPaused { paused: true }.data(),
+    );
+    assert_code(env.send(ix, &[&arbiter]), not_allowed);
 
     let c = env.config_state();
     assert!(!c.paused);
@@ -1640,29 +1646,68 @@ fn lock_rejects_another_mint_and_a_foreign_token_account() {
 fn pausing_blocks_new_locks_but_not_exits() {
     let mut env = Env::new();
     let (merchant, user) = (env.merchant.insecure_clone(), env.user.insecure_clone());
-    let admin = env.admin.insecure_clone();
-    let open = env.lock(&merchant, user.pubkey(), merchant.pubkey(), 40);
+    let (admin, arbiter, outsider) = (
+        env.admin.insecure_clone(),
+        env.arbiter.insecure_clone(),
+        env.outsider.insecure_clone(),
+    );
+    let (m, u) = (merchant.pubkey(), user.pubkey());
+    let cancelled = env.lock(&merchant, u, m, 40);
+    let released = env.lock(&merchant, u, m, 42);
+    let expired = env.lock(&merchant, u, m, 43);
+    let resolved_release = env.lock(&merchant, u, m, 44);
+    let resolved_refund = env.lock(&merchant, u, m, 45);
 
     let ix = env.admin_ix(
         admin.pubkey(),
         kalea_escrow::instruction::SetPaused { paused: true }.data(),
     );
     assert_ok(env.send(ix, &[&admin]));
-    let p = env.default_params(user.pubkey(), merchant.pubkey(), 41);
-    let ix = env.lock_ix(merchant.pubkey(), p);
+    let p = env.default_params(u, m, 41);
+    let ix = env.lock_ix(m, p);
     assert_code(env.send(ix, &[&merchant]), escrow(EscrowError::Paused));
 
-    // Every exit keeps working while paused.
-    let ix = env.refund_ix(Exit::Cancel, user.pubkey(), open);
+    // Pausing only stops new locks: every other instruction and every exit keeps working.
+    let ix = env.refund_ix(Exit::Cancel, u, cancelled);
     assert_ok(env.send(ix, &[&user]));
-    assert_eq!(env.balance(&env.merchant_token), START_BALANCE);
+    for order in [released, resolved_release, resolved_refund] {
+        let ix = env.mark_paid_ix(u, order);
+        assert_ok(env.send(ix, &[&user]));
+    }
+    let ix = env.settle_ix(Settle::Release, m, released);
+    assert_ok(env.send(ix, &[&merchant]));
+    for order in [resolved_release, resolved_refund] {
+        let ix = env.dispute_ix(m, order);
+        assert_ok(env.send(ix, &[&merchant]));
+    }
+    let ix = env.settle_ix(Settle::ResolveRelease, arbiter.pubkey(), resolved_release);
+    assert_ok(env.send(ix, &[&arbiter]));
+    let ix = env.refund_ix(Exit::ResolveRefund, arbiter.pubkey(), resolved_refund);
+    assert_ok(env.send(ix, &[&arbiter]));
+    env.advance(PAYMENT_TIMEOUT as i64);
+    let ix = env.refund_ix(Exit::Expire, outsider.pubkey(), expired);
+    assert_ok(env.send(ix, &[&outsider]));
+
+    for (order, status) in [
+        (cancelled, Status::Cancelled),
+        (released, Status::Released),
+        (expired, Status::Expired),
+        (resolved_release, Status::Released),
+        (resolved_refund, Status::Cancelled),
+    ] {
+        assert_eq!(env.order_state(&order).status, status);
+    }
+    assert!(env.config_state().paused);
+    // Two orders paid out; the other three came back to the merchant.
+    assert_eq!(env.balance(&env.merchant_token), START_BALANCE - 2 * TOTAL);
+    assert_eq!(env.balance(&env.user_token), START_BALANCE + 2 * AMOUNT);
 
     let ix = env.admin_ix(
         admin.pubkey(),
         kalea_escrow::instruction::SetPaused { paused: false }.data(),
     );
     assert_ok(env.send(ix, &[&admin]));
-    env.lock(&merchant, user.pubkey(), merchant.pubkey(), 41);
+    env.lock(&merchant, u, m, 41);
 }
 
 // ---------- conservation ----------
@@ -1831,8 +1876,46 @@ fn orders_and_vaults_cannot_be_swapped_or_faked() {
         anchor(AnchorError::AccountOwnedByWrongProgram),
     );
 
+    // A copy of order A's data in an account the program owns, at an address that is not
+    // the order PDA: the seeds constraint rejects it.
+    let fake = Keypair::new().pubkey();
+    env.svm
+        .set_account(fake, env.svm.get_account(&a).unwrap())
+        .unwrap();
+    let mut ix = env.settle_ix(Settle::Release, m, a);
+    ix.accounts[3] = rw(fake);
+    assert_code(
+        env.send(ix, &[&merchant]),
+        anchor(AnchorError::ConstraintSeeds),
+    );
+
     assert_eq!(env.balance(&env.vault_address(&a)), TOTAL);
     assert_eq!(env.balance(&env.vault_address(&b)), TOTAL);
+}
+
+#[test]
+fn release_fails_closed_when_the_vault_holds_less_than_the_locked_total() {
+    // Cannot happen with a supported mint, but a short vault must stop the release instead of
+    // paying a smaller split.
+    let mut env = Env::new();
+    let (merchant, user) = (env.merchant.insecure_clone(), env.user.insecure_clone());
+    let (m, u) = (merchant.pubkey(), user.pubkey());
+    let order = env.lock(&merchant, u, m, 96);
+    let ix = env.mark_paid_ix(u, order);
+    assert_ok(env.send(ix, &[&user]));
+
+    let vault = env.vault_address(&order);
+    let mut account = env.svm.get_account(&vault).unwrap();
+    let mut state = spl_token::state::Account::unpack(&account.data).unwrap();
+    state.amount = TOTAL - 1;
+    spl_token::state::Account::pack(state, &mut account.data).unwrap();
+    env.svm.set_account(vault, account).unwrap();
+
+    let ix = env.settle_ix(Settle::Release, m, order);
+    assert_code(env.send(ix, &[&merchant]), escrow(EscrowError::Overflow));
+    assert_eq!(env.order_state(&order).status, Status::FiatSent);
+    assert_eq!(env.balance(&vault), TOTAL - 1);
+    assert_eq!(env.balance(&env.user_token), START_BALANCE);
 }
 
 #[test]

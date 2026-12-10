@@ -9,7 +9,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 - **Config PDA** `["config"]`: admin (two-step transfer), arbiter, operator, USDC mint, reward vault and insurance fund token accounts, pause flag. Only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy.
 - **Order PDA** `["order", depositor, external_ref]`: fixed amounts, deadlines, status and the fiat receipt hash. `external_ref` is the off-chain order id (32 bytes), so a depositor cannot reuse a reference.
 - **Vault PDA** `["vault", order]`: a token account owned by the order PDA. It holds exactly the locked total and is closed on settlement, with the rent going back to the depositor.
-- **Token programs:** `token_interface` accounts. Supported mints are classic SPL Token USDC, or Token-2022 without the transfer-fee or transfer-hook extensions: with a transfer fee the vault receives less than the locked total and release always fails (only refunds work), and transfer hooks fail because no extra accounts are passed. Devnet uses Circle's devnet USDC (SPL Token).
+- **Token programs:** `token_interface` accounts. The supported mint is classic SPL Token USDC (devnet uses Circle's devnet USDC). A Token-2022 mint is supported only without extensions that change transfers or give someone else control of token accounts. Transfer fee and transfer hook break settlement. A permanent delegate could move vault funds. Pausable or default-frozen accounts would block every exit. Any other mint is unsupported.
 
 ## Lifecycle
 
@@ -25,7 +25,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 
 Release pays the recipient amount, the merchant reward (at most 3% of the recipient amount) and the insurance contribution (at most 0.5%) in one instruction. The minimum recipient amount is 1 USDC and both timeouts must be between 60 seconds and 7 days. After `fiat_sent` the escrow is never refunded automatically. Tokens sent to a vault from outside go to the insurance fund on release, so they cannot block the vault from closing.
 
-Admin instructions (`set_paused`, `set_roles`, `set_vaults`, `propose_admin`, `accept_admin`) never transfer tokens. Release reads the reward vault and insurance fund from the config at settlement time, so `set_vaults` also applies to orders that are already open: the admin can redirect their reward and insurance (up to 3.5% of each order, plus any tokens donated to its vault). The arbiter and the admin are trusted roles until they are held by a multisig.
+Admin instructions (`set_paused`, `set_roles`, `set_vaults`, `propose_admin`, `accept_admin`) never transfer tokens. Release reads the reward vault and insurance fund from the config at settlement time, so `set_vaults` also applies to orders that are already open: the admin can redirect their reward and insurance (up to 3.5% of each order's recipient amount, plus any tokens donated to its vault). The arbiter and the admin are trusted roles until they are held by a multisig.
 
 ## Build and deploy
 
@@ -50,9 +50,9 @@ Keypair files stay outside the repo. `.gitignore` here excludes `target/` and ev
 `tests-litesvm/` runs the built program in [LiteSVM](https://github.com/LiteSVM/litesvm). It covers:
 
 - every transition, with exact balances, deadlines, emitted events and vault rent returned to the depositor;
-- a rejection for each check in the program: wrong signer, the right key without its signature, wrong state (including every transition on settled orders), deadlines to the second, amount caps, timeouts and overflow;
-- account substitution on lock, release, every refund path and `set_vaults`, plus a vault of another mint and another program's `program_data` in `initialize`: another mint, token accounts of another owner or mint, another order's vault, an order account not owned by the program, wrong reward vault, insurance fund or rent destination;
-- admin instructions, the two-step admin transfer, role changes, pausing, tokens donated to a vault on both the release and refund paths, and fund conservation across mixed orders.
+- a rejection for each check in the program: wrong signer, the right key without its signature, wrong state (including every transition on settled orders), deadlines to the second, amount caps, timeouts and overflow, including a release that stops when the vault holds less than the locked total;
+- account substitution on lock, release, every refund path and `set_vaults`, plus a vault of another mint and another program's `program_data` in `initialize`: another mint, token accounts of another owner or mint, another order's vault, an order account not owned by the program or owned by it at an address that is not the order PDA, wrong reward vault, insurance fund or rent destination;
+- admin instructions, the two-step admin transfer, role changes, pausing (it blocks new locks while every other instruction and exit keeps working), tokens donated to a vault on both the release and refund paths, and fund conservation across mixed orders.
 
 Each rejection asserts the exact error code, so a test cannot pass because a transaction failed for another reason.
 
