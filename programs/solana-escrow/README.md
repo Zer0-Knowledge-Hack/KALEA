@@ -43,7 +43,26 @@ cargo build-sbf
 solana program deploy target/deploy/kalea_escrow.so --program-id ~/.config/solana/kalea-program.json
 ```
 
-Keypair files stay outside the repo. `.gitignore` here excludes `target/` and every JSON file except `scripts/package.json`.
+Keypair files stay outside the repo. `.gitignore` here excludes `target/`, `node_modules/` and every JSON file except the package manifests, `client/tsconfig.json` and the IDL.
+
+## IDL and client
+
+`idl/kalea_escrow.json` is the Anchor IDL of the deployed program, and `client/` is a typed [`@solana/kit`](https://github.com/anza-xyz/kit) client generated from it with [Codama](https://github.com/codama-idl/codama): instruction builders that derive the config, order and vault PDAs, account fetchers and decoders, `findOrderPda` / `findVaultPda` / `findConfigPda`, event parsers and the program's error codes. Both are generated, so never edit them by hand. `Anchor.toml` exists only so `anchor idl build` can run; the program is still built with `cargo build-sbf`, and the IDL build does not change its hash.
+
+```sh
+pnpm install         # at the repo root; client/ and scripts/ are pnpm workspace packages
+cd programs/solana-escrow
+pnpm run regen       # `pnpm run idl` (needs anchor-cli 1.2.2) then `pnpm run generate`
+pnpm run typecheck
+```
+
+`anchor-cli` 1.2.2 installs with `cargo install anchor-cli --version 1.2.2 --locked`. After a program change, run `pnpm run regen` and commit the result. On an unchanged program it produces no diff. The client is TypeScript that runs under Node's type stripping (Node 24), so the scripts and `packages/chain-solana` import it without a build step:
+
+```js
+import { getLockInstructionAsync, fetchOrder } from '@kalea/escrow-solana-client';
+```
+
+A TypeScript consumer needs `allowImportingTsExtensions` (plus `rewriteRelativeImportExtensions` if it emits JavaScript), because the generated files import each other with `.ts` extensions. Builders that take a `tokenProgram` default to classic SPL Token; pass the Token-2022 program for a Token-2022 mint.
 
 ## Tests
 
@@ -66,11 +85,12 @@ cd tests-litesvm && cargo test
 
 ## Devnet scripts
 
-`scripts/` uses `@solana/kit`. Each script simulates its transaction before sending it, and signs with `~/.config/solana/deployer.json`. The addresses at the top of each script are the devnet ones above.
+`scripts/` uses the generated client and `@solana/kit`. Each script that writes simulates its transaction before sending it, and signs with `~/.config/solana/deployer.json`. The addresses at the top of each script are the devnet ones above.
 
 ```sh
+pnpm install                   # at the repo root
 cd programs/solana-escrow/scripts
-npm install
+node read.mjs [order...]       # read-only: decodes the config and the given orders
 node initialize.mjs            # simulate only; add --send to submit
 node set-vaults.mjs <reward_vault> <insurance_fund>
 node flows.mjs <end-user-keypair.json> buy sell cancel dispute-release dispute-refund expire
@@ -81,6 +101,5 @@ The end-user key needs a little SOL (it pays the order rent on a sell) and a USD
 ## Pending
 
 - A CI job that builds the program, checks the hash above and runs `tests-litesvm`.
-- An IDL and a typed client, so the scripts stop hand-encoding instructions.
 - Moving the upgrade authority and the admin and arbiter roles to a multisig before any non-devnet deployment.
 - Reward vault and insurance fund programs; today both are plain token accounts, as on Soroban testnet.

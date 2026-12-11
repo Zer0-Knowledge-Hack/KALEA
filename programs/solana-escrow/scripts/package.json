@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Devnet scripts for the Kalea Solana escrow",
   "dependencies": {
+    "@kalea/escrow-solana-client": "workspace:*",
     "@solana/kit": "8.6.0"
   }
 }

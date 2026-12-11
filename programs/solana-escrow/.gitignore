@@ -1,5 +1,10 @@
 target/
 node_modules/
-# Keypairs never leave the local machine.
+# Keypairs never leave the local machine: every JSON file stays ignored except
+# the manifests and the IDL listed below.
 *.json
-!scripts/package.json
+!/package.json
+!/client/package.json
+!/client/tsconfig.json
+!/scripts/package.json
+!/idl/kalea_escrow.json
