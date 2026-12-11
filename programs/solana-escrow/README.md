@@ -9,7 +9,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 - **Config PDA** `["config"]`: admin (two-step transfer), arbiter, operator, USDC mint, reward vault and insurance fund token accounts, pause flag. Only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy.
 - **Order PDA** `["order", depositor, external_ref]`: fixed amounts, deadlines, status and the fiat receipt hash. `external_ref` is the off-chain order id (32 bytes), so a depositor cannot reuse a reference.
 - **Vault PDA** `["vault", order]`: a token account owned by the order PDA. It holds exactly the locked total and is closed on settlement, with the rent going back to the depositor.
-- **Token programs:** `token_interface` accounts. The supported mint is classic SPL Token USDC (devnet uses Circle's devnet USDC). A Token-2022 mint is supported only without extensions that change transfers or give someone else control of token accounts. Transfer fee and transfer hook break settlement. A permanent delegate could move vault funds. Pausable or default-frozen accounts would block every exit. Any other mint is unsupported.
+- **Token programs:** `token_interface` accounts. Only classic SPL Token USDC is supported and tested (devnet uses Circle's devnet USDC). Token-2022 mints are untested and unsupported; known risks include transfer fees and transfer hooks (settlement would not add up or would miss accounts), a permanent delegate (it could move vault funds) and frozen accounts. USDC itself has a freeze authority: if it freezes an order's vault or a payout account, that order cannot settle or refund until it is thawed.
 
 ## Lifecycle
 
@@ -72,7 +72,7 @@ A TypeScript consumer needs `allowImportingTsExtensions` (plus `rewriteRelativeI
 - every transition, with exact balances, deadlines, emitted events and vault rent returned to the depositor;
 - a rejection for each check in the program: wrong signer, the right key without its signature, wrong state (including every transition on settled orders), deadlines to the second, amount caps, timeouts and overflow, including a release that stops when the vault holds less than the locked total;
 - account substitution on lock, release, every refund path and `set_vaults`, plus a vault of another mint and another program's `program_data` in `initialize`: another mint, token accounts of another owner or mint, another order's vault, an order account not owned by the program or owned by it at an address that is not the order PDA, wrong reward vault, insurance fund or rent destination;
-- admin instructions, the two-step admin transfer, role changes, pausing (it blocks new locks while every other instruction and exit keeps working), tokens donated to a vault on both the release and refund paths, and fund conservation across mixed orders.
+- admin instructions, the two-step admin transfer, role changes, pausing (it blocks new locks; `mark_paid`, `dispute` and every exit keep working), tokens donated to a vault on both the release and refund paths, and fund conservation across mixed orders.
 
 Each rejection asserts the exact error code, so a test cannot pass because a transaction failed for another reason.
 

@@ -102,6 +102,21 @@ fn assert_code(result: TransactionResult, code: u32) {
     }
 }
 
+/// Like `assert_code`, and also checks which account Anchor blamed, for constraints that more than one
+/// account could trip with the same code.
+#[track_caller]
+fn assert_code_on(result: TransactionResult, code: u32, account: &str) {
+    let logs = match &result {
+        Err(failed) => failed.meta.logs.join("\n"),
+        Ok(_) => String::new(),
+    };
+    assert!(
+        logs.contains(&format!("caused by account: {account}.")),
+        "expected the error on account `{account}`. Logs:\n{logs}"
+    );
+    assert_code(result, code);
+}
+
 #[track_caller]
 fn assert_ok(result: TransactionResult) {
     if let Err(failed) = result {
@@ -695,18 +710,23 @@ fn admin_instructions_reject_other_signers() {
     assert_code(env.send(ix, &[&outsider]), not_allowed);
 
     // The operator and the arbiter have no admin rights either.
-    let operator = env.operator.insecure_clone();
-    let ix = env.admin_ix(
-        operator.pubkey(),
-        kalea_escrow::instruction::SetPaused { paused: true }.data(),
-    );
-    assert_code(env.send(ix, &[&operator]), not_allowed);
-    let arbiter = env.arbiter.insecure_clone();
-    let ix = env.admin_ix(
-        arbiter.pubkey(),
-        kalea_escrow::instruction::SetPaused { paused: true }.data(),
-    );
-    assert_code(env.send(ix, &[&arbiter]), not_allowed);
+    for role in [env.operator.insecure_clone(), env.arbiter.insecure_clone()] {
+        let r = role.pubkey();
+        for data in [
+            kalea_escrow::instruction::SetPaused { paused: true }.data(),
+            kalea_escrow::instruction::SetRoles {
+                arbiter: pk(r),
+                operator: pk(r),
+            }
+            .data(),
+            kalea_escrow::instruction::ProposeAdmin { new_admin: pk(r) }.data(),
+        ] {
+            let ix = env.admin_ix(r, data);
+            assert_code(env.send(ix, &[&role]), not_allowed);
+        }
+        let ix = env.set_vaults_ix(r, env.insurance_fund, env.reward_vault);
+        assert_code(env.send(ix, &[&role]), not_allowed);
+    }
 
     let c = env.config_state();
     assert!(!c.paused);
@@ -1859,9 +1879,10 @@ fn orders_and_vaults_cannot_be_swapped_or_faked() {
     // Order A with order B's vault.
     let mut ix = env.settle_ix(Settle::Release, m, a);
     ix.accounts[4] = rw(env.vault_address(&b));
-    assert_code(
+    assert_code_on(
         env.send(ix, &[&merchant]),
         anchor(AnchorError::ConstraintSeeds),
+        "vault",
     );
 
     // A copy of order A's data in an account the program does not own.
@@ -1877,16 +1898,25 @@ fn orders_and_vaults_cannot_be_swapped_or_faked() {
     );
 
     // A copy of order A's data in an account the program owns, at an address that is not
-    // the order PDA: the seeds constraint rejects it.
+    // the order PDA. The order's own seeds constraint must reject it (the vault's seeds would
+    // also fail later, so the test checks which account Anchor blamed), on release and refund.
     let fake = Keypair::new().pubkey();
     env.svm
         .set_account(fake, env.svm.get_account(&a).unwrap())
         .unwrap();
     let mut ix = env.settle_ix(Settle::Release, m, a);
     ix.accounts[3] = rw(fake);
-    assert_code(
+    assert_code_on(
         env.send(ix, &[&merchant]),
         anchor(AnchorError::ConstraintSeeds),
+        "order",
+    );
+    let mut ix = env.refund_ix(Exit::Cancel, u, a);
+    ix.accounts[3] = rw(fake);
+    assert_code_on(
+        env.send(ix, &[&user]),
+        anchor(AnchorError::ConstraintSeeds),
+        "order",
     );
 
     assert_eq!(env.balance(&env.vault_address(&a)), TOTAL);
@@ -1916,6 +1946,8 @@ fn release_fails_closed_when_the_vault_holds_less_than_the_locked_total() {
     assert_eq!(env.order_state(&order).status, Status::FiatSent);
     assert_eq!(env.balance(&vault), TOTAL - 1);
     assert_eq!(env.balance(&env.user_token), START_BALANCE);
+    assert_eq!(env.balance(&env.reward_vault), 0);
+    assert_eq!(env.balance(&env.insurance_fund), 0);
 }
 
 #[test]
