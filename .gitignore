@@ -3,6 +3,7 @@ node_modules/
 dist/
 out/
 target/
+test-ledger/
 *.tsbuildinfo
 .atl/
 .vscode/
