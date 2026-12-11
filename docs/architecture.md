@@ -1,6 +1,6 @@
 # Architecture
 
-Kalea is an integrator-facing API in front of a matching and pricing engine, with all USDC settlement enforced by a Soroban escrow on Stellar. Local fiat never passes through Kalea.
+Kalea is an integrator-facing API in front of a matching and pricing engine, with all USDC settlement enforced by a per-order escrow on the order's network. Stellar (Soroban) is the first network and Solana is added through ports and chain adapters ([ADR 0001](adr/0001-multichain-settlement.md)). Local fiat never passes through Kalea.
 
 > Most components below are planned. See the status column and the [README](../README.md#current-status).
 
@@ -30,7 +30,7 @@ flowchart LR
 | --- | --- | --- |
 | Integrator API / SDK | Quotes, orders, balance, webhooks. Scoped per integrator | Planned (`/v1`) |
 | Matching and pricing engine | Picks a merchant for each order. Prices per country and side over a reference rate: buy = mid + markup, sell = mid - discount | Planned |
-| Soroban order escrow (`kalea-escrow`) | One escrow per order in Stellar USDC. Fixed amounts, configurable timeouts, fee/reward/insurance split on release, refund on timeout | In development (PR #5) ([contracts](../contracts/README.md)) |
+| Soroban order escrow (`kalea-escrow`) | One escrow per order in Stellar USDC. Fixed amounts, configurable timeouts, fee/reward/insurance split on release, refund on timeout | Deployed on Stellar testnet ([contracts](../contracts/README.md)) and ported to Solana devnet ([program](../programs/solana-escrow/README.md)); not wired into the API |
 | Merchant reward vault | Holds rewards in 7-day cycles before merchants can withdraw | Planned |
 | Insurance fund | Receives ~0.1% per order; covers losses from resolved disputes | Planned |
 | Disputes | Freezes the escrow, collects evidence, resolves to release or refund | Planned |
@@ -80,7 +80,7 @@ To maintain high throughput, low latency, and minimal gas costs, Kalea enforces 
 | Integrators | API keys, scoped to one integrator |
 | Merchants / LPs | SEP-10 challenge signed by their Stellar account, exchanged for a JWT |
 
-SEP-10 login already exists in `apps/api` (`GET /auth/challenge`, `POST /auth/token`). In the current code it serves end users; it will move to merchants.
+SEP-10 login already exists in `apps/api` (`GET /v1/merchants/auth/challenge`, `POST /v1/merchants/auth/token`). It is the merchant login, under `/v1/merchants/auth`.
 
 ## Ports and adapters
 
