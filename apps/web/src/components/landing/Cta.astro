@@ -14,7 +14,7 @@ const copy = useTranslations(Astro.props.locale).cta;
 <!-- Dusk: the only gradient in the system. Perspective lines start below the copy; the footer skyline overlaps the bottom. -->
 <section
   id="contact"
-  class="dusk relative overflow-hidden px-4 pb-44 pt-28 text-white sm:px-6 sm:pb-56 sm:pt-36"
+  class="dusk relative overflow-hidden px-4 pb-36 pt-20 text-white sm:px-6 sm:pb-56 sm:pt-36"
 >
   <StreetPerspective
     vx={0.5}
@@ -24,10 +24,10 @@ const copy = useTranslations(Astro.props.locale).cta;
     class="absolute inset-0 h-full w-full"
   />
   <div class="relative mx-auto max-w-3xl text-center">
-    <h2 class="text-[2.5rem] font-bold leading-[1.02] tracking-tight sm:text-6xl">
+    <h2 class="text-[2rem] font-bold leading-[1.05] tracking-tight sm:text-5xl sm:leading-[1.05]">
       {copy.headline}
     </h2>
-    <p class="mx-auto mt-6 max-w-md text-lg text-deep-soft">{copy.sub}</p>
+    <p class="mx-auto mt-4 max-w-md text-base text-deep-soft sm:mt-6 sm:text-lg">{copy.sub}</p>
     <!-- Road markings: straight ahead to build, a turn to talk to the team. -->
     <div class="mt-10 flex flex-wrap items-center justify-center gap-3">
       <a

@@ -6,7 +6,7 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
     await expect(page).toHaveTitle(/Kalea/i);
 
     // Verify nav and main sections
-    await expect(page.locator('nav')).toBeVisible();
+    await expect(page.locator('#site-nav')).toBeVisible();
     await expect(page.locator('main')).toBeVisible();
   });
 
@@ -42,5 +42,75 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
     await expect(page.locator('#coverage')).toBeVisible();
     await expect(page.locator('#developers')).toBeVisible();
     await expect(page.locator('#pricing')).toBeVisible();
+  });
+});
+
+test.describe('Mobile experience (375px)', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('has no horizontal scroll and shows the bottom tab bar', async ({ page }) => {
+    await page.goto('/');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    await expect(page.locator('#tab-bar')).toBeVisible();
+  });
+
+  test('opens the menu panel with the language switcher', async ({ page }) => {
+    await page.goto('/');
+    await page.locator('#site-nav [data-nav-toggle]').click();
+    const menu = page.locator('#nav-menu');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'Español' })).toBeVisible();
+  });
+
+  test('shows the scroll-to-top button after scrolling and returns to the top', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const button = page.getByRole('button', { name: 'Back to top' });
+    await expect(button).toBeHidden();
+    await page.evaluate(() => window.scrollTo(0, 2000));
+    await expect(button).toBeVisible();
+    await button.click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(50);
+  });
+
+  test('API example switches tabs and copies the request', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto('/');
+    const section = page.locator('#developers');
+    await section.scrollIntoViewIfNeeded();
+    await expect(section.locator('#code-request')).toContainText('X-API-Key');
+    await section.getByRole('button', { name: 'Copy' }).first().click();
+    await expect(section.getByRole('button', { name: 'Copied' })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain('"country": "BR"');
+    await section.getByRole('tab', { name: 'Response' }).click();
+    await expect(section.locator('#code-response')).toBeVisible();
+    await expect(section.locator('#code-request')).toBeHidden();
+  });
+});
+
+test.describe('Welcome, explanation and desktop menu', () => {
+  test('greets the visitor and explains the product with real examples', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByText('Welcome to Kalea')).toBeVisible();
+    await expect(page.locator('#about')).toContainText('Kalea never holds local fiat');
+    await expect(page.locator('#examples li').filter({ hasText: 'Wallet in Brazil' })).toHaveCount(
+      1,
+    );
+  });
+
+  test('keeps the desktop menu fixed while scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await page.evaluate(() => window.scrollTo(0, 3000));
+    await page.evaluate(() => window.scrollTo(0, 3400));
+    const nav = page.locator('#site-nav');
+    await expect(nav).toBeInViewport();
+    await expect(nav.getByRole('link', { name: 'Examples' })).toBeVisible();
   });
 });

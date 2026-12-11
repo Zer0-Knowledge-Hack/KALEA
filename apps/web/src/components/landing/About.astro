@@ -1,0 +1,53 @@
+---
+import Icon from '../ui/Icon.astro';
+import type { IconName } from '../ui/icons';
+import { useTranslations, type Locale } from '../../i18n';
+import { container, eyebrowLight, h2, sectionY } from './styles';
+
+interface Props {
+  locale: Locale;
+}
+
+const copy = useTranslations(Astro.props.locale).about;
+const icons: IconName[] = ['code', 'building', 'shield'];
+---
+
+<!-- Plain-language explanation of the product: who integrates, who moves fiat, what settles on-chain. -->
+<section id="about" class="bg-white text-ink">
+  <div class:list={[container, sectionY]}>
+    <div class="grid gap-8 lg:grid-cols-12 lg:items-start lg:gap-12">
+      <div class="lg:col-span-5">
+        <p class={eyebrowLight}>{copy.eyebrow}</p>
+        <h2 class:list={[h2, 'mt-4']}>{copy.headline}</h2>
+        <p class="mt-4 max-w-md text-base text-ink/75 sm:text-lg">{copy.body}</p>
+        <a
+          href="#examples"
+          class="mt-6 inline-flex items-center gap-2 rounded-xl bg-ocean px-5 py-3 text-[15px] font-semibold text-white transition active:scale-[0.98]"
+        >
+          {copy.cta}
+          <Icon name="arrow" class="size-4" />
+        </a>
+      </div>
+
+      <!-- Numbered pillars joined by a dashed route, each with an icon circle. -->
+      <ol class="relative grid gap-3 lg:col-span-7">
+        {copy.pillars.map((p, i) => (
+          <li
+            data-reveal
+            style={`--delay:${i * 0.08}s`}
+            class="relative flex gap-4 rounded-2xl border border-line bg-surface p-4 shadow-[0_8px_24px_-14px_rgba(16,41,65,0.2)] sm:p-5"
+          >
+            <span class="grid size-12 shrink-0 place-items-center rounded-full bg-ocean-100 text-ocean">
+              <Icon name={icons[i]} class="size-6" />
+            </span>
+            <div class="min-w-0">
+              <p class="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">0{i + 1}</p>
+              <h3 class="text-lg font-semibold tracking-tight">{p.title}</h3>
+              <p class="mt-1 text-[15px] text-ink/75">{p.body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </div>
+</section>
