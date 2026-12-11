@@ -11,6 +11,10 @@ Anchor 1.2.x and the Agave CLI support Linux and macOS only. To keep everyone on
 
 The only requirement on the host is Docker Desktop (Windows or macOS) or Docker Engine (Linux).
 
+The image is `linux/amd64` only, because Agave and Anchor publish no arm64 Linux builds. On Apple Silicon it runs under emulation, which has not been tested.
+
+The `solana` service runs with `seccomp:unconfined` so that `solana-test-validator` can use `io_uring`. This weakens the container sandbox: use it only for local development. The validator ports are published on `127.0.0.1` only.
+
 ## Option A: VS Code or Cursor
 
 Open the repository and run **Dev Containers: Reopen in Container**. The editor attaches to the `solana` service in [`compose.yaml`](../compose.yaml), with the repository mounted at `/workspace`.
@@ -29,7 +33,7 @@ Inside the container:
 ```sh
 cd programs/solana-escrow
 cargo build-sbf                             # compiles the program to target/deploy/kalea_escrow.so
-sha256sum target/deploy/kalea_escrow.so     # compare with the hash in deployments/devnet.md
+sha256sum target/deploy/kalea_escrow.so     # compare with the hash in README.md
 ```
 
 On Git Bash for Windows, prefix `docker compose run` with `MSYS_NO_PATHCONV=1` so Git Bash does not rewrite container paths.

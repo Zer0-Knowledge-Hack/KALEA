@@ -1,5 +1,12 @@
+name: kalea
+
 services:
   solana:
+    # Agave and Anchor publish no arm64 Linux builds; Apple Silicon runs this under emulation.
+    platform: linux/amd64
+    # solana-test-validator needs io_uring, which Docker's default seccomp profile blocks.
+    security_opt:
+      - seccomp:unconfined
     build:
       context: .devcontainer
     image: kalea-solana-dev:local
@@ -13,8 +20,8 @@ services:
       - solana-cache:/home/ubuntu/.cache/solana
       - solana-config:/home/ubuntu/.config/solana
     ports:
-      - '8899:8899'
-      - '8900:8900'
+      - '127.0.0.1:8899:8899'
+      - '127.0.0.1:8900:8900'
     stdin_open: true
     tty: true
 
