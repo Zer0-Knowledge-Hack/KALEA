@@ -23,5 +23,11 @@ secrets/
 .stellar/
 .soroban/
 .config/stellar/
+# Solana keypairs (`solana-keygen`, Anchor). Gitleaks also flags their contents
+# anywhere (rule solana-keypair-json in .gitleaks.toml).
+id.json
+*keypair*.json
+keypairs/
+**/.config/solana/
 *.log
 .DS_Store
