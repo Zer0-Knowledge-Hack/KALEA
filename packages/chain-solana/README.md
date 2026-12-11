@@ -40,16 +40,16 @@ The fee sponsor's signature can spend its SOL, so `assertSponsorable` refuses an
 - one settlement instruction of the escrow program (`lock`, `mark_paid`, `dispute`, `release`, `resolve_release`, `cancel`, `expire`, `resolve_refund`); never an administrative instruction;
 - the sponsor appearing only as fee payer, or as caller of `expire` or `dispute` (both permissionless after a timeout); never as depositor, recipient or any other party;
 - at most one associated token account creation, before a settlement instruction and only for the token account that settlement pays into;
-- no accounts beyond the escrow instruction's own (Anchor would ignore them), and no signers other than the sponsor and that instruction's signers, so nobody can multiply the fee with extra signatures;
+- no accounts beyond the escrow instruction's own (Anchor would ignore them), and no signers other than the sponsor and the instruction's first account (its only declared signer), so nobody can multiply the fee with extra signatures;
 - every other required signature already present; no address lookup tables.
 
-It then simulates the transaction and refuses it if the simulation fails, so it does not pay for a transaction that would fail on chain. The API still has to rate-limit sponsorship per authenticated account.
+It then simulates the transaction and refuses it if the simulation fails, so it does not pay for a transaction that would fail on chain. Simulation cannot stop someone from collecting several sponsored copies of the same action (with different blockhashes) and broadcasting all of them: one lands and the others fail at the sponsor's expense. So the API should submit sponsored transactions itself rather than return them, allow one in flight per order, and rate-limit sponsorship per authenticated account.
 
 ## Events
 
 `watch` polls `getSignaturesForAddress` at `finalized` commitment, oldest first, and decodes the program's `emit!` logs. A `Program data:` line counts only while the escrow program is the innermost running program. It reads version 0 and version 1 transactions, skips failed transactions, and moves the persisted cursor past a transaction only after the handler accepted all its events, so delivery is at least once (the API deduplicates by `(chain, txHash, eventIndex)`). On the first run it starts at the newest transaction.
 
-Events can be missing in two cases: the runtime truncated a transaction's logs (anyone can pad their own transaction to cause that), or a transaction stayed unavailable for five polls. The watcher then calls `onIncompleteTransaction` with an `IncompleteTransactionError` and moves on. The API must answer it, and run periodically, with the reconciliation of open orders through `getEscrow` in ADR decision 7, which does not exist yet. Events are a fast path; the order accounts are the source of truth.
+Events can be missing in two cases: the runtime truncated a transaction's logs (anyone can pad their own transaction to cause that), or a transaction stayed unavailable for 30 polls (about five minutes at the default interval). The watcher then calls `onIncompleteTransaction` (or `onWatchError` if it is not set) with an `IncompleteTransactionError` and moves on. If the cursor is not found in the last 20,000 program transactions, every poll fails until an operator resets it, rather than replaying the whole history. The API must answer it, and run periodically, with the reconciliation of open orders through `getEscrow` in ADR decision 7, which does not exist yet. Events are a fast path; the order accounts are the source of truth.
 
 ## Differences from Stellar that the ports leave open
 

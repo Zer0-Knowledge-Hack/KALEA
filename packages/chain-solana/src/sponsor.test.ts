@@ -160,6 +160,23 @@ describe('createSolanaFeeSponsor', () => {
     );
   });
 
+  it('refuses an escrow account marked as an extra signer', async () => {
+    const { instructions } = decodePayload(
+      (await settlement().buildCancel(escrow(), toAccountRef(f.recipient.address))).payload,
+    );
+    const cancel = instructions.at(-1)!;
+    // Index 5 is the depositor, which the program does not require to sign.
+    const marked = {
+      ...cancel,
+      accounts: cancel.accounts!.map((a, i) =>
+        i === 5 ? { ...a, role: AccountRole.WRITABLE_SIGNER } : a,
+      ),
+    };
+    let payload = encodeTransaction(f.sponsor.address, [instructions[0]!, marked]);
+    payload = await signPayload(await signPayload(payload, f.recipient), f.depositor);
+    await expect(sponsorPayload(payload)).rejects.toThrow(/unexpected signers/);
+  });
+
   it('refuses a transaction the wallet has not signed', async () => {
     const unsigned = await settlement().buildRelease(escrow(), toAccountRef(f.depositor.address));
     await expect(sponsorPayload(unsigned.payload)).rejects.toThrow(/missing signature/);

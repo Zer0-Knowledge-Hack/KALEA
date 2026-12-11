@@ -38,7 +38,7 @@ export interface PollOptions {
   handler: (event: SettlementEvent) => Promise<void>;
   /** Receives every `IncompleteTransactionError`; the poll continues after it. */
   onIncomplete?: (error: IncompleteTransactionError) => void;
-  /** Polls a transaction may be unavailable before it is reported and skipped. Default 5. */
+  /** Polls a transaction may be unavailable before it is reported and skipped. Default 30. */
   maxAttempts?: number;
   /** Shared across polls to count attempts per transaction. */
   attempts?: Map<Signature, number>;
@@ -102,7 +102,7 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
       if (!tx) {
         const count = (attempts.get(signature) ?? 0) + 1;
         attempts.set(signature, count);
-        if (count < (options.maxAttempts ?? 5))
+        if (count < (options.maxAttempts ?? 30))
           throw new Error(`Finalized transaction not available yet: ${signature}`);
         attempts.delete(signature);
         options.onIncomplete?.(new IncompleteTransactionError(signature, 'unavailable'));
