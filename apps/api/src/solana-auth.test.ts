@@ -25,9 +25,12 @@ function newWallet() {
 const signMessage = (message: string, key: KeyObject) =>
   sign(null, Buffer.from(message, 'utf8'), key).toString('base64');
 
-function solanaSetup() {
+function solanaSetup(overrides: Parameters<typeof setup>[0] = {}) {
   const wallet = newWallet();
-  const t = setup({ merchantAccounts: [{ merchantId: 'mer_andes', account: wallet.account }] });
+  const t = setup({
+    ...overrides,
+    merchantAccounts: [{ merchantId: 'mer_andes', account: wallet.account }],
+  });
   const challenge = async (account = wallet.account) =>
     (await t.call(`/v1/merchants/auth/solana/challenge?account=${account}`)).json();
   const exchange = (challenge: string, signature: string) =>
@@ -100,18 +103,18 @@ describe('Solana message sign-in', () => {
   });
 
   it('cannot be locked out by a flood of challenges for unregistered accounts', async () => {
-    const { wallet, challenge, exchange, app } = solanaSetup();
+    // Rate limit lifted so the flood reaches the challenge route: the old global cap was 10,000 pending challenges.
+    const { wallet, challenge, exchange, app } = solanaSetup({
+      authRateLimit: { limit: Number.MAX_SAFE_INTEGER, windowMs: 60_000 },
+    });
     const attacker = newWallet().account;
-    // The challenge route is stateless: many unanswered challenges cost the server nothing.
-    for (let i = 0; i < 200; i++) {
-      const res = await app.request(`/v1/merchants/auth/solana/challenge?account=${attacker}`, {
-        headers: { 'x-forwarded-for': `10.0.${Math.floor(i / 250)}.${i % 250}` },
-      });
+    for (let i = 0; i < 10_001; i++) {
+      const res = await app.request(`/v1/merchants/auth/solana/challenge?account=${attacker}`);
       expect(res.status).toBe(200);
     }
     const { message, challenge: ch } = await challenge();
     expect((await exchange(ch, signMessage(message, wallet.privateKey))).status).toBe(200);
-  });
+  }, 60_000);
 
   it('rate limits the public sign-in routes per client', async () => {
     const t = setup({ authRateLimit: { limit: 3, windowMs: 60_000 } });
