@@ -5,7 +5,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import {
   address,
-  AccountRole,
   appendTransactionMessageInstruction,
   createKeyPairSignerFromBytes,
   createSolanaRpc,
@@ -15,28 +14,34 @@ import {
   getBase64EncodedWireTransaction,
   getProgramDerivedAddress,
   getSignatureFromTransaction,
-  getU64Encoder,
   pipe,
   sendAndConfirmTransactionFactory,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
 } from '@solana/kit';
+import {
+  findOrderPda,
+  getCancelInstructionAsync,
+  getDisputeInstruction,
+  getExpireInstructionAsync,
+  getLockInstructionAsync,
+  getMarkPaidInstruction,
+  getReleaseInstructionAsync,
+  getResolveRefundInstructionAsync,
+  getResolveReleaseInstructionAsync,
+} from '@kalea/escrow-solana-client';
 
-const PROGRAM_ID = address('EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu');
 const MINT = address('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU');
 const REWARD_VAULT = address('HqHjJ1U7q2CEE31DPKw74NmUh9GipT2YBRDaHVP2QyJL');
 const INSURANCE_FUND = address('B9ZYxhBiS1GsbgVCZSfb9KCvvDJbrGRUSrEs6LRfGhfD');
 const TOKEN_PROGRAM = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const ATA_PROGRAM = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
-const SYSTEM = address('11111111111111111111111111111111');
-const { READONLY, WRITABLE, READONLY_SIGNER, WRITABLE_SIGNER } = AccountRole;
 
 const rpc = createSolanaRpc('https://api.devnet.solana.com');
 const rpcSubscriptions = createSolanaRpcSubscriptions('wss://api.devnet.solana.com');
 const send = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
 const enc = getAddressEncoder();
-const u64 = getU64Encoder();
 
 const loadSigner = async (p) =>
   createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(p, 'utf8'))));
@@ -45,7 +50,6 @@ const merchant = await loadSigner(`${homedir()}/.config/solana/deployer.json`);
 const user = await loadSigner(process.argv[2]);
 const flows = process.argv.slice(3);
 
-const disc = (name) => createHash('sha256').update(`global:${name}`).digest().subarray(0, 8);
 const ata = async (owner) =>
   (
     await getProgramDerivedAddress({
@@ -53,7 +57,6 @@ const ata = async (owner) =>
       seeds: [enc.encode(owner), enc.encode(TOKEN_PROGRAM), enc.encode(MINT)],
     })
   )[0];
-const [config] = await getProgramDerivedAddress({ programAddress: PROGRAM_ID, seeds: ['config'] });
 const tokenOf = {
   [merchant.address]: await ata(merchant.address),
   [user.address]: await ata(user.address),
@@ -94,98 +97,74 @@ async function run(label, ix) {
 // Creates an order; returns the addresses later instructions need.
 async function lock({ depositor, recipient, paymentTimeout = 3600n }) {
   const externalRef = randomBytes(32);
-  const [order] = await getProgramDerivedAddress({
-    programAddress: PROGRAM_ID,
-    seeds: ['order', enc.encode(depositor.address), externalRef],
-  });
-  const [vault] = await getProgramDerivedAddress({
-    programAddress: PROGRAM_ID,
-    seeds: ['vault', enc.encode(order)],
-  });
+  const [order] = await findOrderPda({ depositor: depositor.address, externalRef });
   console.log(`  order: ${order}`);
-  await run('lock', {
-    programAddress: PROGRAM_ID,
-    accounts: [
-      { address: depositor.address, role: WRITABLE_SIGNER, signer: depositor },
-      { address: config, role: READONLY },
-      { address: MINT, role: READONLY },
-      { address: order, role: WRITABLE },
-      { address: vault, role: WRITABLE },
-      { address: tokenOf[depositor.address], role: WRITABLE },
-      { address: TOKEN_PROGRAM, role: READONLY },
-      { address: SYSTEM, role: READONLY },
-    ],
-    data: new Uint8Array([
-      ...disc('lock'),
-      ...enc.encode(recipient.address),
-      ...enc.encode(merchant.address), // the merchant is always one of the two parties
-      ...u64.encode(RECIPIENT_AMOUNT),
-      ...u64.encode(REWARD),
-      ...u64.encode(INSURANCE),
-      ...u64.encode(paymentTimeout),
-      ...u64.encode(3600n),
-      ...externalRef,
-    ]),
-  });
-  return { order, vault, depositor, recipient };
+  await run(
+    'lock',
+    await getLockInstructionAsync({
+      depositor,
+      mint: MINT,
+      order,
+      depositorToken: tokenOf[depositor.address],
+      recipient: recipient.address,
+      merchant: merchant.address, // the merchant is always one of the two parties
+      recipientAmount: RECIPIENT_AMOUNT,
+      reward: REWARD,
+      insurance: INSURANCE,
+      paymentTimeout,
+      confirmationTimeout: 3600n,
+      externalRef,
+    }),
+  );
+  return { order, depositor, recipient };
 }
 
 const markPaid = (o) =>
-  run('mark_paid', {
-    programAddress: PROGRAM_ID,
-    accounts: [
-      { address: o.recipient.address, role: READONLY_SIGNER, signer: o.recipient },
-      { address: o.order, role: WRITABLE },
-    ],
-    data: new Uint8Array([
-      ...disc('mark_paid'),
-      ...createHash('sha256').update(`receipt ${o.order}`).digest(),
-    ]),
-  });
+  run(
+    'mark_paid',
+    getMarkPaidInstruction({
+      recipient: o.recipient,
+      order: o.order,
+      evidence: createHash('sha256').update(`receipt ${o.order}`).digest(),
+    }),
+  );
 
-const dispute = (o, caller) =>
-  run('dispute', {
-    programAddress: PROGRAM_ID,
-    accounts: [
-      { address: caller.address, role: READONLY_SIGNER, signer: caller },
-      { address: o.order, role: WRITABLE },
-    ],
-    data: new Uint8Array(disc('dispute')),
-  });
+const dispute = (o, caller) => run('dispute', getDisputeInstruction({ caller, order: o.order }));
 
-const releaseIx = (name, o, caller) =>
-  run(name, {
-    programAddress: PROGRAM_ID,
-    accounts: [
-      { address: caller.address, role: READONLY_SIGNER, signer: caller },
-      { address: config, role: READONLY },
-      { address: MINT, role: READONLY },
-      { address: o.order, role: WRITABLE },
-      { address: o.vault, role: WRITABLE },
-      { address: o.depositor.address, role: WRITABLE },
-      { address: tokenOf[o.recipient.address], role: WRITABLE },
-      { address: REWARD_VAULT, role: WRITABLE },
-      { address: INSURANCE_FUND, role: WRITABLE },
-      { address: TOKEN_PROGRAM, role: READONLY },
-    ],
-    data: new Uint8Array(disc(name)),
-  });
+const RELEASES = {
+  release: getReleaseInstructionAsync,
+  resolve_release: getResolveReleaseInstructionAsync,
+};
+const releaseIx = async (name, o, caller) =>
+  run(
+    name,
+    await RELEASES[name]({
+      caller,
+      mint: MINT,
+      order: o.order,
+      depositor: o.depositor.address,
+      recipientToken: tokenOf[o.recipient.address],
+      rewardVault: REWARD_VAULT,
+      insuranceFund: INSURANCE_FUND,
+    }),
+  );
 
-const refundIx = (name, o, caller) =>
-  run(name, {
-    programAddress: PROGRAM_ID,
-    accounts: [
-      { address: caller.address, role: READONLY_SIGNER, signer: caller },
-      { address: config, role: READONLY },
-      { address: MINT, role: READONLY },
-      { address: o.order, role: WRITABLE },
-      { address: o.vault, role: WRITABLE },
-      { address: o.depositor.address, role: WRITABLE },
-      { address: tokenOf[o.depositor.address], role: WRITABLE },
-      { address: TOKEN_PROGRAM, role: READONLY },
-    ],
-    data: new Uint8Array(disc(name)),
-  });
+const REFUNDS = {
+  cancel: getCancelInstructionAsync,
+  expire: getExpireInstructionAsync,
+  resolve_refund: getResolveRefundInstructionAsync,
+};
+const refundIx = async (name, o, caller) =>
+  run(
+    name,
+    await REFUNDS[name]({
+      caller,
+      mint: MINT,
+      order: o.order,
+      depositor: o.depositor.address,
+      depositorToken: tokenOf[o.depositor.address],
+    }),
+  );
 
 const FLOWS = {
   // The merchant sells USDC: the merchant locks, the user sends fiat and marks it, the merchant releases.

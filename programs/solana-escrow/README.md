@@ -9,7 +9,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 - **Config PDA** `["config"]`: admin (two-step transfer), arbiter, operator, USDC mint, reward vault and insurance fund token accounts, pause flag. Only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy.
 - **Order PDA** `["order", depositor, external_ref]`: fixed amounts, deadlines, status and the fiat receipt hash. `external_ref` is the off-chain order id (32 bytes), so a depositor cannot reuse a reference.
 - **Vault PDA** `["vault", order]`: a token account owned by the order PDA. It holds exactly the locked total and is closed on settlement, with the rent going back to the depositor.
-- **Token programs:** `token_interface` accounts, so the mint can be SPL Token or Token-2022. Devnet uses Circle's devnet USDC (SPL Token).
+- **Token programs:** `token_interface` accounts. The supported mint is classic SPL Token USDC (devnet uses Circle's devnet USDC). A Token-2022 mint is supported only without extensions that change transfers or give someone else control of token accounts. Transfer fee and transfer hook break settlement. A permanent delegate could move vault funds. Pausable or default-frozen accounts would block every exit. Any other mint is unsupported.
 
 ## Lifecycle
 
@@ -25,7 +25,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 
 Release pays the recipient amount, the merchant reward (at most 3% of the recipient amount) and the insurance contribution (at most 0.5%) in one instruction. The minimum recipient amount is 1 USDC and both timeouts must be between 60 seconds and 7 days. After `fiat_sent` the escrow is never refunded automatically. Tokens sent to a vault from outside go to the insurance fund on release, so they cannot block the vault from closing.
 
-Admin instructions never move order funds: `set_paused`, `set_roles`, `set_vaults`, `propose_admin`, `accept_admin`.
+Admin instructions (`set_paused`, `set_roles`, `set_vaults`, `propose_admin`, `accept_admin`) never transfer tokens. Release reads the reward vault and insurance fund from the config at settlement time, so `set_vaults` also applies to orders that are already open: the admin can redirect their reward and insurance (up to 3.5% of each order's recipient amount, plus any tokens donated to its vault). The arbiter and the admin are trusted roles until they are held by a multisig.
 
 ## Build and deploy
 
@@ -43,15 +43,56 @@ cargo build-sbf
 solana program deploy target/deploy/kalea_escrow.so --program-id ~/.config/solana/kalea-program.json
 ```
 
-Keypair files stay outside the repo. `.gitignore` here excludes `target/` and every JSON file except `scripts/package.json`.
+Keypair files stay outside the repo. `.gitignore` here excludes `target/`, `node_modules/` and every JSON file except the npm manifests, `package-lock.json`, `client/tsconfig.json` and the IDL.
+
+## IDL and client
+
+`idl/kalea_escrow.json` is the Anchor IDL of the deployed program, and `client/` is a typed [`@solana/kit`](https://github.com/anza-xyz/kit) client generated from it with [Codama](https://github.com/codama-idl/codama): instruction builders that derive the config, order and vault PDAs, account fetchers and decoders, `findOrderPda` / `findVaultPda` / `findConfigPda`, event parsers and the program's error codes. Both are generated, so never edit them by hand. `Anchor.toml` exists only so `anchor idl build` can run; the program is still built with `cargo build-sbf`, and the IDL build does not change its hash.
+
+```sh
+pnpm install         # at the repo root: the IDL is formatted with the repo's Prettier config
+cd programs/solana-escrow
+npm ci
+npm run regen        # `npm run idl` (needs anchor-cli 1.2.2) then `npm run generate`
+npm run typecheck
+```
+
+`anchor-cli` 1.2.2 installs with `cargo install anchor-cli --version 1.2.2 --locked`. After a program change, run `npm run regen` and commit the result. On an unchanged program it produces no diff. The client is TypeScript that runs under Node's type stripping (Node 24), so the scripts import it without a build step:
+
+```js
+import { getLockInstructionAsync, fetchOrder } from '@kalea/escrow-solana-client';
+```
+
+A TypeScript consumer needs `allowImportingTsExtensions` (plus `rewriteRelativeImportExtensions` if it emits JavaScript), because the generated files import each other with `.ts` extensions. Builders that take a `tokenProgram` default to classic SPL Token; pass the Token-2022 program for a Token-2022 mint.
+
+## Tests
+
+`tests-litesvm/` runs the built program in [LiteSVM](https://github.com/LiteSVM/litesvm). It covers:
+
+- every transition, with exact balances, deadlines, emitted events and vault rent returned to the depositor;
+- a rejection for each check in the program: wrong signer, the right key without its signature, wrong state (including every transition on settled orders), deadlines to the second, amount caps, timeouts and overflow, including a release that stops when the vault holds less than the locked total;
+- account substitution on lock, release, every refund path and `set_vaults`, plus a vault of another mint and another program's `program_data` in `initialize`: another mint, token accounts of another owner or mint, another order's vault, an order account not owned by the program or owned by it at an address that is not the order PDA, wrong reward vault, insurance fund or rent destination;
+- admin instructions, the two-step admin transfer, role changes, pausing (it blocks new locks while every other instruction and exit keeps working), tokens donated to a vault on both the release and refund paths, and fund conservation across mixed orders.
+
+Each rejection asserts the exact error code, so a test cannot pass because a transaction failed for another reason.
+
+It is a separate crate with its own `Cargo.lock`, so its dependencies never change the crates the program resolves to, and `cargo build-sbf` keeps reproducing the deployed binary (sha256 `ca0eca7669094e16e3294c93a98ad3cf7fef5e35facea3bf0af95ad1b6623bc1` with Agave 4.4.2 and platform-tools v1.57, the same as `solana program dump` of the devnet program). It pins Rust 1.98.1 (`rust-toolchain.toml`), which the LiteSVM dependencies need.
+
+```sh
+cd programs/solana-escrow
+cargo build-sbf                  # the tests refuse to run against a missing or stale .so
+cd tests-litesvm && cargo test
+```
 
 ## Devnet scripts
 
-`scripts/` uses `@solana/kit`. Each script simulates its transaction before sending it, and signs with `~/.config/solana/deployer.json`. The addresses at the top of each script are the devnet ones above.
+`scripts/` uses the generated client and `@solana/kit`. Each script that writes simulates its transaction before sending it, and signs with `~/.config/solana/deployer.json`. The addresses at the top of each script are the devnet ones above.
 
 ```sh
-cd programs/solana-escrow/scripts
-npm install
+cd programs/solana-escrow
+npm ci                         # one install for client/ and scripts/
+cd scripts
+node read.mjs [order...]       # read-only: decodes the config and the given orders
 node initialize.mjs            # simulate only; add --send to submit
 node set-vaults.mjs <reward_vault> <insurance_fund>
 node flows.mjs <end-user-keypair.json> buy sell cancel dispute-release dispute-refund expire
@@ -61,6 +102,6 @@ The end-user key needs a little SOL (it pays the order rent on a sell) and a USD
 
 ## Pending
 
-- Program tests (LiteSVM) that mirror the Soroban host tests.
-- A CI job, an Anchor workspace and IDL-based clients, which the Solana toolchain issue covers.
+- A CI job that builds the program, checks the hash above and runs `tests-litesvm`.
+- Moving the upgrade authority and the admin and arbiter roles to a multisig before any non-devnet deployment.
 - Reward vault and insurance fund programs; today both are plain token accounts, as on Soroban testnet.
