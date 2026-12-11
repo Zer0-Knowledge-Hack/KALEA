@@ -1,4 +1,11 @@
-import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  createPublicKey,
+  randomBytes,
+  timingSafeEqual,
+  verify,
+} from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { StrKey, WebAuth, type Keypair } from '@stellar/stellar-sdk';
@@ -79,7 +86,9 @@ function verifyEd25519(account: string, message: string, signature: Buffer): boo
 }
 
 const SOLANA_CHALLENGE_TTL_MS = 5 * 60_000;
-const MAX_PENDING_CHALLENGES = 10_000;
+// <account>.<issuedAt ms>.<nonce hex>.<HMAC hex>: everything the server needs travels inside the challenge.
+const SOLANA_CHALLENGE_PATTERN =
+  /^([1-9A-HJ-NP-Za-km-z]{32,44})\.(\d{10,15})\.([0-9a-f]{32})\.([0-9a-f]{64})$/;
 
 export function createAuth(store: Store, config: AuthConfig) {
   const serverAccount = config.serverKeypair.publicKey();
@@ -191,9 +200,17 @@ export function createAuth(store: Store, config: AuthConfig) {
       .sign(config.jwtSecret);
   }
 
-  // Sign-in with Solana (SIWS-style): single-use nonce, bound to one account, domain and chain, short expiry.
+  // Sign-in with Solana (SIWS-style): bound to one account, domain and chain, short expiry, single use.
+  // Challenges are stateless (HMAC-signed), so unanswered challenges cost the server nothing and a flood of
+  // them cannot lock anyone out. Only a nonce that actually produced a session is remembered until it expires.
   const nowMs = () => config.now?.() ?? Date.now();
-  const pendingSolana = new Map<string, { account: string; message: string; expiresAt: number }>();
+  const challengeKey = createHmac('sha256', config.jwtSecret)
+    .update('kalea:solana-challenge:v1')
+    .digest();
+  const usedSolanaNonces = new Map<string, number>();
+
+  const challengeMac = (account: string, issuedAt: string, nonce: string) =>
+    createHmac('sha256', challengeKey).update(`${account}.${issuedAt}.${nonce}`).digest('hex');
 
   function solanaMessage(account: string, nonce: string, issuedAt: number): string {
     return [
@@ -278,42 +295,53 @@ export function createAuth(store: Store, config: AuthConfig) {
       const account = c.req.query('account') ?? '';
       if (!isSolanaAccount(account))
         throw new ApiError(400, 'invalid_account', 'Invalid Solana account');
-      const now = nowMs();
-      for (const [nonce, p] of pendingSolana) if (p.expiresAt <= now) pendingSolana.delete(nonce);
-      if (pendingSolana.size >= MAX_PENDING_CHALLENGES)
-        throw new ApiError(503, 'busy', 'Too many pending sign-ins, try again shortly');
+      const issuedAt = nowMs();
       const nonce = randomBytes(16).toString('hex');
-      const message = solanaMessage(account, nonce, now);
-      pendingSolana.set(nonce, { account, message, expiresAt: now + SOLANA_CHALLENGE_TTL_MS });
-      return c.json({ message, nonce });
+      const challenge = `${account}.${issuedAt}.${nonce}.${challengeMac(account, String(issuedAt), nonce)}`;
+      return c.json({ message: solanaMessage(account, nonce, issuedAt), challenge });
     })
     .post('/solana/token', async (c) => {
-      const { nonce, signature } = await parseBody(
+      const { challenge, signature } = await parseBody(
         c,
         z.object({
-          nonce: z.string().regex(/^[0-9a-f]{32}$/),
+          challenge: z.string().max(200).regex(SOLANA_CHALLENGE_PATTERN),
           signature: z.string().min(1).max(200),
         }),
       );
-      // Single use: consumed whether or not the signature is valid, so a challenge cannot be brute-forced.
-      const pending = pendingSolana.get(nonce);
-      pendingSolana.delete(nonce);
-      // The signed text is the one the server stored, never text supplied by the client.
+      const [, account = '', issuedAtText = '', nonce = '', mac = ''] =
+        SOLANA_CHALLENGE_PATTERN.exec(challenge) ?? [];
+      const issuedAt = Number(issuedAtText);
+      const now = nowMs();
+      const expected = Buffer.from(challengeMac(account, issuedAtText, nonce), 'hex');
+      const given = Buffer.from(mac, 'hex');
+      // The signed text is rebuilt from the MAC-protected fields, never taken from the client.
       if (
-        !pending ||
-        pending.expiresAt <= nowMs() ||
-        !verifyEd25519(pending.account, pending.message, Buffer.from(signature, 'base64'))
+        given.length !== expected.length ||
+        !timingSafeEqual(given, expected) ||
+        issuedAt > now ||
+        issuedAt + SOLANA_CHALLENGE_TTL_MS <= now ||
+        usedSolanaNonces.has(nonce) ||
+        !verifyEd25519(
+          account,
+          solanaMessage(account, nonce, issuedAt),
+          Buffer.from(signature, 'base64'),
+        )
       )
         throw new ApiError(401, 'invalid_signature', 'Invalid, expired or unsigned challenge');
-      const link = store.merchantAccounts.find((m) => m.account === pending.account);
+      const link = store.merchantAccounts.find((m) => m.account === account);
       if (!link)
         throw new ApiError(
           403,
           'unknown_merchant',
           'This Solana account is not a registered merchant',
         );
-      const token = await issueMerchantToken(pending.account);
-      return c.json({ token, account: pending.account, merchantId: link.merchantId });
+      // Remember the nonce only now, and synchronously with the check above, so two concurrent requests with
+      // the same challenge cannot both succeed and an attacker's unregistered keys never grow this map.
+      for (const [used, expiresAt] of usedSolanaNonces)
+        if (expiresAt <= now) usedSolanaNonces.delete(used);
+      usedSolanaNonces.set(nonce, issuedAt + SOLANA_CHALLENGE_TTL_MS);
+      const token = await issueMerchantToken(account);
+      return c.json({ token, account, merchantId: link.merchantId });
     });
 
   return { requireIntegrator, requireMerchant, requireActor, merchantAuthRoutes };

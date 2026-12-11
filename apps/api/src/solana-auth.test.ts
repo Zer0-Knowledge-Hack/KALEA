@@ -30,8 +30,8 @@ function solanaSetup() {
   const t = setup({ merchantAccounts: [{ merchantId: 'mer_andes', account: wallet.account }] });
   const challenge = async (account = wallet.account) =>
     (await t.call(`/v1/merchants/auth/solana/challenge?account=${account}`)).json();
-  const exchange = (nonce: string, signature: string) =>
-    t.call('/v1/merchants/auth/solana/token', { body: { nonce, signature } });
+  const exchange = (challenge: string, signature: string) =>
+    t.call('/v1/merchants/auth/solana/token', { body: { challenge, signature } });
   return { ...t, wallet, challenge, exchange };
 }
 
@@ -49,10 +49,10 @@ describe('base58 helpers', () => {
 describe('Solana message sign-in', () => {
   it('exchanges a valid signature for a merchant JWT that unlocks merchant routes', async () => {
     const { wallet, challenge, exchange, call } = solanaSetup();
-    const { message, nonce } = await challenge();
+    const { message, challenge: ch } = await challenge();
     expect(message).toContain(wallet.account);
-    expect(message).toContain(`Nonce: ${nonce}`);
-    const res = await exchange(nonce, signMessage(message, wallet.privateKey));
+    expect(message).toContain(`Nonce: ${ch.split('.')[2]}`);
+    const res = await exchange(ch, signMessage(message, wallet.privateKey));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({ account: wallet.account, merchantId: 'mer_andes' });
@@ -61,44 +61,80 @@ describe('Solana message sign-in', () => {
 
   it('rejects a signature from another key', async () => {
     const { challenge, exchange } = solanaSetup();
-    const { message, nonce } = await challenge();
-    const res = await exchange(nonce, signMessage(message, newWallet().privateKey));
+    const { message, challenge: ch } = await challenge();
+    const res = await exchange(ch, signMessage(message, newWallet().privateKey));
     expect(res.status).toBe(401);
     expect((await res.json()).error.code).toBe('invalid_signature');
   });
 
   it('rejects a signature over different text than the stored challenge', async () => {
     const { wallet, challenge, exchange } = solanaSetup();
-    const { nonce } = await challenge();
-    const res = await exchange(nonce, signMessage('transfer all funds', wallet.privateKey));
+    const { challenge: ch } = await challenge();
+    const res = await exchange(ch, signMessage('transfer all funds', wallet.privateKey));
     expect(res.status).toBe(401);
   });
 
-  it('makes a nonce single use, even after a failed attempt', async () => {
+  it('makes a challenge single use once it produced a session', async () => {
     const { wallet, challenge, exchange } = solanaSetup();
     const first = await challenge();
-    await exchange(first.nonce, 'AAAA');
-    const retry = await exchange(first.nonce, signMessage(first.message, wallet.privateKey));
-    expect(retry.status).toBe(401);
+    const sig = signMessage(first.message, wallet.privateKey);
+    expect((await exchange(first.challenge, 'AAAA')).status).toBe(401); // bad signature does not burn it
+    expect((await exchange(first.challenge, sig)).status).toBe(200);
+    expect((await exchange(first.challenge, sig)).status).toBe(401); // replay
+  });
 
-    const second = await challenge();
-    const sig = signMessage(second.message, wallet.privateKey);
-    expect((await exchange(second.nonce, sig)).status).toBe(200);
-    expect((await exchange(second.nonce, sig)).status).toBe(401); // replay
+  it('rejects a tampered challenge (account, time or nonce changed)', async () => {
+    const { wallet, challenge, exchange, clock } = solanaSetup();
+    const { message, challenge: ch } = await challenge();
+    const sig = signMessage(message, wallet.privateKey);
+    const [account, issuedAt, nonce, mac] = ch.split('.');
+    const other = newWallet().account;
+    clock.now += 60_000;
+    for (const forged of [
+      [other, issuedAt, nonce, mac],
+      [account, String(Number(issuedAt) + 60_000), nonce, mac],
+      [account, issuedAt, 'f'.repeat(32), mac],
+      [account, issuedAt, nonce, '0'.repeat(64)],
+    ])
+      expect((await exchange(forged.join('.'), sig)).status).toBe(401);
+  });
+
+  it('cannot be locked out by a flood of challenges for unregistered accounts', async () => {
+    const { wallet, challenge, exchange, app } = solanaSetup();
+    const attacker = newWallet().account;
+    // The challenge route is stateless: many unanswered challenges cost the server nothing.
+    for (let i = 0; i < 200; i++) {
+      const res = await app.request(`/v1/merchants/auth/solana/challenge?account=${attacker}`, {
+        headers: { 'x-forwarded-for': `10.0.${Math.floor(i / 250)}.${i % 250}` },
+      });
+      expect(res.status).toBe(200);
+    }
+    const { message, challenge: ch } = await challenge();
+    expect((await exchange(ch, signMessage(message, wallet.privateKey))).status).toBe(200);
+  });
+
+  it('rate limits the public sign-in routes per client', async () => {
+    const t = setup({ authRateLimit: { limit: 3, windowMs: 60_000 } });
+    const account = newWallet().account;
+    const hit = () => t.call(`/v1/merchants/auth/solana/challenge?account=${account}`);
+    for (let i = 0; i < 3; i++) expect((await hit()).status).toBe(200);
+    const limited = await hit();
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.code).toBe('rate_limited');
   });
 
   it('rejects an expired challenge', async () => {
     const { wallet, challenge, exchange, clock } = solanaSetup();
-    const { message, nonce } = await challenge();
-    clock.now += 5 * 60_000 + 1;
-    expect((await exchange(nonce, signMessage(message, wallet.privateKey))).status).toBe(401);
+    const { message, challenge: ch } = await challenge();
+    clock.now += 5 * 60_000;
+    expect((await exchange(ch, signMessage(message, wallet.privateKey))).status).toBe(401);
   });
 
   it('does not reveal registration: a valid signature from an unknown wallet gets 403', async () => {
     const { challenge, exchange } = solanaSetup();
     const stranger = newWallet();
-    const { message, nonce } = await challenge(stranger.account);
-    const res = await exchange(nonce, signMessage(message, stranger.privateKey));
+    const { message, challenge: ch } = await challenge(stranger.account);
+    const res = await exchange(ch, signMessage(message, stranger.privateKey));
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe('unknown_merchant');
   });
@@ -106,7 +142,7 @@ describe('Solana message sign-in', () => {
   it('validates the account and the body', async () => {
     const { call, exchange } = solanaSetup();
     expect((await call('/v1/merchants/auth/solana/challenge?account=nope')).status).toBe(400);
-    expect((await exchange('not-a-nonce', 'AAAA')).status).toBe(400);
+    expect((await exchange('not-a-challenge', 'AAAA')).status).toBe(400);
     expect((await call('/v1/merchants/auth/solana/token', { body: {} })).status).toBe(400);
   });
 });

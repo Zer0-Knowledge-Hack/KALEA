@@ -99,9 +99,9 @@ export function useWallet(): WalletState {
       const account = publicKey.toString();
 
       setStatus('signing');
-      const { message, nonce } = await api.merchant.solanaChallenge(account);
+      const { message, challenge } = await api.merchant.solanaChallenge(account);
       const { signature } = await provider.signMessage(new TextEncoder().encode(message), 'utf8');
-      const next = await api.merchant.solanaToken(nonce, bytesToBase64(signature));
+      const next = await api.merchant.solanaToken(challenge, bytesToBase64(signature));
       setSession(next);
       setStatus('ready');
       try {
