@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "regen": "npm run idl && npm run generate",
-    "idl": "mkdir -p idl && anchor idl build -o idl/kalea_escrow.json && git diff --exit-code -- src Anchor.toml && prettier --write idl/kalea_escrow.json",
+    "idl": "mkdir -p idl && anchor idl build -o idl/kalea_escrow.json && node check-program-id.mjs && prettier --write idl/kalea_escrow.json",
     "generate": "npm run generate --workspace client",
     "typecheck": "npm run typecheck --workspace client"
   },

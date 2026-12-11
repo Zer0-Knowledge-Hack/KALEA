@@ -1,9 +1,9 @@
 // Reads the escrow config and, optionally, orders from devnet. Sends nothing.
-// Usage: node read.mjs [order-address...]
+// Usage: [RPC_URL=...] node read.mjs [order-address...]
 import { address, createSolanaRpc } from '@solana/kit';
 import { fetchConfig, fetchOrder, findConfigPda, Status } from '@kalea/escrow-solana-client';
 
-const rpc = createSolanaRpc('https://api.devnet.solana.com');
+const rpc = createSolanaRpc(process.env.RPC_URL ?? 'https://api.devnet.solana.com');
 const show = (data) =>
   JSON.stringify(
     data,
