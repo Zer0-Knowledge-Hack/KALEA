@@ -98,6 +98,12 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
+  packages/settlement:
+    dependencies:
+      '@kalea/shared':
+        specifier: workspace:*
+        version: link:../shared
+
   packages/shared: {}
 
 packages:
