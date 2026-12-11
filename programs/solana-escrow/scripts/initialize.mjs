@@ -1,10 +1,8 @@
 // Calls kalea-escrow `initialize` on devnet. Usage: node initialize.mjs [--send]
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import {
   address,
-  AccountRole,
   appendTransactionMessageInstruction,
   createKeyPairSignerFromBytes,
   createSolanaRpc,
@@ -20,17 +18,19 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
 } from '@solana/kit';
+import {
+  findConfigPda,
+  getInitializeInstructionAsync,
+  KALEA_ESCROW_PROGRAM_ADDRESS,
+} from '@kalea/escrow-solana-client';
 
-const PROGRAM_ID = address('EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu');
 const MINT = address('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU');
 const REWARD_VAULT = address('HqHjJ1U7q2CEE31DPKw74NmUh9GipT2YBRDaHVP2QyJL');
 const INSURANCE_FUND = address('B9ZYxhBiS1GsbgVCZSfb9KCvvDJbrGRUSrEs6LRfGhfD');
 const LOADER = address('BPFLoaderUpgradeab1e11111111111111111111111');
-const SYSTEM = address('11111111111111111111111111111111');
 
 const rpc = createSolanaRpc('https://api.devnet.solana.com');
 const rpcSubs = createSolanaRpcSubscriptions('wss://api.devnet.solana.com');
-const enc = getAddressEncoder();
 
 const keyBytes = new Uint8Array(
   JSON.parse(readFileSync(`${homedir()}/.config/solana/deployer.json`, 'utf8')),
@@ -40,29 +40,22 @@ const admin = await createKeyPairSignerFromBytes(keyBytes);
 const arbiter = admin.address;
 const operator = admin.address;
 
-const [config] = await getProgramDerivedAddress({ programAddress: PROGRAM_ID, seeds: ['config'] });
+const [config] = await findConfigPda();
+// The upgradeable loader's ProgramData account, which proves `admin` is the upgrade authority.
 const [programData] = await getProgramDerivedAddress({
   programAddress: LOADER,
-  seeds: [enc.encode(PROGRAM_ID)],
+  seeds: [getAddressEncoder().encode(KALEA_ESCROW_PROGRAM_ADDRESS)],
 });
 
-const disc = createHash('sha256').update('global:initialize').digest().subarray(0, 8);
-const data = new Uint8Array([...disc, ...enc.encode(arbiter), ...enc.encode(operator)]);
-
-const ix = {
-  programAddress: PROGRAM_ID,
-  accounts: [
-    { address: admin.address, role: AccountRole.WRITABLE_SIGNER, signer: admin },
-    { address: config, role: AccountRole.WRITABLE },
-    { address: MINT, role: AccountRole.READONLY },
-    { address: REWARD_VAULT, role: AccountRole.READONLY },
-    { address: INSURANCE_FUND, role: AccountRole.READONLY },
-    { address: PROGRAM_ID, role: AccountRole.READONLY },
-    { address: programData, role: AccountRole.READONLY },
-    { address: SYSTEM, role: AccountRole.READONLY },
-  ],
-  data,
-};
+const ix = await getInitializeInstructionAsync({
+  admin,
+  mint: MINT,
+  rewardVault: REWARD_VAULT,
+  insuranceFund: INSURANCE_FUND,
+  programData,
+  arbiter,
+  operator,
+});
 
 console.log({ admin: admin.address, config, programData, arbiter, operator });
 
