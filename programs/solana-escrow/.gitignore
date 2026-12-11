@@ -1,10 +1,9 @@
 target/
 node_modules/
 # Keypairs never leave the local machine: every JSON file stays ignored except
-# the manifests, the lockfile and the IDL listed below.
+# the manifests and the IDL listed below.
 *.json
 !/package.json
-!/package-lock.json
 !/client/package.json
 !/client/tsconfig.json
 !/scripts/package.json

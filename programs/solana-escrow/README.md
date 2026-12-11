@@ -43,21 +43,20 @@ cargo build-sbf
 solana program deploy target/deploy/kalea_escrow.so --program-id ~/.config/solana/kalea-program.json
 ```
 
-Keypair files stay outside the repo. `.gitignore` here excludes `target/`, `node_modules/` and every JSON file except the npm manifests, `package-lock.json`, `client/tsconfig.json` and the IDL.
+Keypair files stay outside the repo. `.gitignore` here excludes `target/`, `node_modules/` and every JSON file except the package manifests, `client/tsconfig.json` and the IDL.
 
 ## IDL and client
 
 `idl/kalea_escrow.json` is the Anchor IDL of the deployed program, and `client/` is a typed [`@solana/kit`](https://github.com/anza-xyz/kit) client generated from it with [Codama](https://github.com/codama-idl/codama): instruction builders that derive the config, order and vault PDAs, account fetchers and decoders, `findOrderPda` / `findVaultPda` / `findConfigPda`, event parsers and the program's error codes. Both are generated, so never edit them by hand. `Anchor.toml` exists only so `anchor idl build` can run; the program is still built with `cargo build-sbf`, and the IDL build does not change its hash.
 
 ```sh
-pnpm install         # at the repo root: the IDL is formatted with the repo's Prettier config
+pnpm install         # at the repo root; client/ and scripts/ are pnpm workspace packages
 cd programs/solana-escrow
-npm ci
-npm run regen        # `npm run idl` (needs anchor-cli 1.2.2) then `npm run generate`
-npm run typecheck
+pnpm run regen       # `pnpm run idl` (needs anchor-cli 1.2.2) then `pnpm run generate`
+pnpm run typecheck
 ```
 
-`anchor-cli` 1.2.2 installs with `cargo install anchor-cli --version 1.2.2 --locked`. After a program change, run `npm run regen` and commit the result. On an unchanged program it produces no diff. The client is TypeScript that runs under Node's type stripping (Node 24), so the scripts import it without a build step:
+`anchor-cli` 1.2.2 installs with `cargo install anchor-cli --version 1.2.2 --locked`. After a program change, run `pnpm run regen` and commit the result. On an unchanged program it produces no diff. The client is TypeScript that runs under Node's type stripping (Node 24), so the scripts and `packages/chain-solana` import it without a build step:
 
 ```js
 import { getLockInstructionAsync, fetchOrder } from '@kalea/escrow-solana-client';
@@ -89,9 +88,8 @@ cd tests-litesvm && cargo test
 `scripts/` uses the generated client and `@solana/kit`. Each script that writes simulates its transaction before sending it, and signs with `~/.config/solana/deployer.json`. The addresses at the top of each script are the devnet ones above.
 
 ```sh
-cd programs/solana-escrow
-npm ci                         # one install for client/ and scripts/
-cd scripts
+pnpm install                   # at the repo root
+cd programs/solana-escrow/scripts
 node read.mjs [order...]       # read-only: decodes the config and the given orders
 node initialize.mjs            # simulate only; add --send to submit
 node set-vaults.mjs <reward_vault> <insurance_fund>
