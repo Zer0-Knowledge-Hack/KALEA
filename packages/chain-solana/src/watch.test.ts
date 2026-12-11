@@ -151,6 +151,95 @@ describe('pollEscrowEvents', () => {
     });
     expect(state.signatureRequests).toHaveLength(2);
     expect(state.signatureRequests.every((r) => r.commitment === 'finalized')).toBe(true);
+    expect(state.signatureRequests.every((r) => r.until === sig(1))).toBe(true);
+    expect(state.signatureRequests[0]!.before).toBeUndefined();
+    expect(state.signatureRequests[1]!.before).toBe(sig(501));
     expect(cursor.value).toBe(sig(1500));
+  });
+
+  it('reports and skips a transaction that stays unavailable', async () => {
+    const { rpc, state } = chain();
+    state.transactions.delete(sig(2));
+    const cursor = memoryCursor(sig(1));
+    const attempts = new Map();
+    const onIncomplete = vi.fn();
+    const handler = vi.fn();
+    const poll = () =>
+      pollEscrowEvents({
+        rpc,
+        programAddress: P,
+        cursor,
+        handler,
+        attempts,
+        onIncomplete,
+        maxAttempts: 2,
+        externalRefOf: async () => EXTERNAL_REF,
+      });
+    await expect(poll()).rejects.toThrow(/not available/);
+    await poll();
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ signature: sig(2), reason: 'unavailable' }),
+    );
+    expect(handler).toHaveBeenCalledTimes(1); // the fiat_sent event of sig(3)
+    expect(cursor.value).toBe(sig(4));
+  });
+
+  it('reports a transaction whose logs were truncated and moves on', async () => {
+    const { rpc, state } = chain();
+    state.transactions.set(sig(3), {
+      meta: { err: null, logMessages: [`Program ${P} invoke [1]`, 'Log truncated'] },
+    });
+    const cursor = memoryCursor(sig(1));
+    const onIncomplete = vi.fn();
+    await pollEscrowEvents({
+      rpc,
+      programAddress: P,
+      cursor,
+      handler: vi.fn(),
+      onIncomplete,
+      externalRefOf: async () => EXTERNAL_REF,
+    });
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ signature: sig(3), reason: 'logs_truncated' }),
+    );
+    expect(cursor.value).toBe(sig(4));
+  });
+
+  it('stops delivering once unsubscribed, without moving the cursor further', async () => {
+    const { rpc } = chain();
+    const cursor = memoryCursor(sig(1));
+    let stopped = false;
+    const handler = vi.fn(async () => {
+      stopped = true;
+    });
+    await pollEscrowEvents({
+      rpc,
+      programAddress: P,
+      cursor,
+      handler,
+      isStopped: () => stopped,
+      externalRefOf: async () => EXTERNAL_REF,
+    });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(cursor.value).toBe(sig(2));
+  });
+
+  it('gives up when the cursor is not in recent history', async () => {
+    const signatures = Array.from({ length: 20_001 }, (_, i) => ({
+      signature: sig(30_000 - i),
+      err: { failed: true },
+    }));
+    const { rpc } = fakeRpc({ signatures });
+    const cursor = memoryCursor(sig(1));
+    await expect(
+      pollEscrowEvents({
+        rpc,
+        programAddress: P,
+        cursor,
+        handler: vi.fn(),
+        externalRefOf: vi.fn(),
+      }),
+    ).rejects.toThrow(/not found/);
+    expect(cursor.value).toBe(sig(1));
   });
 });

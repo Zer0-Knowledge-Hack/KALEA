@@ -4,4 +4,4 @@ export { createSolanaSettlement, findEscrowRef } from './settlement.ts';
 export type { SolanaSettlementOptions, SolanaSettlementRpc } from './settlement.ts';
 export { SponsorRejectedError, assertSponsorable, createSolanaFeeSponsor } from './sponsor.ts';
 export type { SolanaFeeSponsorOptions } from './sponsor.ts';
-export { pollEscrowEvents, type CursorStore } from './watch.ts';
+export { IncompleteTransactionError, pollEscrowEvents, type CursorStore } from './watch.ts';

@@ -7,7 +7,7 @@ import {
   getTransactionDecoder,
   type Instruction,
 } from '@solana/kit';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   SYSTEM_PROGRAM_ADDRESS,
   createAtaIdempotentInstruction,
@@ -34,7 +34,11 @@ beforeAll(async () => {
 const cursor = { load: async () => null, save: async () => {} };
 const settlement = () =>
   createSolanaSettlement({ rpc: rpcWith(f).rpc, feePayer: f.sponsor.address, cursor });
-const sponsor = () => createSolanaFeeSponsor({ signer: f.sponsor });
+let chainRpc: ReturnType<typeof rpcWith>;
+beforeEach(() => {
+  chainRpc = rpcWith(f);
+});
+const sponsor = () => createSolanaFeeSponsor({ signer: f.sponsor, rpc: chainRpc.rpc });
 const sponsorPayload = (signedPayload: string) =>
   sponsor().sponsor({ chain: 'solana:devnet', signedPayload });
 const escrow = () => ({ chain: 'solana:devnet' as const, escrowId: f.order });
@@ -61,6 +65,55 @@ describe('createSolanaFeeSponsor', () => {
     const tx = getTransactionDecoder().decode(getBase64Encoder().encode(sponsored.signedPayload));
     expect(() => assertIsFullySignedTransaction(tx)).not.toThrow();
     expect(tx.messageBytes).toEqual(decodePayload(unsigned.payload).tx.messageBytes);
+    expect(chainRpc.state.simulated).toEqual([signed]);
+  });
+
+  it('refuses a transaction that fails in simulation, before signing it', async () => {
+    chainRpc.state.simulationError = { InstructionError: [1, { Custom: 6002 }] };
+    const unsigned = await settlement().buildRelease(escrow(), toAccountRef(f.depositor.address));
+    await expect(sponsorPayload(await signPayload(unsigned.payload, f.depositor))).rejects.toThrow(
+      /fails in simulation/,
+    );
+  });
+
+  it('refuses extra signers, which would multiply the fee', async () => {
+    const { instructions } = decodePayload(
+      (await settlement().buildRelease(escrow(), toAccountRef(f.depositor.address))).payload,
+    );
+    const release = instructions.at(-1)!;
+    const padded = {
+      ...release,
+      accounts: [
+        ...release.accounts!,
+        { address: f.operator.address, role: AccountRole.READONLY_SIGNER },
+      ],
+    };
+    let payload = encodeTransaction(f.sponsor.address, [padded]);
+    payload = await signPayload(await signPayload(payload, f.depositor), f.operator);
+    await expect(sponsorPayload(payload)).rejects.toThrow(/extra accounts/);
+  });
+
+  it('refuses a signer that is not an account of the escrow instruction', async () => {
+    const ata = await findAssociatedTokenAddress(f.recipient.address, f.mint);
+    const { instructions } = decodePayload(
+      (await settlement().buildRelease(escrow(), toAccountRef(f.depositor.address))).payload,
+    );
+    const create = createAtaIdempotentInstruction({
+      payer: f.sponsor.address,
+      ata,
+      owner: f.recipient.address,
+      mint: f.mint,
+    });
+    // A readonly signer hidden in the token account creation's owner slot.
+    const withSigner = {
+      ...create,
+      accounts: create.accounts!.map((a, i) =>
+        i === 2 ? { ...a, role: AccountRole.READONLY_SIGNER } : a,
+      ),
+    };
+    let payload = encodeTransaction(f.sponsor.address, [withSigner, instructions.at(-1)!]);
+    payload = await signPayload(await signPayload(payload, f.depositor), f.recipient);
+    await expect(sponsorPayload(payload)).rejects.toThrow(/unexpected signers/);
   });
 
   it('sponsors an expire the adapter built, where the sponsor is the caller', async () => {
@@ -73,11 +126,38 @@ describe('createSolanaFeeSponsor', () => {
     ['release', () => settlement().buildRelease(escrow(), toAccountRef(f.sponsor.address))],
     [
       'mark_paid',
-      () => settlement().buildMarkFiatSent(escrow(), toAccountRef(f.sponsor.address), EXTERNAL_REF),
+      async () => ({
+        payload: encodeTransaction(f.sponsor.address, [
+          getMarkPaidInstruction({
+            recipient: createNoopSigner(f.sponsor.address),
+            order: f.order,
+            evidence: new Uint8Array(32),
+          }),
+        ]),
+      }),
     ],
   ])('refuses a %s where the sponsor plays a party', async (_, build) => {
     const unsigned = await build();
     await expect(sponsorPayload(unsigned.payload)).rejects.toThrow(/sponsor is an account/);
+  });
+
+  it('refuses an expire where the sponsor is not the caller but another account', async () => {
+    const { instructions } = decodePayload((await settlement().buildExpire(escrow())).payload);
+    const expire = instructions.at(-1)!;
+    const swapped = {
+      ...expire,
+      accounts: expire.accounts!.map((a, i) =>
+        i === 0
+          ? { ...a, address: f.recipient.address }
+          : i === 5
+            ? { ...a, address: f.sponsor.address }
+            : a,
+      ),
+    };
+    const payload = encodeTransaction(f.sponsor.address, [instructions[0]!, swapped]);
+    await expect(sponsorPayload(await signPayload(payload, f.recipient))).rejects.toThrow(
+      /sponsor is an account/,
+    );
   });
 
   it('refuses a transaction the wallet has not signed', async () => {
