@@ -1,6 +1,6 @@
 # ADR 0001: Multichain settlement through ports and chain adapters
 
-- **Status:** Accepted
+- **Status:** Accepted (2026-12-10, #50)
 - **Date:** 2026-11-30
 - **Scope:** `packages/shared`, `apps/api`, `apps/web`, `contracts/`, `programs/`
 - **Supersedes:** issues #43, #44, #45 and #46 (Stellar-to-Solana migration plan)
@@ -9,7 +9,7 @@
 
 Kalea is B2B fiat <-> USDC ramp infrastructure for Latin America (see [business-model.md](../business-model.md)). USDC is settled through a per-order escrow; local fiat moves between end users and merchants under their own accounts and never passes through Kalea.
 
-The long-term goal is to support more than one settlement network, starting with Stellar and adding Solana in parallel. Issues #43 to #46 proposed replacing Stellar with Solana. Once accepted, this ADR supersedes that plan and becomes the reference for multichain work.
+The long-term goal is to support more than one settlement network, starting with Stellar and adding Solana in parallel. Issues #43 to #46 proposed replacing Stellar with Solana. This ADR supersedes that plan and is the reference for multichain work.
 
 Two escrow implementations already exist with the same lifecycle, signer rules and release split:
 
@@ -146,7 +146,7 @@ Rounding follows the rules already in `packages/shared/src/domain.ts`, applied i
 ### 6. One escrow specification, one contract per chain
 
 - `docs/escrow-spec.md` becomes the canonical specification: lifecycle, actors and their authorization, timeouts, the release split (recipient, merchant reward vault, insurance fund) and refund rules.
-- Each contract implements that specification. A shared set of test vectors (scenarios and expected outcomes) runs against every implementation, starting from the invariants already covered by the Soroban host tests and the Solana LiteSVM tests (#49).
+- Each contract implements that specification. A shared set of test vectors (scenarios and expected outcomes) runs against every implementation, starting from the invariants already covered by the Soroban host tests and the Solana LiteSVM tests (#54).
 - Known divergences between the two contracts, to be resolved or documented as network-specific in the specification:
   - **Outside deposits:** the Solana program pays any tokens sent to an order vault from outside to the insurance fund on release, so a donation cannot block the vault from closing. The Soroban contract transfers fixed amounts only.
   - **Initialization:** on Solana only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy. On Soroban the config is set atomically by `__constructor` at deploy time.
@@ -198,7 +198,7 @@ Each step is a separate pull request. Moving the contracts under `contracts/<net
 | Item                                          | Outcome                                                                                                                                                                                                 |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Issues #43, #44, #45, #46                     | Closed as superseded. Completed results (Solana devnet deployment, recorded flows and signatures) are noted on #45 before closing. Open work is re-filed as issues for the rollout steps above.          |
-| PR #49 (Solana LiteSVM tests)                 | Kept. Its scenarios seed the shared test vectors in step 4.                                                                                                                                              |
+| PR #49 (Solana LiteSVM tests)                 | Superseded by #54 (merged), which covers its scenarios in a separate crate. Those tests seed the shared test vectors in step 4.                                                                          |
 | PR #42 (reward vault and insurance fund)      | Kept and reviewed against step 4. The specification decides whether vesting and slashing apply to every network or stay Stellar-specific; the PR is rewritten if that decision changes its design.     |
 | PR #47 (Solana tooling research)              | Kept as reference for the Solana adapter in step 6; recommendations that conflict with this ADR are updated or dropped.                                                                                 |
 | Privy (#46): allowed origins, Google, wallets | Re-filed with step 6. Configuring allowed origins is required before any non-devnet environment, and the signing test above gates adopting Privy.                                                       |
