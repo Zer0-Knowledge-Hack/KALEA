@@ -40,6 +40,8 @@ export interface AppConfig
   now: () => number;
   /** Per-IP fixed window shared by the public demo routes. */
   demoRateLimit: RateLimitConfig;
+  /** Per-IP fixed window for the public merchant sign-in routes. */
+  authRateLimit: RateLimitConfig;
 }
 
 const corridorsOf = (pricing: CorridorPricing[]) =>
@@ -79,6 +81,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     ...env,
     now: Date.now,
     demoRateLimit: { limit: 30, windowMs: 60_000 },
+    authRateLimit: { limit: 60, windowMs: 60_000 },
     ...overrides,
   };
   const store = createStore(config);
@@ -163,6 +166,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
 
   const v1 = new Hono<AppEnv>()
     .route('/demo', demo)
+    .use('/merchants/auth/*', rateLimit(config.authRateLimit, config.now))
     .route('/merchants/auth', auth.merchantAuthRoutes)
 
     // ---- Integrator endpoints (API key) ----------------------------------

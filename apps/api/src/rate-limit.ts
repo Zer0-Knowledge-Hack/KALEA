@@ -38,7 +38,7 @@ export function rateLimit(
     if (w.count >= limit) {
       c.header('Retry-After', String(Math.max(1, Math.ceil((w.start + windowMs - t) / 1000))));
       return c.json(
-        { error: { code: 'rate_limited', message: 'Too many demo requests, try again later' } },
+        { error: { code: 'rate_limited', message: 'Too many requests, try again later' } },
         429,
       );
     }

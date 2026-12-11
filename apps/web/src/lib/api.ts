@@ -108,6 +108,15 @@ export const api = {
         method: 'POST',
         body: { transaction },
       }),
+    solanaChallenge: (account: string) =>
+      request<{ message: string; challenge: string }>(
+        `/v1/merchants/auth/solana/challenge?account=${encodeURIComponent(account)}`,
+      ),
+    solanaToken: (challenge: string, signature: string) =>
+      request<MerchantSession>('/v1/merchants/auth/solana/token', {
+        method: 'POST',
+        body: { challenge, signature },
+      }),
     orders: (token: string) =>
       request<{ orders: MerchantOrder[] }>('/v1/merchants/me/orders', { auth: token }),
     rewards: (token: string) =>
