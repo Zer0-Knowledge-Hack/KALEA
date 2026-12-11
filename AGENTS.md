@@ -120,6 +120,7 @@ For non-code tasks (documentation, security policies, brand assets, CI configura
    - Every change must enter `main` through a pull request.
    - PR descriptions must use `.github/pull_request_template.md` with the verification evidence section completed (test outputs or marked N/A).
    - **At least 1 review approval from someone other than the author** is required before merge.
+   - Merges go through the merge queue (squash). It tests each PR on top of `main`, so do not update a branch only to catch up.
    - All three CI checks (`check`, `contracts`, `scan`) must be green.
 4. **Secret hygiene:**
    - **Never commit secrets:** Stellar secret seeds (`S...`), private keys, passwords, or `.env` files.

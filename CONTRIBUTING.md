@@ -8,7 +8,7 @@ Every change reaches `main` through a reviewed pull request, and the maintainer 
 2. **Branch from `main`** with a typed name: `feat/<topic>`, `fix/<topic>`, `docs/<topic>` or `chore/<topic>`.
 3. **Build with tests first**, commit in small work units using [Conventional Commits](https://www.conventionalcommits.org/).
 4. **Run the checks locally**: `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @kalea/web build`.
-5. **Open a pull request** to `main`, linking the issue. CI (`check`) must pass, and the maintainer merges.
+5. **Open a pull request** to `main`, linking the issue. CI (`check`, `contracts`, `scan`) must pass, and the maintainer adds it to the merge queue, which squash-merges it.
 
 Pull requests that skip step 1 may be closed without review, even if the code is good. The issue is where scope gets agreed.
 
@@ -48,7 +48,7 @@ The web runs on port 3000 because the API only accepts browser requests from `WE
 | `contracts` | Soroban smart contracts (`kalea-escrow` v1) | `cargo test`, `stellar contract build` |
 | `docs` | Business model, architecture, order lifecycle | Review |
 | `legacy` | Frozen consumer prototype, reference only | Do not edit |
-| `.github/workflows` | CI checks (`ci.yml`) and secret detection (`secrets.yml`) | Actions |
+| `.github/workflows` | CI checks (`ci.yml`), secret detection (`secrets.yml`), issue gate (`issue-gate.yml`) and Rust dependency audit (`contracts-audit.yml`) | Actions |
 
 > **Note for AI agents:** If you are an AI assistant working on this repository, you must read and adhere to [AGENTS.md](AGENTS.md) in addition to this guide.
 
@@ -128,6 +128,14 @@ Open the PR against `main`. The description is pre-filled from `.github/pull_req
 - **Verification evidence**: command outputs demonstrating passing tests (`pnpm test`, `cargo test`), or review/inspection notes for non-code changes (docs, security policies, brand assets).
 - **Notes for reviewers**: anything out of scope or requiring attention.
 - For chained PRs, **Chain context**: position, base, dependencies and a diagram that marks the current PR.
+
+### Closes vs Refs
+
+The `issue-gate` check compares the pull request with its issue:
+
+- `Closes #N`: every item under "Acceptance criteria" in the issue is ticked.
+- `Refs #N`: partial work. The check comments the items that remain, and fails if every criterion of an open issue is already ticked.
+- A pull request that changes code must reference an issue. A maintainer can add the `no-issue` label to skip the check.
 
 ### Review and merge
 
