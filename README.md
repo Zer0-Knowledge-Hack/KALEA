@@ -1,10 +1,10 @@
 # Kalea
 
-**B2B fiat <-> USDC ramp infrastructure on Stellar for Latin America.**
+**B2B fiat <-> USDC ramp infrastructure for Latin America.**
 
 Website: [getkalea.pages.dev](https://getkalea.pages.dev)
 
-Kalea lets any business add local-currency on-ramps and off-ramps to its product through one API. Local fiat moves directly between end users and independent merchants (liquidity providers) under their own accounts. Kalea never holds local fiat: it matches orders, prices them per country, and settles only Stellar USDC through a per-order Soroban escrow with fixed amounts.
+Kalea lets any business add local-currency on-ramps and off-ramps to its product through one API. Local fiat moves directly between end users and independent merchants (liquidity providers) under their own accounts. Kalea never holds local fiat: it matches orders, prices them per country, and settles only USDC through a per-order escrow with fixed amounts. Stellar is the first settlement network and Solana is being added behind the same API ([ADR 0001](docs/adr/0001-multichain-settlement.md)).
 
 Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers are the businesses that integrate it.
 
@@ -23,7 +23,7 @@ Details: [docs/business-model.md](docs/business-model.md).
 
 ## How an order works
 
-Every order is escrow-first: the USDC side is locked in a Soroban escrow before anyone sends fiat.
+Every order is escrow-first: the USDC side is locked in an on-chain escrow before anyone sends fiat.
 
 1. The integrator requests a quote for a country, side (buy or sell) and amount. Kalea returns one all-in price.
 2. The integrator creates the order. Kalea matches it with a merchant.
@@ -44,7 +44,7 @@ Architecture: [docs/architecture.md](docs/architecture.md).
 
 ## Solana (devnet)
 
-A Solana port of the escrow runs on devnet with the same lifecycle, signer rules and release split as `kalea-escrow` v1. It settles Circle devnet USDC and is an additional settlement network; the Stellar code is unchanged.
+A Solana port of the escrow runs on devnet with the same lifecycle, signer rules and release split as `kalea-escrow` v1. It settles Circle devnet USDC and is an additional settlement network; the Stellar code is unchanged. It is not wired into the API yet, and it does not yet apply the 7-day reward lock.
 
 | Piece | Address |
 | --- | --- |

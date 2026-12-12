@@ -6,11 +6,12 @@ This guide is for AI coding agents (and humans working with them). It defines re
 
 ## 1. What Kalea is (and is not)
 
-Kalea is **B2B fiat <-> USDC ramp infrastructure on Stellar for Latin America**.
+Kalea is **B2B fiat <-> USDC ramp infrastructure for Latin America**.
 
 - **Customers:** Businesses and integrators (wallets, SaaS, checkout providers) that embed ramps via our API.
 - **Liquidity:** Independent merchants (liquidity providers) move local fiat peer-to-peer under their own bank/fintech accounts.
-- **Settlement:** Kalea settles only Stellar USDC through a per-order Soroban escrow (`kalea-escrow`).
+- **Settlement:** Kalea settles only USDC, through a per-order escrow on the order's network: Stellar first (Soroban `kalea-escrow`), Solana added through the same ports and adapters ([ADR 0001](docs/adr/0001-multichain-settlement.md)).
+- **One product on every network:** the network changes the implementation, never the business rules in [docs/business-model.md](docs/business-model.md).
 - **Custody:** Kalea **never** holds local fiat. Never claim "no custody" or that anyone is "not responsible"; legal wording must remain accurate.
 - **Framing:** **Never** frame Kalea as a consumer exchange, a wallet, or a P2P marketplace. See [docs/business-model.md](docs/business-model.md).
 
@@ -23,7 +24,7 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure on Stellar for Latin America**.
   - Reputation scoring and completion rates.
   - Pricing engine (all-in prices with spreads over mid-market reference).
   - Integrator fee accounting (debited off-chain from prefunded USDC balance).
-- **On-chain (`contracts/escrow`):**
+- **On-chain (`contracts/escrow` on Stellar, `programs/solana-escrow` on Solana):**
   - `kalea-escrow` v1: Minimal Soroban escrow enforcing canonical lifecycle (`created -> escrow_locked -> fiat_sent -> released`).
   - Exits: `cancel` (before fiat sent), `expire` (refund after payment timeout), `dispute` (freeze on timeout or conflict).
   - Atomic 3-way split on release: recipient USDC, merchant reward vault (1.5%), insurance fund (~0.1%).
