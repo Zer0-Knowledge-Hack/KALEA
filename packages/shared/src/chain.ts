@@ -3,14 +3,21 @@
  * (docs/adr/0001-multichain-settlement.md, decisions 3 and 5).
  */
 
-/** CAIP-2 network identifiers Kalea can settle on. */
-export const CHAIN_IDS = ['stellar:testnet', 'stellar:pubnet', 'solana:devnet'] as const;
+/**
+ * CAIP-2 network identifiers Kalea can settle on. The Solana reference is the first 32
+ * characters of the genesis hash; wallet-facing names like `solana:devnet` are the adapter's concern.
+ */
+export const CHAIN_IDS = [
+  'stellar:testnet',
+  'stellar:pubnet',
+  'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+] as const;
 export type ChainId = (typeof CHAIN_IDS)[number];
 
 export const CHAIN_USDC_DECIMALS: Readonly<Record<ChainId, number>> = {
   'stellar:testnet': 7,
   'stellar:pubnet': 7,
-  'solana:devnet': 6,
+  'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1': 6,
 };
 
 export const isChainId = (value: string): value is ChainId =>

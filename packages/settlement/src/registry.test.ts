@@ -13,14 +13,22 @@ const adapter = (chain: ChainId): ChainAdapter => ({ chain, walletAuth: walletAu
 describe('createChainRegistry', () => {
   it('resolves the adapter of an enabled chain', () => {
     const stellar = adapter('stellar:testnet');
-    const registry = createChainRegistry([stellar, adapter('solana:devnet')]);
+    const registry = createChainRegistry([
+      stellar,
+      adapter('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'),
+    ]);
     expect(registry.get('stellar:testnet')).toBe(stellar);
-    expect(registry.chains()).toEqual(['stellar:testnet', 'solana:devnet']);
+    expect(registry.chains()).toEqual([
+      'stellar:testnet',
+      'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+    ]);
   });
 
   it('rejects a chain that is not enabled', () => {
     const registry = createChainRegistry([adapter('stellar:testnet')]);
-    expect(() => registry.get('solana:devnet')).toThrow('Chain not enabled: solana:devnet');
+    expect(() => registry.get('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1')).toThrow(
+      'Chain not enabled: solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+    );
   });
 
   it('rejects two adapters for one chain', () => {
@@ -31,7 +39,12 @@ describe('createChainRegistry', () => {
 
   it('rejects a port that belongs to another chain', () => {
     expect(() =>
-      createChainRegistry([{ chain: 'stellar:testnet', walletAuth: walletAuth('solana:devnet') }]),
-    ).toThrow('Port for solana:devnet in the stellar:testnet adapter');
+      createChainRegistry([
+        {
+          chain: 'stellar:testnet',
+          walletAuth: walletAuth('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'),
+        },
+      ]),
+    ).toThrow('Port for solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1 in the stellar:testnet adapter');
   });
 });

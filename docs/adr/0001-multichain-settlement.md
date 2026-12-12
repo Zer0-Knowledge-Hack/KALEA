@@ -120,7 +120,7 @@ Chain SDKs (`@stellar/stellar-sdk`, `@solana/kit`, wallet libraries) are importe
 
 ### 3. Chain-agnostic identifiers (CAIP-2 / CAIP-10)
 
-- Networks use CAIP-2 strings: `stellar:testnet`, `stellar:pubnet`, `solana:devnet`.
+- Networks use CAIP-2 strings: `stellar:testnet`, `stellar:pubnet`, `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (Solana devnet). The Solana reference is the first 32 characters of the genesis hash. Wallet Standard names such as `solana:devnet` are not CAIP-2: the Solana adapter maps between the two, and they are never stored.
 - Accounts use CAIP-10 strings: `<namespace>:<reference>:<address>`.
 - Stored accounts, merchant links and JWT subjects use the CAIP-10 form, so the same raw address on two networks never collides.
 

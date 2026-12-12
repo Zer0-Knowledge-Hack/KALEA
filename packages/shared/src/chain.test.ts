@@ -11,16 +11,21 @@ import {
 
 describe('chain identifiers', () => {
   it('lists the supported CAIP-2 networks', () => {
-    expect(CHAIN_IDS).toEqual(['stellar:testnet', 'stellar:pubnet', 'solana:devnet']);
+    expect(CHAIN_IDS).toEqual([
+      'stellar:testnet',
+      'stellar:pubnet',
+      'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+    ]);
     expect(isChainId('stellar:testnet')).toBe(true);
     expect(isChainId('solana:mainnet')).toBe(false);
+    expect(isChainId('solana:devnet')).toBe(false);
   });
 
   it('uses 7 USDC decimals on Stellar and 6 on Solana', () => {
     expect(CHAIN_USDC_DECIMALS).toEqual({
       'stellar:testnet': 7,
       'stellar:pubnet': 7,
-      'solana:devnet': 6,
+      'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1': 6,
     });
   });
 });
@@ -32,17 +37,26 @@ describe('account references', () => {
     expect(parseAccountRef(ref)).toEqual({ chain: 'stellar:testnet', address: 'GABC' });
   });
 
-  it.each(['GABC', 'stellar:testnet', 'stellar:testnet:', 'eip155:1:0xabc', 'solana:devnet:a:b'])(
-    'rejects %s',
-    (value) => {
-      expect(() => parseAccountRef(value)).toThrow(TypeError);
-    },
-  );
+  it.each([
+    'GABC',
+    'stellar:testnet',
+    'stellar:testnet:',
+    'eip155:1:0xabc',
+    'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1:a:b',
+  ])('rejects %s', (value) => {
+    expect(() => parseAccountRef(value)).toThrow(TypeError);
+  });
 
   it('rejects an invalid address when formatting', () => {
-    expect(() => formatAccountRef('solana:devnet', 'has space')).toThrow(TypeError);
-    expect(() => formatAccountRef('solana:devnet', '')).toThrow(TypeError);
-    expect(() => formatAccountRef('solana:mainnet' as 'solana:devnet', 'a')).toThrow(TypeError);
+    expect(() => formatAccountRef('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'has space')).toThrow(
+      TypeError,
+    );
+    expect(() => formatAccountRef('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', '')).toThrow(
+      TypeError,
+    );
+    expect(() =>
+      formatAccountRef('solana:mainnet' as 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1', 'a'),
+    ).toThrow(TypeError);
   });
 });
 
