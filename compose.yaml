@@ -1,0 +1,33 @@
+name: kalea
+
+services:
+  solana:
+    # Agave and Anchor publish no arm64 Linux builds; Apple Silicon runs this under emulation.
+    platform: linux/amd64
+    # solana-test-validator needs io_uring, which Docker's default seccomp profile blocks.
+    security_opt:
+      - seccomp:unconfined
+    build:
+      context: .devcontainer
+    image: kalea-solana-dev:local
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      # Build output lives in Linux volumes: Cargo on a Windows bind mount is very slow.
+      - escrow-target:/workspace/programs/solana-escrow/target
+      - escrow-tests-target:/workspace/programs/solana-escrow/tests-litesvm/target
+      - cargo-registry:/home/ubuntu/.cargo/registry
+      - solana-cache:/home/ubuntu/.cache/solana
+      - solana-config:/home/ubuntu/.config/solana
+    ports:
+      - '127.0.0.1:8899:8899'
+      - '127.0.0.1:8900:8900'
+    stdin_open: true
+    tty: true
+
+volumes:
+  escrow-target:
+  escrow-tests-target:
+  cargo-registry:
+  solana-cache:
+  solana-config:
