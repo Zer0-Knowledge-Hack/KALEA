@@ -1,0 +1,16 @@
+import type { Country } from '@kalea/shared';
+
+/** The mid-market reference rate a corridor is priced from: local currency units per 1 USDC. */
+export interface ReferenceRate {
+  midRate: number;
+  source: 'coingecko' | 'demo';
+  /** ISO 8601 time the rate refers to. */
+  asOf: string;
+  /** A currency that should be live is being served from the demo value. */
+  degraded: boolean;
+}
+
+/** Port for market reference rates (`docs/architecture.md`). Adapters live next to this file. */
+export interface RateSource {
+  get(country: Country): Promise<ReferenceRate>;
+}

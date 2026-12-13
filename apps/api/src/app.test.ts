@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { RateSource } from './rates/port';
 import { KEYS, buyBo, sellBo, setup } from './test-helpers';
 
 describe('GET /health', () => {
@@ -191,5 +192,53 @@ describe('integrator scoping', () => {
     const res = await setup().call('/quotes');
     expect(res.status).toBe(404);
     expect((await res.json()).error.code).toBe('not_found');
+  });
+});
+
+describe('reference rates', () => {
+  const rates: RateSource = {
+    get: async (country) => ({
+      midRate: country === 'BO' ? 10 : 1,
+      source: 'coingecko',
+      asOf: '2026-11-08T12:00:00.000Z',
+      degraded: false,
+    }),
+  };
+
+  it('prices integrator quotes, orders and the public demo from the injected rate source', async () => {
+    const { call } = setup({ rates });
+    const { quote } = await (await call('/v1/quotes', { key: KEYS.wallet, body: buyBo })).json();
+    const { quote: demo } = await (await call('/v1/demo/quote', { body: buyBo })).json();
+    const order = await call('/v1/orders', {
+      key: KEYS.wallet,
+      body: { ...buyBo, endUserRef: 'user-rate' },
+    });
+    expect(quote.rate).toBe(10.2);
+    expect(demo.rate).toBe(10.2);
+    expect(order.status).toBe(201);
+    expect((await order.json()).order.rate).toBe(10.2);
+  });
+
+  it('rejects unsupported countries and order kinds before looking up a rate', async () => {
+    let calls = 0;
+    const { call } = setup({
+      rates: {
+        get: async () => {
+          calls++;
+          throw new Error('unexpected rate lookup');
+        },
+      },
+    });
+    const country = await call('/v1/quotes', {
+      key: KEYS.wallet,
+      body: { ...buyBo, country: 'CL' },
+    });
+    expect((await country.json()).error.code).toBe('unsupported_country');
+    const kind = await call('/v1/quotes', {
+      key: KEYS.wallet,
+      body: { ...buyBo, kind: 'qr_payment' },
+    });
+    expect((await kind.json()).error.code).toBe('unsupported_order_kind');
+    expect(calls).toBe(0);
   });
 });
