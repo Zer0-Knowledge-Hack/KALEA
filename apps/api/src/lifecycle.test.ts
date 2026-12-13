@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Keypair } from '@stellar/stellar-sdk';
-import { decodeJwt } from 'jose';
+import { createStellarKeypair } from '@kalea/chain-stellar';
+import { SignJWT, decodeJwt } from 'jose';
+import { env } from './env';
 import { KEYS, T0, buyBo, sellBo, setup } from './test-helpers';
 
 const DAY = 24 * 60 * 60_000;
@@ -18,22 +19,36 @@ async function withOrder(body: object = buyBo, ctx = setup()) {
 }
 
 describe('merchant SEP-10 auth', () => {
-  it('issues a merchant JWT whose subject is the Stellar account', async () => {
+  it('issues a merchant JWT whose subject is a CAIP-10 AccountRef', async () => {
     const { merchantLogin, merchantKp } = setup();
     const res = await merchantLogin();
     const body = await res.json();
+    const expectedSub = `stellar:testnet:${merchantKp.publicKey}`;
     expect(res.status).toBe(200);
-    expect(body).toMatchObject({ account: merchantKp.publicKey(), merchantId: 'mer_andes' });
-    expect(decodeJwt(body.token)).toMatchObject({ sub: merchantKp.publicKey(), role: 'merchant' });
+    expect(body).toMatchObject({ account: expectedSub, merchantId: 'mer_andes' });
+    expect(decodeJwt(body.token)).toMatchObject({ sub: expectedSub, role: 'merchant' });
+  });
+
+  it('accepts legacy raw G... JWT subjects during migration', async () => {
+    const { call, merchantKp } = setup();
+    const legacyToken = await new SignJWT({ role: 'merchant' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(merchantKp.publicKey)
+      .setIssuer(env.homeDomain)
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(env.jwtSecret);
+    const res = await call('/v1/merchants/me/orders', { token: legacyToken });
+    expect(res.status).toBe(200);
   });
 
   it('rejects invalid accounts, unknown merchants, wrong signers and missing transactions', async () => {
     const { app, merchantLogin } = setup();
     expect((await app.request('/v1/merchants/auth/challenge?account=nope')).status).toBe(400);
-    const unknown = await merchantLogin(Keypair.random());
+    const unknown = await merchantLogin(createStellarKeypair());
     expect(unknown.status).toBe(403);
     expect((await unknown.json()).error.code).toBe('unknown_merchant');
-    const kp = Keypair.random();
+    const kp = createStellarKeypair();
     expect((await merchantLogin(undefined, kp)).status).toBe(401);
     const missing = await app.request('/v1/merchants/auth/token', {
       method: 'POST',
