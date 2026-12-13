@@ -289,6 +289,10 @@ export interface Order {
   fiatAmount: number;
   usdcAmount: number;
   rate: number;
+  /** Where the mid-market reference rate came from when the order was priced. */
+  rateSource?: 'coingecko' | 'demo';
+  /** ISO 8601 time of that reference rate. */
+  rateAsOf?: string;
   breakdown: QuoteBreakdown;
   /** Soroban escrow identifier; null until the escrow is created. */
   escrowId: string | null;

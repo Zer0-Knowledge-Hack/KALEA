@@ -22,6 +22,16 @@ function pairs(name: string, check: (value: string) => boolean): [string, string
 
 const MIN_API_KEY_LENGTH = 24;
 
+/** Live USDC reference rates from CoinGecko; null (demo rates only) when no key is set. */
+function coingeckoConfig() {
+  const apiKey = process.env.COINGECKO_API_KEY?.trim();
+  if (!apiKey) return null;
+  const plan = (process.env.COINGECKO_API_PLAN ?? '').trim().toLowerCase() || 'demo';
+  if (plan !== 'demo' && plan !== 'pro')
+    throw new Error('COINGECKO_API_PLAN: expected "demo" or "pro"');
+  return { apiKey, plan } as const;
+}
+
 export const env = {
   port: Number(process.env.PORT ?? 8787),
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
@@ -42,4 +52,5 @@ export const env = {
   merchantAccounts: pairs('MERCHANT_ACCOUNTS', (account) =>
     StrKey.isValidEd25519PublicKey(account),
   ).map(([merchantId, account]): MerchantAccount => ({ merchantId, account })),
+  coingecko: coingeckoConfig(),
 };

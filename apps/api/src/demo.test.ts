@@ -17,6 +17,8 @@ describe('GET /v1/demo/corridors', () => {
       rails: ['qr_simple', 'bank_transfer'],
       sides: ['buy', 'sell'],
       orderKinds: { buy: ['transfer'], sell: ['transfer', 'qr_payment'] },
+      rateSource: 'demo',
+      rateAsOf: '2026-11-08T12:00:00.000Z',
     });
   });
 });
@@ -37,6 +39,8 @@ describe('POST /v1/demo/quote', () => {
         fiatAmount: 979.2,
         usdcAmount: 100,
         expiresAt: '2026-11-08T12:05:00.000Z',
+        rateSource: 'demo',
+        rateAsOf: '2026-11-08T12:00:00.000Z',
       },
     });
   });
