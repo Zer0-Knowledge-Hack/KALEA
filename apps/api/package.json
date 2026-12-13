@@ -15,8 +15,9 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.6",
+    "@kalea/chain-stellar": "workspace:*",
+    "@kalea/settlement": "workspace:*",
     "@kalea/shared": "workspace:*",
-    "@stellar/stellar-sdk": "^17.4.0",
     "hono": "^4.13.16",
     "jose": "^6.2.15",
     "zod": "^4.6.7"
