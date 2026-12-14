@@ -118,4 +118,4 @@ pnpm test
 - No API is hosted today, so the public website shows demo rates. The live rates run locally.
 - Testnet and devnet only. Neither escrow is audited.
 
-Data provided by [CoinGecko](https://www.coingecko.com).
+Powered by [CoinGecko](https://www.coingecko.com/en/api).
