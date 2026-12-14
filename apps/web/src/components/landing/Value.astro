@@ -49,7 +49,7 @@ const audiences = copy.audiences;
       </p>
     </div>
 
-    <ol class="mt-8 grid gap-3 sm:mt-12 sm:grid-cols-3 sm:gap-4">
+    <ol class="mt-8 grid gap-3 sm:mt-8 sm:grid-cols-3 sm:gap-4">
       {statements.map((s, i) => (
         <li
           data-reveal
@@ -68,7 +68,7 @@ const audiences = copy.audiences;
       ))}
     </ol>
 
-    <div class="mt-10 grid gap-4 border-t border-line pt-6 sm:mt-20 lg:grid-cols-12">
+    <div class="mt-8 grid gap-4 border-t border-line pt-6 sm:mt-12 lg:grid-cols-12">
       <p class:list={[eyebrowLight, 'lg:col-span-3']}>{copy.audienceLabel}</p>
       <ul class="flex flex-wrap gap-x-8 gap-y-2 sm:gap-x-10 sm:gap-y-3 font-display text-lg font-semibold tracking-tight sm:text-2xl lg:col-span-9">
         {audiences.map((a) => (

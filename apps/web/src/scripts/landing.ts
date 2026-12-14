@@ -1,52 +1,39 @@
 /**
- * Small progressive enhancements for the static landing (no framework): header hide-on-scroll and
- * mobile menu, reveal-on-scroll, count-up numbers, FAQ tabs and the magnetic CTA.
+ * Small progressive enhancements for the static landing (no framework): mobile menu, reveal-on-scroll, count-up numbers, FAQ tabs and the magnetic CTA.
  */
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Header: hidden while scrolling down past the hero, always shown with the menu open.
-const header = document.getElementById('site-nav');
-// On phones the menu has two triggers (header button and bottom tab bar), kept in sync.
-const toggles = [...document.querySelectorAll<HTMLButtonElement>('[data-nav-toggle]')];
+// Mobile navigation: a plain disclosure list under the header. Escape closes it and returns focus to the button.
+const toggle = document.querySelector<HTMLButtonElement>('[data-nav-toggle]');
 const menu = document.getElementById('nav-menu');
-if (header && toggles.length && menu) {
-  let lastY = scrollY;
-  let open = false;
-  const setOpen = (next: boolean) => {
-    open = next;
-    toggles.forEach((t) => t.setAttribute('aria-expanded', String(open)));
+if (toggle && menu) {
+  const setOpen = (open: boolean) => {
+    toggle.setAttribute('aria-expanded', String(open));
     menu.hidden = !open;
-    document.documentElement.classList.toggle('menu-open', open);
-    if (open) header.classList.remove('nav-hidden');
   };
-  const onScroll = () => {
-    header.classList.toggle('nav-hidden', !open && scrollY > 240 && scrollY > lastY);
-    lastY = scrollY;
-  };
-  addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
-  toggles.forEach((t) => t.addEventListener('click', () => setOpen(!open)));
+  toggle.addEventListener('click', () => setOpen(menu.hidden !== false));
   menu.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && open) {
+    if (e.key === 'Escape' && !menu.hidden) {
       setOpen(false);
-      toggles[0].focus();
+      toggle.focus();
     }
   });
 }
 
-// Bottom tab bar: mark the section in view.
-const tabLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-tab]')];
-if (tabLinks.length) {
-  const sections = tabLinks
-    .map((a) => document.querySelector<HTMLElement>(a.dataset.tab ?? ''))
+// Active section: mark the nav links of the section in view (the last one whose top passed 35% of the viewport).
+const sectionLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-section-link]')];
+if (sectionLinks.length) {
+  const ids = [...new Set(sectionLinks.map((a) => a.dataset.sectionLink ?? ''))];
+  const sections = ids
+    .map((id) => document.getElementById(id))
     .filter((el): el is HTMLElement => el !== null);
   const mark = () => {
     const current = sections
-      .filter((s) => s.getBoundingClientRect().top <= innerHeight * 0.4)
+      .filter((s) => s.getBoundingClientRect().top <= innerHeight * 0.35)
       .pop();
-    tabLinks.forEach((a) => {
-      if (current && a.dataset.tab === '#' + current.id) a.setAttribute('aria-current', 'true');
+    sectionLinks.forEach((a) => {
+      if (current && a.dataset.sectionLink === current.id) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
     });
   };

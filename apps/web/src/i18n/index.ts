@@ -1,12 +1,24 @@
 import { en, type Dictionary } from './en';
 import { es } from './es';
 import { ptBr } from './pt-br';
+import { docsEn, type DocsDictionary } from './docs-en';
+import { docsEs } from './docs-es';
+import { docsPtBr } from './docs-pt-br';
 export { fill, joinList } from './format';
 import { DEFAULT_LOCALE, LOCALES, LOCALE_META, type Locale } from './locales';
 
-export { DEFAULT_LOCALE, LOCALES, LOCALE_META, type Dictionary, type Locale };
+export { DEFAULT_LOCALE, LOCALES, LOCALE_META, type Dictionary, type DocsDictionary, type Locale };
 
 const dictionaries: Record<Locale, Dictionary> = { en, es, 'pt-br': ptBr };
+
+const docsDictionaries: Record<Locale, DocsDictionary> = {
+  en: docsEn,
+  es: docsEs,
+  'pt-br': docsPtBr,
+};
+
+/** The documentation dictionary for a locale (How it works, API reference, guide, architecture). */
+export const useDocs = (locale: Locale): DocsDictionary => docsDictionaries[locale];
 
 export const isLocale = (value: string | undefined): value is Locale =>
   LOCALES.some((l) => l === value);

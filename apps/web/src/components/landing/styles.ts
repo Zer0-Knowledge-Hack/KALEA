@@ -7,10 +7,10 @@ export const eyebrowLight = `${eyebrowBase} text-ocean`;
 
 /** Page container and section rhythm. */
 export const container = 'mx-auto w-full max-w-6xl px-4 sm:px-6';
-export const sectionY = 'py-12 sm:py-20 lg:py-24';
+export const sectionY = 'py-10 sm:py-14 lg:py-16';
 /** Section headline: large display type, tight leading. */
 export const h2 =
-  'text-[1.75rem] font-bold leading-[1.08] tracking-tight sm:text-4xl sm:leading-[1.05] lg:text-[2.6rem]';
+  'text-[1.6rem] font-bold leading-[1.1] tracking-tight sm:text-3xl lg:text-[2.1rem]';
 
 /** Soft mobile card: rounded, hairline border and a gentle shadow (bank-app style); flat from lg up. */
 export const cardLight =

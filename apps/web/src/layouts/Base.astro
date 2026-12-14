@@ -17,10 +17,20 @@ interface Props {
   alternates?: boolean;
   /** Locale-neutral page path for the hreflang alternates, e.g. "/brand/". Defaults to the landing ("/"). */
   path?: string;
+  /** Keep the page out of search indexes (internal tools). */
+  noindex?: boolean;
+  /** Breadcrumb trail for BreadcrumbList structured data. */
+  breadcrumb?: { name: string; url: string }[];
 }
 
-const { locale = DEFAULT_LOCALE, alternates = false, path = '/' } = Astro.props;
-const { meta } = useTranslations(locale);
+const {
+  locale = DEFAULT_LOCALE,
+  alternates = false,
+  path = '/',
+  noindex = false,
+  breadcrumb,
+} = Astro.props;
+const { meta, pwa } = useTranslations(locale);
 const { title = meta.title, description = meta.description } = Astro.props;
 const current = LOCALE_META[locale];
 
@@ -28,6 +38,41 @@ const current = LOCALE_META[locale];
 // `site` is not set yet, so hreflang links are root-relative until the production domain exists.
 const url = (path: string) => (Astro.site ? new URL(path, Astro.site).href : path);
 const ogImage = url('/og.png');
+const canonical = url(localizedPath(locale, path));
+const isHome = path === '/';
+// Structured data mirrors what the page shows: no ratings, prices or company facts are invented.
+const jsonLd: object[] = [];
+if (isHome) {
+  jsonLd.push(
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: 'Kalea',
+      url: url('/'),
+      logo: url('/brand/kalea-app-icon.svg'),
+      description: meta.description,
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'Kalea',
+      url: url('/'),
+      inLanguage: current.htmlLang,
+    },
+  );
+}
+if (breadcrumb) {
+  jsonLd.push({
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: breadcrumb.map((b, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: b.name,
+      item: url(b.url),
+    })),
+  });
+}
 const hreflangs = [
   ...LOCALES.map((l) => ({ hreflang: LOCALE_META[l].hreflang, href: url(localizedPath(l, path)) })),
   { hreflang: 'x-default', href: url(localizedPath(DEFAULT_LOCALE, path)) },
@@ -41,11 +86,16 @@ const hreflangs = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {isHome && <meta name="keywords" content={meta.keywords} />}
+    <meta name="robots" content={noindex ? 'noindex, nofollow' : 'index, follow'} />
+    <link rel="canonical" href={canonical} />
+    <link rel="manifest" href="/manifest.webmanifest" />
     {alternates &&
       hreflangs.map((h) => <link rel="alternate" hreflang={h.hreflang} href={h.href} />)}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
     <meta property="og:site_name" content="Kalea" />
     <meta property="og:locale" content={current.ogLocale} />
     {alternates &&
@@ -62,13 +112,60 @@ const hreflangs = [
     <meta name="twitter:image" content={ogImage} />
     <meta name="theme-color" content="#1E578F" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="application-name" content="Kalea" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Kalea" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!-- Marks the page as scripted so reveal-on-scroll styles apply only when JavaScript runs. -->
     <script is:inline>
       document.documentElement.classList.add('js');
     </script>
+    {jsonLd.map((d) => (
+      <script type="application/ld+json" set:html={JSON.stringify(d)} />
+    ))}
   </head>
   <body class="font-text antialiased">
     <slot />
+    <div
+      id="pwa-install"
+      hidden
+      class="fixed bottom-4 left-4 z-[65] flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-[8px] border border-deep-line bg-deep-2 px-4 py-3 text-sm text-white shadow-[0_18px_40px_-16px_rgba(0,0,0,0.7)] sm:max-w-sm"
+    >
+      <span class="min-w-0 flex-1">{pwa.install}</span>
+      <button
+        type="button"
+        data-install
+        class="rounded-[6px] bg-apricot px-3 py-1.5 font-semibold text-ink"
+      >
+        {pwa.installCta}
+      </button>
+      <button
+        type="button"
+        data-dismiss
+        aria-label={pwa.dismiss}
+        class="grid size-8 place-items-center rounded-[6px] text-deep-muted hover:text-white"
+      >
+        ✕
+      </button>
+    </div>
+    <span
+      id="pwa-strings"
+      hidden
+      data-offline={pwa.offline}
+      data-online={pwa.online}
+      data-update={pwa.update}
+      data-reload={pwa.reload}
+    ></span>
+    <div
+      id="net-status"
+      role="status"
+      aria-live="polite"
+      hidden
+      class="fixed inset-x-0 bottom-0 z-[70] border-t border-apricot/50 bg-deep-2 px-4 py-2.5 text-center text-sm text-white"
+    ></div>
   </body>
 </html>
+
+<script>
+  import '../scripts/pwa';
+</script>

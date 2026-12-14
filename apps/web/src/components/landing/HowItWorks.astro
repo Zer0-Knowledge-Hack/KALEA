@@ -20,7 +20,7 @@ const icons: IconName[] = ['quote', 'lock', 'fiat', 'release'];
     <h2 class:list={[h2, 'mt-5 max-w-3xl']}>{copy.headline}</h2>
 
     <!-- The route is the layout: a dashed lane with one stop per step, ending in the Apricot release. -->
-    <ol class="relative mt-8 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:mt-12 lg:grid-cols-4">
+    <ol class="relative mt-8 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:mt-8 lg:grid-cols-4">
       {steps.map(({ title: t, body: d }, i) => {
         const last = i === steps.length - 1;
         return (
@@ -47,7 +47,7 @@ const icons: IconName[] = ['quote', 'lock', 'fiat', 'release'];
       })}
     </ol>
 
-    <div class="mt-12 grid gap-10 border-t border-line pt-8 sm:mt-24 sm:gap-12 sm:pt-10 lg:grid-cols-12 lg:items-center">
+    <div class="mt-8 grid gap-8 border-t border-line pt-6 sm:mt-12 sm:gap-10 sm:pt-8 lg:grid-cols-12 lg:items-center">
       <figure class="relative my-6 lg:col-span-5">
         <Merge class="block w-full max-w-md" />
         <figcaption class="pointer-events-none absolute inset-0 max-w-md font-mono text-[11px] uppercase tracking-[0.16em] text-muted">

@@ -48,13 +48,13 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
 test.describe('Mobile experience (375px)', () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
-  test('has no horizontal scroll and shows the bottom tab bar', async ({ page }) => {
+  test('has no horizontal scroll and no app-style bottom bar', async ({ page }) => {
     await page.goto('/');
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
-    await expect(page.locator('#tab-bar')).toBeVisible();
+    await expect(page.locator('#tab-bar')).toHaveCount(0);
   });
 
   test('opens the menu panel with the language switcher', async ({ page }) => {
@@ -63,6 +63,9 @@ test.describe('Mobile experience (375px)', () => {
     const menu = page.locator('#nav-menu');
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('link', { name: 'Español' })).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'Pricing' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
   });
 
   test('shows the scroll-to-top button after scrolling and returns to the top', async ({
@@ -94,13 +97,55 @@ test.describe('Mobile experience (375px)', () => {
   });
 });
 
-test.describe('Welcome, explanation and desktop menu', () => {
-  test('greets the visitor and explains the product with real examples', async ({ page }) => {
+test.describe('Product explanation and desktop navigation', () => {
+  test('explains the product with real examples and no consumer-app chrome', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByText('Welcome to Kalea')).toBeVisible();
+    await expect(page.getByText('Welcome to Kalea')).toHaveCount(0);
     await expect(page.locator('#about')).toContainText('Kalea never holds local fiat');
     await expect(page.locator('#examples li').filter({ hasText: 'Wallet in Brazil' })).toHaveCount(
       1,
+    );
+  });
+
+  test('hero links go to the documentation page', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Explore the API' }).first()).toHaveAttribute(
+      'href',
+      '/docs/#api-overview',
+    );
+    await expect(
+      page.getByRole('link', { name: 'Understand how it works' }).first(),
+    ).toHaveAttribute('href', '/docs/#how-flow');
+  });
+
+  test('main navigation scrolls to the six sections and marks the active one', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    const nav = page.locator('#site-nav');
+    for (const [name, id] of [
+      ['Product', 'product'],
+      ['How it works', 'how-it-works'],
+      ['Coverage', 'coverage'],
+      ['Developers', 'developers'],
+      ['Pricing', 'pricing'],
+      ['FAQ', 'faq'],
+    ]) {
+      await nav.getByRole('link', { name, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`#${id}$`));
+      await expect(nav.locator(`[data-section-link="${id}"]`).first()).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+      // The fixed header must not cover the section title.
+      await expect
+        .poll(() =>
+          page.evaluate((i) => document.getElementById(i)!.getBoundingClientRect().top >= 60, id),
+        )
+        .toBe(true);
+    }
+    await expect(nav.getByRole('link', { name: 'Documentation' })).toHaveAttribute(
+      'href',
+      '/docs/',
     );
   });
 
@@ -111,6 +156,6 @@ test.describe('Welcome, explanation and desktop menu', () => {
     await page.evaluate(() => window.scrollTo(0, 3400));
     const nav = page.locator('#site-nav');
     await expect(nav).toBeInViewport();
-    await expect(nav.getByRole('link', { name: 'Examples' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Pricing' })).toBeVisible();
   });
 });

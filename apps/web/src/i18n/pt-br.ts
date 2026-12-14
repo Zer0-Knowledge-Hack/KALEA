@@ -8,7 +8,10 @@ import type { Dictionary } from './en';
  */
 export const ptBr: Dictionary = {
   meta: {
-    title: 'Kalea · Infraestrutura de rampas de stablecoins para empresas da LATAM',
+    title:
+      'Kalea: infraestrutura de rampas de stablecoins e pagamentos locais para empresas na LATAM',
+    keywords:
+      'rampas de stablecoins, on-ramp USDC, API de rampas, pagamentos LATAM, Pix, SPEI, Yape, pagamentos QR, API fiat para USDC',
     description:
       'Uma única API para rampas de entrada e de saída entre moeda local e stablecoins, e pagamentos via QR na América Latina, com cotações fixas com tudo incluído, trilhos locais e liquidação on-chain. Ao vivo na devnet da Solana e na testnet da Stellar.',
     ogImageAlt: 'Logo da Kalea sobre uma rua em perspectiva',
@@ -26,33 +29,50 @@ export const ptBr: Dictionary = {
     language: 'Idioma',
     top: 'Voltar ao topo',
     close: 'Fechar menu',
-    more: 'Mais',
     about: 'O que é a Kalea',
     examples: 'Exemplos',
-    tabHow: 'Como',
+    api: 'Referência da API',
+    guide: 'Guia do desenvolvedor',
+    architecture: 'Arquitetura',
+    github: 'GitHub',
+    docsNav: 'Navegação do site',
+    docsMenu: 'Documentação',
   },
   hero: {
-    status: 'Redes ao vivo — USDC na devnet da Solana e na testnet da Stellar',
+    status: 'Contratos de escrow implantados na devnet da Solana e na testnet da Stellar',
     lines: [
       ['Rampas', 'para', 'empresas', 'da', 'LATAM.'],
       ['Sem', 'complicação.'],
     ],
     sub: 'Uma única API para rampas de entrada, rampas de saída e pagamentos via QR em toda a América Latina.',
-    primary: 'Obtenha acesso à API',
-    secondary: 'Agende uma demo',
-    welcome: 'Bem-vindo à Kalea',
-    welcomeSub: 'Rampas fiat e USDC para o seu produto, com uma única API.',
-    card: {
-      recent: 'Ordens de exemplo',
-      orders: [
-        { title: 'Pix · Brasil', detail: 'On-ramp · BRL', amount: '+181.55 USDC' },
-        { title: 'SPEI · México', detail: 'Off-ramp · MXN', amount: '−50.00 USDC' },
-        { title: 'Yape · Peru', detail: 'Pagamento · PEN', amount: '+27.00 USDC' },
+    primary: 'Explore a API',
+    secondary: 'Entenda como funciona',
+    diagram: {
+      title: 'Fluxo de integração',
+      note: 'Hoje a API simula o ciclo de vida da ordem; os contratos de escrow estão implantados em redes de teste.',
+      steps: [
+        {
+          label: 'Seu sistema',
+          detail: 'Chama a API REST com uma API key',
+          tag: 'POST /v1/quotes',
+        },
+        {
+          label: 'API da Kalea',
+          detail: 'Cota, aloca um merchant e cria a ordem',
+          tag: 'POST /v1/orders',
+        },
+        {
+          label: 'Escrow',
+          detail: 'Stablecoins bloqueadas por ordem, valores fixos',
+          tag: 'Soroban · Solana',
+        },
+        {
+          label: 'Trilho local',
+          detail: 'O fiat circula entre usuário e merchant',
+          tag: 'Pix · SPEI · Yape',
+        },
+        { label: 'Liberação', detail: 'O escrow paga e sua tarifa é debitada', tag: 'released' },
       ],
-      label: 'Cotação de exemplo',
-      pays: 'O usuário paga',
-      receives: 'O usuário recebe',
-      note: 'Valores ilustrativos · testnet',
     },
   },
   about: {
@@ -173,6 +193,9 @@ export const ptBr: Dictionary = {
     sub: 'Uma cotação fixa com tudo incluído, direto da API de demonstração em testnet. O que o seu usuário vê é o que ele paga.',
   },
   quoteWidget: {
+    loading: 'Atualizando cotação…',
+    timeout: 'A API demorou demais para responder, exibindo preços demo locais.',
+    offline: 'Você está offline: exibindo preços demo locais.',
     buy: 'On-ramp',
     sell: 'Off-ramp',
     direction: 'Direção',
@@ -305,6 +328,16 @@ export const ptBr: Dictionary = {
     sub: 'Comece no sandbox em testnet ou revise seus corredores com o time.',
     start: 'Comece a construir',
     demo: 'Agende uma demo',
+  },
+  pwa: {
+    offline:
+      'Você está offline. As páginas públicas que você já visitou continuam funcionando; os recursos que chamam a API não estão disponíveis e nada do que aparece são dados ao vivo.',
+    online: 'Conexão restabelecida.',
+    install: 'Instale a Kalea neste dispositivo para acesso rápido.',
+    installCta: 'Instalar',
+    dismiss: 'Fechar',
+    update: 'Há uma nova versão disponível.',
+    reload: 'Recarregar',
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',

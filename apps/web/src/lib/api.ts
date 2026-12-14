@@ -27,6 +27,8 @@ export async function request<T>(
   { auth, body, ...init }: RequestOptions = {},
 ): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
+    // A request that hangs fails with a TimeoutError instead of leaving the UI waiting.
+    signal: AbortSignal.timeout(8000),
     ...init,
     headers: {
       'Content-Type': 'application/json',

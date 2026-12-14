@@ -1,0 +1,98 @@
+---
+import { COUNTRIES, COUNTRY_CATALOG } from '@kalea/shared';
+import DocsLayout from './DocsLayout.astro';
+import HowBody from './HowBody.astro';
+import GuideBody from './GuideBody.astro';
+import ApiBody from './ApiBody.astro';
+import ArchBody from './ArchBody.astro';
+import Prose from './Prose.astro';
+import StatusBadge from './StatusBadge.astro';
+import StatusTable from './StatusTable.astro';
+import { DEMO_COUNTRIES } from '../../lib/catalog';
+import { PREFIX } from '../../lib/docs/toc';
+import { rich } from '../../lib/docs/rich';
+import { useDocs, useTranslations, type Locale } from '../../i18n';
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const d = useDocs(locale);
+const t = useTranslations(locale);
+const p = d.portal;
+const g = p.groups;
+const faqGroups = [t.faq.businesses, t.faq.developers];
+const rows = [...COUNTRIES]
+  .sort((a, b) => Number(DEMO_COUNTRIES.includes(b)) - Number(DEMO_COUNTRIES.includes(a)))
+  .map((c) => [
+    t.countries[c],
+    COUNTRY_CATALOG[c].currency,
+    COUNTRY_CATALOG[c].rails.map((r) => t.rails[r]).join(', '),
+    DEMO_COUNTRIES.includes(c) ? 'testnet' : 'planned',
+  ]);
+const groupHeading =
+  'mt-14 border-t border-deep-line pt-5 font-mono text-[11px] uppercase tracking-[0.2em] text-apricot';
+---
+
+<DocsLayout locale={locale}>
+  <section id="intro">
+    <h2>{p.introduction.title}</h2>
+    <Prose p={p.introduction.p} />
+    <h3 class="mt-6">{p.introduction.legendTitle}</h3>
+    <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+      {p.introduction.legend.map((l) => (
+        <li class="flex items-start gap-3 rounded-[8px] border border-deep-line bg-deep-2 p-3">
+          <StatusBadge status={l.status} label={d.ui.labels[l.status]} />
+          <span class="text-sm text-deep-soft">{l.text}</span>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <p class={groupHeading}>{g.concepts}</p>
+  <HowBody locale={locale} idp={PREFIX.how} />
+  <p class={groupHeading}>{g.start}</p>
+  <GuideBody locale={locale} idp={PREFIX.guide} />
+  <p class={groupHeading}>{g.api}</p>
+  <ApiBody locale={locale} idp={PREFIX.api} />
+  <p class={groupHeading}>{g.arch}</p>
+  <ArchBody locale={locale} idp={PREFIX.arch} />
+
+  <p class={groupHeading}>{g.coverage}</p>
+  <section id="coverage" class="!mt-6">
+    <h2>{p.coverage.title}</h2>
+    <Prose p={p.coverage.p} />
+    <StatusTable
+      columns={p.coverage.columns}
+      rows={rows}
+      labels={d.ui.labels}
+      label={p.coverage.title}
+    />
+  </section>
+
+  <p class={groupHeading}>{g.faq}</p>
+  <section id="faq" class="!mt-6">
+    <h2>{p.faqTitle}</h2>
+    {faqGroups.map((fg) => (
+      <div class="mt-5">
+        <h3>{fg.title}</h3>
+        <div class="mt-2 grid gap-2">
+          {fg.items.map((item) => (
+            <details class="rounded-[8px] border border-deep-line bg-deep-2 open:border-white/25">
+              <summary class="min-h-11 cursor-pointer px-4 py-3 text-[15px] font-medium text-white">
+                {item.q}
+              </summary>
+              <p class="!mt-0 px-4 pb-3.5" set:html={rich(item.a)} />
+            </details>
+          ))}
+        </div>
+      </div>
+    ))}
+  </section>
+
+  <p class={groupHeading}>{g.limits}</p>
+  <section id="limitations" class="!mt-6">
+    <h2>{p.limits.title}</h2>
+    <Prose p={p.limits.p} list={p.limits.list} />
+  </section>
+</DocsLayout>

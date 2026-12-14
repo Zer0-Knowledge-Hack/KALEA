@@ -1,0 +1,997 @@
+import type { DocsDictionary } from './docs-en';
+
+/** Documentación en español (LatAm). Mismas claves que `docs-en.ts`; el código, las rutas y los códigos de error no se traducen. */
+export const docsEs: DocsDictionary = {
+  ui: {
+    skip: 'Saltar al contenido',
+    breadcrumbs: 'Ruta de navegación',
+    home: 'Inicio',
+    docs: 'Documentación',
+    onThisPage: 'En esta página',
+    docsNav: 'Páginas de la documentación',
+    sidebarToggle: 'Menú de la página',
+    searchLabel: 'Buscar en la documentación',
+    searchPlaceholder: 'Buscar en la documentación',
+    searchEmpty: 'Sin resultados para “{q}”.',
+    searchCount: '{n} resultados',
+    searchHint: 'Presiona / para buscar',
+    copy: 'Copiar',
+    copied: 'Copiado',
+    request: 'Solicitud',
+    response: 'Respuesta',
+    errors: 'Errores',
+    parameters: 'Parámetros',
+    headers: 'Encabezados',
+    pathParams: 'Parámetros de ruta',
+    queryParams: 'Parámetros de consulta',
+    bodyParams: 'Cuerpo de la solicitud',
+    statusCodes: 'Códigos de estado',
+    name: 'Nombre',
+    type: 'Tipo',
+    required: 'Obligatorio',
+    optional: 'Opcional',
+    yes: 'Sí',
+    description: 'Descripción',
+    code: 'Código',
+    status: 'Estado',
+    auth: 'Autenticación',
+    example: 'Ejemplo',
+    illustrative: 'Valores ilustrativos',
+    realSample: 'Salida de una ejecución local de la API con datos demo.',
+    expandAll: 'Ver detalles',
+    select: 'Selecciona un paso para ver qué ocurre',
+    selectState: 'Selecciona un estado para ver a dónde puede pasar la orden',
+    nextStatuses: 'Puede pasar a',
+    terminal: 'Estado terminal: no admite más transiciones.',
+    responsible: 'Responsable',
+    previous: 'Anterior',
+    next: 'Siguiente',
+    readMore: 'Leer más',
+    labels: {
+      implemented: 'Disponible',
+      simulated: 'Demo · simulado',
+      testnet: 'Testnet',
+      planned: 'Próximamente',
+      none: 'No implementado',
+    },
+    owners: {
+      you: 'Tu sistema',
+      kalea: 'API de Kalea',
+      chain: 'Escrow on-chain',
+      partner: 'Socio local',
+    },
+  },
+  authLabels: {
+    none: 'Ninguna',
+    apiKey: 'API key',
+    merchant: 'Token de merchant',
+    actor: 'API key o token de merchant',
+  },
+  groups: {
+    public: 'Públicas y salud',
+    integrator: 'API de integradores',
+    lifecycle: 'Ciclo de vida de la orden',
+    merchant: 'API de merchants',
+  },
+  rateLimits: {
+    demo: '30 solicitudes por minuto por IP',
+    auth: '60 solicitudes por minuto por IP',
+  },
+  params: {
+    id: 'Id de la orden devuelto al crearla, por ejemplo `ord_…`.',
+    country:
+      'Código de país ISO 3166-1 alfa-2 del catálogo: BO, AR, BR, CO, PE, MX, CL o EC. Solo BO, BR, PE y MX tienen precios demo.',
+    side: '`buy` es una rampa de entrada (el usuario final paga fiat y recibe USDC). `sell` es una rampa de salida.',
+    rail: 'Riel de pago local disponible en el país, por ejemplo `pix`, `spei`, `yape`, `qr_simple`, `bank_transfer`, `cci`.',
+    amount: 'Número positivo. Su unidad la define `amountIn`.',
+    amountIn: 'En qué lado de la conversión queda fijo `amount`: `fiat` (moneda local) o `usdc`.',
+    kind: '`transfer` (por defecto) o `qr_payment`. Un pago QR solo se permite en órdenes `sell`.',
+    endUserRef:
+      'Referencia opaca a tu usuario final (1 a 128 caracteres). Kalea nunca la interpreta.',
+    payee:
+      'Obligatorio cuando `kind` es `qr_payment` y no se admite en otro caso. Objeto con `qrPayload`, el QR de terceros a pagar (1 a 2048 caracteres).',
+    type: 'El estado al que pasa la orden. Los valores permitidos dependen de quién llama y del lado de la orden; revisa las reglas del ciclo de vida.',
+    account: 'Clave pública Stellar (G…) del merchant que quiere iniciar sesión.',
+    transaction:
+      'La transacción de desafío devuelta por la ruta de desafío, firmada por la cuenta del merchant, en XDR.',
+  },
+  endpoints: {
+    health: {
+      summary: 'Chequeo de salud',
+      purpose:
+        'Confirma que el proceso está activo e informa la red Stellar para la que está configurado.',
+    },
+    demoCorridors: {
+      summary: 'Listar corredores demo',
+      purpose:
+        'Catálogo público de corredores con precio, con sus rieles, tipos de orden y el origen de la tasa de referencia. Lo usa la demo de cotización de la landing.',
+    },
+    demoQuote: {
+      summary: 'Pedir una cotización demo',
+      purpose:
+        'Cotización pública y sin autenticación con los precios demo compartidos. Devuelve solo la vista del usuario final: sin comisión ni desglose. Acepta una tasa de referencia degradada porque el endpoint está identificado como demo.',
+    },
+    corridors: {
+      summary: 'Listar corredores',
+      purpose:
+        'Los corredores que tu integración puede cotizar y ordenar: país, moneda, rieles, lados, tipos de orden y origen de la tasa de referencia.',
+    },
+    quotes: {
+      summary: 'Crear una cotización',
+      purpose:
+        'Cotiza una conversión con una tasa all-in fija. La respuesta agrega `integratorFeeUsdc`, la comisión que se debitará de tu saldo prefondeado al liberar la orden. Si la tasa de referencia está degradada, la llamada falla con 503 en lugar de cotizar un valor desactualizado.',
+    },
+    createOrder: {
+      summary: 'Crear una orden',
+      purpose:
+        'Vuelve a cotizar con la tasa actual, elige al merchant mejor calificado con capacidad libre suficiente, verifica que tu saldo disponible prefondeado cubra la comisión y crea la orden en estado `created`. Los montos quedan fijos desde ese momento.',
+    },
+    listOrders: {
+      summary: 'Listar tus órdenes',
+      purpose:
+        'Todas las órdenes creadas por el integrador que llama. Todavía no hay paginación ni filtros.',
+    },
+    getOrder: {
+      summary: 'Obtener una orden',
+      purpose: 'Lee una orden. Las órdenes de otros integradores responden 404, nunca 403.',
+    },
+    cancelOrder: {
+      summary: 'Cancelar una orden',
+      purpose:
+        'Atajo para la transición `cancelled` en nombre del integrador. Solo es válida mientras el ciclo de vida lo permita.',
+    },
+    balance: {
+      summary: 'Consultar tu saldo',
+      purpose:
+        'Saldo USDC prefondeado, la parte reservada por comisiones de órdenes abiertas, lo disponible y las comisiones pagadas hasta ahora.',
+    },
+    orderEvent: {
+      summary: 'Avanzar el ciclo de vida de la orden (simulación)',
+      purpose:
+        'Mueve una orden por su ciclo de vida. Hoy es una simulación de lo que hará el escrow on-chain: no se mueven fondos y el id del escrow es sintético. Cada transición se valida con `canTransition()` y según quién puede realizarla. Repetir la transición que produjo el estado actual devuelve la orden sin cambios.',
+    },
+    challenge: {
+      summary: 'Iniciar el acceso de un merchant (SEP-10)',
+      purpose:
+        'Devuelve una transacción de desafío Stellar firmada por el servidor, válida por 300 segundos, para que la firme la wallet del merchant.',
+    },
+    token: {
+      summary: 'Canjear el desafío firmado por un token',
+      purpose:
+        'Verifica dominio, firma del servidor y firma del cliente, comprueba que la cuenta pertenezca a un merchant registrado y devuelve un JWT válido por 24 horas.',
+    },
+    merchantOrders: {
+      summary: 'Listar las órdenes del merchant',
+      purpose:
+        'Órdenes asignadas al merchant. Los merchants ven los montos exactos y su recompensa, nunca la comisión de Kalea, el id del integrador ni la referencia del usuario final.',
+    },
+    merchantRewards: {
+      summary: 'Listar las recompensas del merchant',
+      purpose:
+        'Entradas de recompensa creadas al liberar órdenes, cada una bloqueada 7 días, con los totales bloqueado y desbloqueado. Todavía no hay endpoint de retiro.',
+    },
+  },
+  errors: {
+    invalid_json: 'El cuerpo no es JSON válido.',
+    invalid_request: 'Falta un campo o tiene un tipo incorrecto. El mensaje nombra el campo.',
+    unsupported_country: 'El país todavía no tiene precios.',
+    unsupported_order_kind: 'Se pidió `qr_payment` en una orden `buy`.',
+    unsupported_rail: 'El riel no está disponible en ese país.',
+    invalid_amount: 'El monto no es un número positivo y finito.',
+    invalid_account: 'La cuenta no es una clave pública Stellar válida.',
+    missing_api_key: 'No se envió una API key.',
+    invalid_api_key: 'No se reconoce la API key.',
+    missing_token: 'No se envió un token de merchant.',
+    invalid_token: 'El token de merchant es inválido, venció o ya no está vinculado a un merchant.',
+    missing_credentials: 'No se envió ni una API key ni un token de merchant.',
+    invalid_signature: 'El desafío firmado es inválido, no está firmado o venció.',
+    insufficient_balance: 'Tu saldo prefondeado disponible no cubre la comisión de esta orden.',
+    forbidden_actor:
+      'Quien llama no puede hacer esa transición en esta orden, o la orden está en disputa y las disputas todavía no se resuelven por la API.',
+    unknown_merchant: 'La cuenta firmante no es un merchant registrado.',
+    order_not_found: 'La orden no existe o pertenece a otro integrador.',
+    not_found: 'La ruta no existe.',
+    invalid_transition: 'La orden no puede pasar de su estado actual al solicitado.',
+    no_merchant_capacity: 'Ningún merchant atiende ese país y riel con capacidad libre suficiente.',
+    rate_limited:
+      'Demasiadas solicitudes desde esta IP. Espera los segundos indicados en el encabezado `Retry-After`.',
+    internal_error: 'Error inesperado del servidor. El cuerpo nunca incluye detalles internos.',
+    reference_rate_unavailable:
+      'La tasa de referencia de ese país está degradada. Reintenta en breve.',
+  },
+  home: {
+    arch: {
+      eyebrow: 'Arquitectura',
+      headline: 'Tres capas, una orden.',
+      sub: 'Tu backend habla con la API. La API cotiza y sigue la orden. El escrow hace cumplir las reglas del dinero.',
+      layers: [
+        {
+          title: 'Tu sistema',
+          items: [
+            'Backend con una API key',
+            'Tu propia experiencia de usuario',
+            'Margen propio opcional',
+          ],
+        },
+        {
+          title: 'API de Kalea',
+          items: [
+            'Cotizaciones y asignación de órdenes',
+            'Ciclo de vida de la orden y comisiones',
+            'Tasas de referencia de CoinGecko',
+          ],
+        },
+        {
+          title: 'Liquidación',
+          items: [
+            'Escrow Soroban en la testnet de Stellar',
+            'Escrow Anchor en la devnet de Solana',
+            'Conexión con la API: planificada',
+          ],
+        },
+      ],
+      cta: 'Leer la arquitectura',
+    },
+    links: {
+      how: {
+        title: 'Cómo funciona',
+        body: 'El ciclo de vida completo, de la cotización a la liberación, y quién es responsable de cada paso.',
+      },
+      api: {
+        title: 'Referencia de la API',
+        body: 'Cada ruta con parámetros, códigos de estado, errores y ejemplos que puedes copiar.',
+      },
+      guide: {
+        title: 'Guía para desarrolladores',
+        body: 'Un camino de diez pasos desde tu primera solicitud hasta una lista de verificación de producción.',
+      },
+      architecture: {
+        title: 'Arquitectura',
+        body: 'Componentes, ciclo de una solicitud, liquidación y servicios externos, con su estado real.',
+      },
+    },
+  },
+  how: {
+    meta: {
+      title: 'Cómo funciona Kalea · Cotización, orden, escrow y liberación',
+      description:
+        'El ciclo de vida completo de una orden de Kalea: solicitud a la API, cotización, orden, escrow, pago local, liberación, estados y manejo de errores.',
+    },
+    eyebrow: 'Cómo funciona',
+    title: 'De tu llamada a la API al USDC liquidado.',
+    intro:
+      'Kalea es infraestructura que llama tu backend. Esta página sigue una orden desde la primera solicitud hasta la liberación, indica qué componente responde por cada paso y marca lo que hoy es simulado.',
+    flowTitle: 'La vida de una orden',
+    steps: [
+      {
+        title: 'Tu sistema',
+        detail:
+          'Se autentica con una API key y llama a la API `/v1` por HTTPS. Tu usuario final nunca habla directamente con Kalea.',
+        owner: 'you',
+        status: 'implemented',
+      },
+      {
+        title: 'API de Kalea',
+        detail:
+          'Aplica CORS, verifica la credencial, valida el cuerpo con Zod y responde con JSON o un error uniforme.',
+        owner: 'kalea',
+        status: 'implemented',
+      },
+      {
+        title: 'Cotización',
+        detail:
+          'Lee la tasa de referencia, aplica el margen o descuento del lado y devuelve un único precio all-in con montos exactos.',
+        owner: 'kalea',
+        status: 'implemented',
+      },
+      {
+        title: 'Orden',
+        detail:
+          'Recalcula el precio, asigna al merchant mejor calificado con capacidad libre y reserva tu comisión contra tu saldo prefondeado.',
+        owner: 'kalea',
+        status: 'implemented',
+      },
+      {
+        title: 'Bloqueo en escrow',
+        detail:
+          'Quien aporta el USDC bloquea el total fijo en un escrow por orden. Los contratos existen en redes de prueba; la API simula este paso.',
+        owner: 'chain',
+        status: 'simulated',
+      },
+      {
+        title: 'Pago local',
+        detail:
+          'Quien aporta el fiat paga a la otra parte por Pix, SPEI, Yape u otro riel, desde su propia cuenta, y marca la orden como pagada. Kalea nunca tiene ese dinero.',
+        owner: 'partner',
+        status: 'simulated',
+      },
+      {
+        title: 'Liberación',
+        detail:
+          'Quien recibe el fiat confirma. El escrow paga al destinatario, a la bóveda de recompensas del merchant y al fondo de seguro, y tu comisión se debita de tu saldo.',
+        owner: 'chain',
+        status: 'simulated',
+      },
+      {
+        title: 'Completada',
+        detail: 'La orden queda `released`. La recompensa del merchant sigue bloqueada 7 días.',
+        owner: 'kalea',
+        status: 'simulated',
+      },
+    ],
+    s: {
+      integrate: {
+        title: 'Qué ocurre cuando una empresa se integra',
+        p: [
+          'Un integrador se identifica con una API key. Las claves se declaran en la configuración del servidor como pares `integratorId:key`, se convierten en hash SHA-256 al iniciar la API y en memoria solo quedan los hashes.',
+          'Cada integrador tiene un saldo USDC prefondeado y una comisión en puntos básicos. La comisión es el único ingreso de Kalea: se debita de ese saldo cuando se libera una orden y nunca forma parte de los montos que ve el usuario final.',
+          'Los merchants son la otra parte. Son socios de liquidez independientes que mueven fiat local desde sus propias cuentas. Inician sesión con una wallet y ven sus órdenes y recompensas por una API aparte y más acotada.',
+        ],
+      },
+      request: {
+        title: 'Cómo se procesa una solicitud',
+        p: [
+          'Toda solicitud pasa por el mismo pipeline. Una falla en cualquier paso lo detiene y devuelve la forma uniforme de error `{ "error": { "code", "message" } }`.',
+        ],
+        list: [
+          'CORS: solo el origen web configurado puede llamar a la API desde un navegador. Las llamadas servidor a servidor no se ven afectadas.',
+          'Límite de tasa: solo se limitan las rutas demo públicas y las de acceso de merchants, por IP, con ventana fija.',
+          'Autenticación: una API key de integrador, un token de merchant o ninguna, según la ruta.',
+          'Validación: el cuerpo se interpreta como JSON y se valida con un esquema Zod. La entrada malformada responde 400.',
+          'Lógica: cotización, asignación y ciclo de vida viven en el paquete de dominio compartido, no en los handlers de las rutas.',
+          'Respuesta: JSON. Los errores inesperados responden un 500 genérico sin detalles internos.',
+        ],
+      },
+      quote: {
+        title: 'Cómo se generan las cotizaciones',
+        p: [
+          'Una cotización parte de una tasa de referencia de mercado en moneda local por USDC. En una compra la tasa all-in es la de referencia más un margen; en una venta es la de referencia menos un descuento. Los precios demo usan 200 y 150 puntos básicos.',
+          'El spread financia dos cosas dentro de la orden: la recompensa del merchant (150 puntos básicos del monto USDC del usuario final) y el aporte al fondo de seguro (10 puntos básicos). Tu comisión es aparte y sale de tu saldo prefondeado.',
+          'El redondeo nunca deja el escrow corto: el lado variable de la conversión se redondea en contra del usuario final por a lo sumo una unidad, y la comisión, la recompensa y el seguro se redondean hacia abajo. USDC usa 7 decimales.',
+          'La tasa de referencia viene de un puerto. Con una clave de CoinGecko configurada, Brasil y México se cotizan con tasas en vivo; Bolivia y Perú siempre usan la tasa demo porque no se consulta CoinGecko para esas monedas. Si una tasa en vivo está vencida, rechazada o no disponible, las cotizaciones y órdenes de integradores responden 503 en lugar de usar un valor desactualizado.',
+          'Una cotización incluye `expiresAt`, cinco minutos hacia adelante. Las cotizaciones no se guardan: al crear una orden se recalcula el precio con la tasa actual, por lo que hoy el vencimiento es solo informativo.',
+        ],
+      },
+      order: {
+        title: 'Cómo se crea una orden',
+        p: [
+          'Crear una orden valida los mismos campos que una cotización más `endUserRef` y, en pagos QR, el beneficiario. Luego la API elige un merchant que atienda el país y el riel, tenga capacidad suficiente tras descontar lo ya comprometido en órdenes abiertas y la mejor calificación (los empates los gana quien tiene más capacidad).',
+          'Antes de crear la orden verifica que tu saldo disponible, es decir tu saldo menos las comisiones reservadas por órdenes abiertas, cubra la comisión de esta orden. La orden nace en `created` sin escrow.',
+        ],
+      },
+      funds: {
+        title: 'Cómo se manejan los fondos',
+        p: [
+          'Quien aporta el USDC bloquea el total fijo en el escrow antes de que alguien envíe fiat. Quién es depende del lado.',
+        ],
+        columns: ['', 'Compra (rampa de entrada)', 'Venta (rampa de salida)'],
+        rows: [
+          ['Aporta el USDC y deposita', 'El merchant', 'El usuario final'],
+          [
+            'Bloqueado en el escrow',
+            'Monto del usuario final + recompensa + seguro',
+            'El monto USDC del usuario final',
+          ],
+          ['Paga el fiat', 'El usuario final', 'El merchant'],
+          [
+            'Recibe el USDC al liberar',
+            'El usuario final',
+            'El merchant (menos recompensa y seguro)',
+          ],
+          ['Confirma y libera', 'El merchant', 'El usuario final'],
+        ],
+        after: [
+          'Al liberar, el escrow divide los fondos de forma atómica: el destinatario, la bóveda de recompensas del merchant y el fondo de seguro. Tu comisión nunca sale del escrow.',
+          'Hoy la API reproduce esa contabilidad en memoria al liberar una orden: debita tu comisión, agrega una entrada de recompensa que se desbloquea siete días después y suma el monto del seguro a un contador.',
+        ],
+      },
+      rails: {
+        title: 'Cómo interactúan los rieles de pago locales',
+        p: [
+          'Los rieles locales se usan solo entre el usuario final y el merchant, desde sus propias cuentas bancarias o fintech. Kalea no se conecta a Pix, SPEI ni Yape y nunca recibe ese dinero.',
+          'El catálogo asigna rieles por país: Pix en Brasil, SPEI en México, Yape y CCI en Perú, QR Simple y transferencia bancaria en Bolivia, más Argentina, Colombia, Chile y Ecuador, que están en el catálogo sin precios todavía. Quien paga el fiat marca la orden como pagada y, on-chain, adjunta un hash de 32 bytes del comprobante del pago.',
+          'Un pago QR es una orden de venta en la que el merchant paga un código QR de un tercero en lugar de pagarle al usuario final. Usa los mismos estados.',
+        ],
+      },
+      settlement: {
+        title: 'Cómo funciona la liquidación',
+        p: [
+          'Kalea liquida solo USDC, con un escrow por orden. Existen dos implementaciones de escrow con el mismo ciclo de vida, roles y reparto al liberar: un contrato Soroban desplegado en la testnet de Stellar y un programa Anchor desplegado en la devnet de Solana.',
+          'La API todavía no llama a ninguno. El ciclo de vida que manejas con `POST /v1/orders/{id}/events` es una simulación con ids de escrow sintéticos. La decisión de arquitectura para conectar la liquidación real está aceptada y sus primeras piezas están en revisión; mira la página de arquitectura.',
+          'Una vez conectado, el escrow, y no la API, será la autoridad sobre plazos, firmantes y el reparto al liberar.',
+        ],
+      },
+      states: {
+        title: 'Cómo cambian los estados de la transacción',
+        p: [
+          'Hay un solo ciclo de vida para toda orden. Selecciona un estado para ver a dónde puede pasar. Las transiciones salen directamente del paquete compartido que usa la API.',
+        ],
+        who: 'Quién puede ejecutar cada transición por la API',
+        columns: ['Transición', 'Compra', 'Venta'],
+        actors: { integrator: 'Integrador', merchant: 'Merchant', either: 'Cualquiera' },
+        note: '`expired` representa el disparador por tiempo y `disputed` a “cualquiera de las partes”. La simulación no verifica plazos reales. Salir de `disputed` no está disponible por la API.',
+      },
+      errors: {
+        title: 'Cómo se manejan los errores y las condiciones excepcionales',
+        list: [
+          'Ningún merchant puede tomar la orden: 409 `no_merchant_capacity`. Reintenta más tarde o con otro riel.',
+          'Saldo prefondeado insuficiente: 402 `insufficient_balance`.',
+          'Tasa de referencia degradada: 503 `reference_rate_unavailable`. Reintenta en breve.',
+          'Transición inválida o evento repetido: repetir la transición que produjo el estado actual se acepta y devuelve la orden sin cambios; cualquier otro movimiento imposible es 409 `invalid_transition`.',
+          'Actor equivocado: 403 `forbidden_actor`, por ejemplo un merchant que intenta marcar el fiat como enviado en una orden de compra.',
+          'Tiempos de espera y reembolsos: los contratos reembolsan al depositante cuando vence el plazo de pago y nunca reembolsan automáticamente después de marcar el fiat como enviado; desde ahí la orden solo puede liberarse o entrar en disputa.',
+          'Disputas: el escrow se congela hasta que un árbitro lo resuelva hacia liberación o reembolso. Quién resuelve las disputas y los plazos de evidencia siguen siendo decisiones de producto abiertas, y la API todavía no puede resolver una disputa.',
+        ],
+      },
+      trust: {
+        title: 'Transparencia y seguridad',
+        list: [
+          'El fiat nunca pasa por Kalea. El USDC lo custodia un escrow por orden con montos fijos.',
+          'Las API keys se guardan solo como hashes SHA-256 y se comparan en tiempo constante.',
+          'Los contratos verifican el firmante de cada transición, mantienen terminales los estados terminales y limitan la recompensa y el seguro en relación con la orden.',
+          'El código es abierto: contratos, API y este sitio están en el repositorio público, y las direcciones desplegadas y las transacciones de prueba están publicadas.',
+          'Los contratos no han sido auditados y el despliegue en Stellar es anterior a las correcciones de la revisión. Todo corre en redes de prueba con datos demo.',
+        ],
+      },
+    },
+  },
+  api: {
+    meta: {
+      title: 'Referencia de la API de Kalea · Endpoints, autenticación y errores',
+      description:
+        'Referencia de la API REST de Kalea: autenticación, convenciones y cada endpoint con parámetros, códigos de estado, errores y ejemplos.',
+    },
+    eyebrow: 'Referencia de la API',
+    title: 'La API REST de Kalea.',
+    intro:
+      'Cada ruta de abajo existe en la API de `main`. Las respuestas de ejemplo son salida real del código ejecutándose con datos demo, por lo que los valores son ilustrativos.',
+    s: {
+      overview: {
+        title: 'Descripción general',
+        p: [
+          'La API permite a una empresa cotizar una conversión entre moneda local y USDC, crear una orden, seguirla hasta la liberación y consultar su saldo prefondeado. También expone una cotización demo pública y una API acotada para merchants.',
+          'Es una API REST en JSON construida con Hono. Las reglas de precios, asignación y ciclo de vida están en el paquete de dominio compartido, así que el mismo código que cotiza también valida cada cambio de estado.',
+        ],
+        list: [
+          'URL base: la dirección donde ejecutas `apps/api`. En local es `http://localhost:8787` (se define con `PORT`). El repositorio no publica una API de producción alojada.',
+          'Entorno: testnet. `GET /health` devuelve la red Stellar configurada; `public` se puede elegir por configuración, pero no hay nada desplegado para fondos reales.',
+          'Versionado: las rutas viven bajo `/v1`. No hay encabezado de versión ni una política de deprecación documentada todavía.',
+          'SDK: ninguno todavía. Los ejemplos usan HTTP simple y son ejemplos, no un cliente oficial.',
+        ],
+      },
+      authentication: {
+        title: 'Autenticación',
+        p: [
+          'Los integradores envían su API key en el encabezado `X-API-Key` o como `Authorization: Bearer <key>`. Mantén la clave en tu servidor: es un secreto y un navegador o una app móvil nunca deben contenerla.',
+          'Los merchants inician sesión con una wallet Stellar mediante SEP-10. Piden un desafío con `GET /v1/merchants/auth/challenge`, lo firman en su wallet y lo canjean en `POST /v1/merchants/auth/token` por un JWT válido 24 horas, que se envía como `Authorization: Bearer <token>`.',
+          '`POST /v1/orders/{id}/events` acepta cualquiera de las dos credenciales. Las rutas demo públicas y el chequeo de salud no requieren ninguna.',
+        ],
+        keyNote:
+          'Reemplaza `<your_api_key>` por una clave de tu propia configuración. Nunca pegues una clave real en código que compartas.',
+      },
+      conventions: {
+        title: 'Convenciones de solicitudes y respuestas',
+        list: [
+          'Los cuerpos son JSON con `Content-Type: application/json`. Los montos son números JSON.',
+          'Los montos USDC usan hasta 7 decimales. Los montos fiat usan las unidades menores de la moneda: 2 decimales, y 0 para CLP.',
+          'Las marcas de tiempo son cadenas ISO 8601 en UTC.',
+          'Los ids de orden tienen la forma `ord_<uuid>`. Cada integrador ve solo sus propias órdenes.',
+          'Las listas todavía no se paginan.',
+          'CORS permite un único origen configurado y los encabezados `Authorization`, `Content-Type` y `X-API-Key`.',
+        ],
+      },
+      errors: {
+        title: 'Errores',
+        p: [
+          'Todos los errores tienen la misma forma y un `code` estable legible por máquinas. Ramifica según `code`, no según `message`.',
+        ],
+      },
+      limits: {
+        title: 'Límites de tasa',
+        p: [
+          'Solo se limitan dos grupos de rutas, por IP y por proceso de la API, con una ventana fija de un minuto: las rutas demo públicas (30 solicitudes) y las de acceso de merchants (60 solicitudes). La respuesta es 429 con `Retry-After` en segundos.',
+          'Las rutas de integradores todavía no tienen límite de tasa. El limitador guarda su estado en memoria, por lo que no se comparte entre procesos.',
+        ],
+      },
+      endpoints: {
+        title: 'Endpoints',
+        p: ['Abre un endpoint para ver sus parámetros, códigos de estado y ejemplos.'],
+      },
+      explorer: {
+        title: 'Prueba la demo pública',
+        p: [
+          'Envía una solicitud real a la ruta pública de cotización demo. No necesita clave. La URL base por defecto es la API local; si no está en ejecución verás un error de red. No se envía nada a ningún otro lugar.',
+        ],
+        baseUrl: 'URL base',
+        body: 'Cuerpo de la solicitud',
+        send: 'Enviar solicitud',
+        sending: 'Enviando…',
+        failed:
+          'No se pudo conectar con la API. Inicia la API con `pnpm dev:api` o cambia la URL base.',
+        success: 'Respuesta recibida.',
+        apiError: 'La API respondió con un estado de error; la respuesta se muestra abajo.',
+        timeout:
+          'La API tardó demasiado en responder (8 segundos). Comprueba que esté en ejecución.',
+        offline: 'Sin conexión. Esta solicitud necesita la API.',
+      },
+      sdk: {
+        title: 'SDK y ejemplos',
+        p: [
+          'No hay un SDK en el repositorio. Los ejemplos de código usan `curl`, JavaScript (`fetch`) y Python (`requests`) contra la API HTTP y están identificados como ejemplos. Los webhooks están planificados y no implementados: lee el estado de la orden en su lugar.',
+        ],
+      },
+    },
+  },
+  guide: {
+    meta: {
+      title: 'Guía para desarrolladores · Integra la API de Kalea paso a paso',
+      description:
+        'Un camino práctico desde tu primera solicitud hasta una lista de verificación de producción: autenticación, cotizaciones, órdenes, respuestas, reintentos y seguridad.',
+    },
+    eyebrow: 'Guía para desarrolladores',
+    title: 'Integra Kalea en diez pasos.',
+    intro:
+      'Sigue los pasos en orden. Cada uno usa rutas que existen hoy. Todo corre contra una API local con datos demo.',
+    stepLabel: 'Paso {n}',
+    steps: [
+      {
+        id: 'introduction',
+        title: 'Introducción',
+        p: [
+          'Kalea permite que tu backend ofrezca rampas de entrada, rampas de salida y pagos QR. Tu servidor pide una cotización, crea una orden y la sigue hasta que se libera. Un socio de liquidez local mueve el fiat; el USDC se liquida mediante un escrow por orden.',
+          'Una integración necesita un servidor capaz de guardar un secreto, un saldo USDC prefondeado en Kalea y una forma de que tu usuario final pague o reciba dinero local.',
+        ],
+      },
+      {
+        id: 'prerequisites',
+        title: 'Requisitos previos',
+        list: [
+          'Node.js 22.23.4 o superior y pnpm 11 para ejecutar la API desde el repositorio.',
+          'Una API key para tu integrador, definida en `INTEGRATOR_API_KEYS` de la API como `integratorId:key` (24 caracteres o más).',
+          'Un saldo prefondeado. En los datos demo `int_wallet` tiene 5,000 USDC e `int_payments` 25,000 USDC.',
+          'Un lugar del lado del servidor para guardar la clave. Nunca la incluyas en un navegador ni en una app móvil.',
+        ],
+        run: 'Inicia la API y la web desde la raíz del repositorio:',
+      },
+      {
+        id: 'authentication',
+        title: 'Autenticación',
+        p: [
+          'Envía la clave en cada solicitud de integrador. La API la convierte en hash y la compara en tiempo constante. Una clave ausente responde 401 `missing_api_key`; una desconocida responde 401 `invalid_api_key`.',
+        ],
+      },
+      {
+        id: 'first-request',
+        title: 'Primera solicitud a la API',
+        p: [
+          'Lista los corredores que puedes cotizar. La respuesta muestra países, monedas, rieles, lados y de dónde viene la tasa de referencia.',
+        ],
+      },
+      {
+        id: 'quote',
+        title: 'Generar una cotización',
+        p: [
+          'Pide una cotización por país, lado, riel, monto y en qué lado de la conversión queda fijo el monto. El resultado es un precio all-in fijo. `integratorFeeUsdc` es lo que pagarás cuando se libere la orden. Muestra a tu usuario final solo el precio all-in y los montos.',
+          'Una cotización vence a los cinco minutos, pero las cotizaciones no se guardan: la orden recalcula el precio. Si muestras una cotización, crea la orden justo después de que el usuario confirme.',
+        ],
+      },
+      {
+        id: 'order',
+        title: 'Crear y gestionar una orden',
+        p: [
+          'Crea la orden con los mismos campos más tu propio `endUserRef`. Kalea asigna un merchant y devuelve la orden en `created`. Luego síguela leyendo `GET /v1/orders/{id}`.',
+          'Los estados son `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` y `disputed`. Hoy los manejas con `POST /v1/orders/{id}/events`, como simulación. En una orden de compra el merchant bloquea el escrow, tú marcas el fiat como enviado por tu usuario final y el merchant libera; en una orden de venta tú bloqueas, el merchant marca el fiat como enviado y tú liberas.',
+        ],
+      },
+      {
+        id: 'responses',
+        title: 'Manejar respuestas y errores',
+        p: [
+          'El éxito es 200, o 201 para una orden creada. Los errores tienen la forma `{ "error": { "code", "message" } }`. Maneja como mínimo `insufficient_balance` (recarga tu saldo), `no_merchant_capacity` (reintenta más tarde), `reference_rate_unavailable` (reintenta en breve) e `invalid_transition` (vuelve a leer la orden).',
+        ],
+      },
+      {
+        id: 'integration',
+        title: 'Consideraciones de integración',
+        list: [
+          'Idempotencia: repetir la transición que produjo el estado actual de una orden es seguro y devuelve la orden sin cambios. `POST /v1/orders` no tiene clave de idempotencia, así que un reintento tras una falla de red puede crear una segunda orden. Antes de reintentar, lista tus órdenes y busca tu `endUserRef`.',
+          'Reintentos: reintenta 429 tras `Retry-After` y 503 tras una breve espera con backoff. No reintentes otros errores 4xx sin cambiar la solicitud.',
+          'Webhooks: no están implementados. Consulta `GET /v1/orders/{id}` para seguir una orden.',
+          'Paginación: no está implementada. `GET /v1/orders` devuelve todas tus órdenes.',
+          'Montos: conserva los valores exactos que devuelve la API; quedan fijos al crear la orden.',
+        ],
+      },
+      {
+        id: 'security',
+        title: 'Seguridad',
+        list: [
+          'Mantén la API key en tu servidor, fuera del control de versiones, y rótala si se filtra. Usa una clave distinta para cada entorno.',
+          'Llama a la API desde tu backend, nunca desde el dispositivo de tu usuario final.',
+          'Usa HTTPS en todas partes fuera del desarrollo local.',
+          'Trata las respuestas de órdenes y cotizaciones como la fuente de verdad de los montos. No los recalcules.',
+          'No registres claves ni tokens de merchant en logs. Los mensajes de error nunca los contienen.',
+        ],
+      },
+      {
+        id: 'production',
+        title: 'Listo para producción',
+        p: [
+          'La plataforma es un prototipo en testnet. Esta lista separa lo que puedes hacer hoy de lo que depende de Kalea. Es una ayuda local; marcar una casilla no guarda nada.',
+        ],
+        checklist: [
+          'La API key se guarda como secreto y nunca se envía a un navegador.',
+          'Cada llamada maneja los códigos de error de la referencia de la API.',
+          'La creación de órdenes está protegida contra duplicados de tu lado.',
+          'Consultas el estado de la orden y manejas cada estado terminal: released, cancelled y expired.',
+          'Muestras a tus usuarios finales solo el precio all-in y los montos exactos.',
+          'Sabes que la API simula la liquidación y que los contratos son despliegues de prueba sin auditar.',
+          'Antes de usar fondos reales siguen pendientes: almacenamiento persistente, conexión real al escrow, webhooks, una auditoría externa y licencias por país.',
+        ],
+      },
+    ],
+    code: {
+      run: 'pnpm install\ncp apps/api/.env.example apps/api/.env   # luego define tus propios valores de prueba\npnpm dev                                  # web en :3000, API en :8787',
+      health: 'curl http://localhost:8787/health',
+    },
+  },
+  arch: {
+    meta: {
+      title: 'Arquitectura de Kalea · Componentes, ciclo de solicitud y liquidación',
+      description:
+        'Cómo está construido Kalea: frontend, API, dominio compartido, contratos de escrow, servicios externos, persistencia, seguridad e infraestructura, con su estado real.',
+    },
+    eyebrow: 'Arquitectura',
+    title: 'Cómo está construido Kalea.',
+    intro:
+      'Kalea es un monorepo pnpm con un sitio web estático, una API Hono, un paquete de dominio compartido y dos implementaciones de escrow independientes. Esta página solo lista componentes que existen o están explícitamente planificados, e indica cuál es cuál.',
+    s: {
+      overview: {
+        title: 'Arquitectura de alto nivel',
+        p: [
+          'La responsabilidad está dividida a propósito. El código off-chain cotiza, asigna y lleva cuentas. El código on-chain solo custodia fondos y hace cumplir el ciclo de vida. La API nunca firma por un depositante ni por un destinatario.',
+        ],
+        layers: [
+          {
+            title: 'Presentación',
+            items: [
+              '`apps/web`: Astro y Preact, salida estática',
+              'Landing, documentación, panel de merchants',
+            ],
+          },
+          {
+            title: 'Servicio',
+            items: [
+              '`apps/api`: API REST Hono',
+              'Auth, límites de tasa, fuentes de tasa, simulación del ciclo de vida',
+            ],
+          },
+          {
+            title: 'Dominio',
+            items: [
+              '`packages/shared`: TypeScript puro',
+              'Catálogo, precios, selección de merchant, máquina de estados',
+            ],
+          },
+          {
+            title: 'Liquidación',
+            items: ['`contracts/escrow`: Soroban', '`programs/solana-escrow`: Anchor'],
+          },
+        ],
+      },
+      components: {
+        title: 'Componentes y su estado',
+        columns: ['Componente', 'Responsabilidad', 'Estado'],
+        rows: [
+          [
+            'Web (`apps/web`)',
+            'Sitio Astro estático con islas Preact, tres idiomas, demo de cotización y panel de merchants.',
+            'implemented',
+          ],
+          [
+            'API (`apps/api`)',
+            'API REST `/v1`, autenticación, límites de tasa, tasas de referencia, ciclo de vida de la orden.',
+            'implemented',
+          ],
+          [
+            'Dominio (`packages/shared`)',
+            'Catálogo, `computeQuote`, `selectMerchant`, `canTransition`, datos demo.',
+            'implemented',
+          ],
+          [
+            'Ciclo de vida de la orden',
+            'Simulación en memoria con ids de escrow sintéticos.',
+            'simulated',
+          ],
+          [
+            'Escrow Soroban',
+            'Escrow USDC por orden, desplegado en la testnet de Stellar (una versión anterior a las correcciones de la revisión).',
+            'testnet',
+          ],
+          [
+            'Escrow Solana',
+            'Port Anchor con el mismo ciclo de vida, desplegado en la devnet de Solana.',
+            'testnet',
+          ],
+          [
+            'Contratos de bóveda de recompensas y fondo de seguro',
+            'Vesting de siete días y pagos por disputas. Hoy son cuentas simples; los contratos están en revisión.',
+            'planned',
+          ],
+          [
+            'Puertos de liquidación y adaptadores de cadena',
+            'La API arma las transacciones, las wallets firman y los eventos finalizados de la cadena mueven el ciclo de vida. Decisión aceptada, primeras piezas en revisión.',
+            'planned',
+          ],
+          [
+            'Patrocinio de comisiones',
+            'Un relayer paga las comisiones de red con transacciones fee-bump de Stellar y un fee payer patrocinado en Solana.',
+            'planned',
+          ],
+          ['Persistencia', 'Una base de datos en lugar de memoria.', 'planned'],
+          [
+            'Webhooks, SDK, panel de integradores',
+            'Entrega de eventos y librerías cliente.',
+            'planned',
+          ],
+        ],
+      },
+      frontend: {
+        title: 'Frontend',
+        p: [
+          'El sitio lo genera Astro de forma estática, con islas Preact para las partes interactivas: el widget de cotización, el panel de merchants y las herramientas de la documentación. Inglés, español y portugués de Brasil salen de diccionarios tipados, y el build falla si a un idioma le falta una clave. Tailwind 4 aporta los estilos con los tokens de marca.',
+          'Los navegadores llaman a la API con `fetch`. El código de la wallet del merchant se carga bajo demanda para que el SDK de Freighter no forme parte del bundle inicial.',
+        ],
+      },
+      backend: {
+        title: 'Capa de API y lógica de dominio',
+        p: [
+          'La API es una aplicación Hono creada con `createApp`, lo que vuelve deterministas las pruebas al inyectar el reloj, los límites y la fuente de tasas. Las rutas validan con Zod y delegan en el paquete de dominio compartido. El único lugar donde una orden cambia de estado es `applyEvent`, y siempre consulta antes a `canTransition()`.',
+          'La tasa de referencia es un puerto: un adaptador estático sirve las tasas demo y un adaptador de CoinGecko sirve las tasas en vivo, elegidos una sola vez en la raíz de composición.',
+        ],
+      },
+      persistence: {
+        title: 'Persistencia',
+        p: [
+          'No hay base de datos. Integradores, merchants, órdenes, el libro de comisiones y la bóveda de recompensas simulada viven en memoria y desaparecen al reiniciar el proceso. El limitador de tasa y los nonces de acceso usados también son por proceso.',
+          'El estado on-chain, una vez conectado, vivirá en las cuentas de escrow de cada red.',
+        ],
+      },
+      security: {
+        title: 'Componentes de seguridad',
+        list: [
+          'API keys con hash SHA-256 y comparación en tiempo constante.',
+          'Tokens de merchant firmados con HS256 y válidos 24 horas; desafíos SEP-10 atados al dominio y válidos 300 segundos.',
+          'Validación Zod en cada cuerpo, errores uniformes y un 500 genérico.',
+          'Límites de tasa por IP en las rutas públicas.',
+          'Escaneo de secretos con Gitleaks en CI, GitHub Actions fijadas y una auditoría semanal con RustSec.',
+          'En los contratos: firmas por rol, estados terminales, recompensa y seguro con tope, pausa que nunca bloquea las salidas, transferencia de admin en dos pasos y, en Soroban, actualizaciones con bloqueo temporal.',
+        ],
+      },
+      infrastructure: {
+        title: 'Infraestructura',
+        p: [
+          'El repositorio no contiene configuración de despliegue para la API ni el sitio. CI corre en GitHub Actions: formato, chequeo de tipos, pruebas y el build web en cada pull request, además de builds de contratos y escaneo de secretos. Un contenedor de desarrollo Docker reproduce la toolchain de Solana.',
+        ],
+      },
+      diagrams: { title: 'Diagramas' },
+      requestLifecycle: {
+        title: 'Ciclo de vida de una solicitud a la API',
+        p: ['Una solicitud, de la red a la respuesta. Selecciona un paso.'],
+        steps: [
+          { title: 'Solicitud', detail: 'Una solicitud HTTPS llega a la aplicación Hono.' },
+          {
+            title: 'CORS',
+            detail: 'Solo se permite el origen web configurado para llamadas desde navegador.',
+          },
+          {
+            title: 'Límite de tasa',
+            detail: 'Se aplica solo a las rutas demo y de acceso de merchants, por IP.',
+          },
+          {
+            title: 'Autenticación',
+            detail: 'API key de integrador, token de merchant o ninguna, según la ruta.',
+          },
+          {
+            title: 'Validación',
+            detail: 'El cuerpo JSON se interpreta y se valida con un esquema Zod.',
+          },
+          {
+            title: 'Lógica de dominio',
+            detail:
+              'Código de cotización, asignación o ciclo de vida del paquete compartido y de la API.',
+          },
+          {
+            title: 'Respuesta',
+            detail: 'JSON, o la forma uniforme de error con un código estable.',
+          },
+        ],
+      },
+      quoteLifecycle: {
+        title: 'Ciclo de vida de una cotización',
+        p: ['De una solicitud a un precio all-in.'],
+        steps: [
+          {
+            title: 'Solicitud',
+            detail: 'País, lado, riel, monto y en qué lado queda fijo el monto.',
+          },
+          {
+            title: 'Verificación del corredor',
+            detail:
+              'El país debe tener precios y el tipo de orden debe estar permitido para el lado.',
+          },
+          {
+            title: 'Tasa de referencia',
+            detail:
+              'La fuente de tasas devuelve la tasa de referencia, su origen y si está degradada. Si lo está, los integradores reciben 503.',
+          },
+          {
+            title: 'Precio',
+            detail:
+              '`computeQuote` aplica el margen o descuento y luego deriva los montos y el desglose de recompensa, seguro y comisión con las reglas de redondeo.',
+          },
+          {
+            title: 'Respuesta',
+            detail:
+              'La vista del usuario final con `expiresAt`. Los integradores reciben además `integratorFeeUsdc`; el desglose permanece interno.',
+          },
+        ],
+      },
+      orderLifecycle: {
+        title: 'Ciclo de vida de la orden',
+        p: ['Los siete estados y sus transiciones permitidas. Selecciona un estado.'],
+      },
+      settlementFlow: {
+        title: 'Flujo de liquidación',
+        p: [
+          'Hoy la API simula los primeros cuatro pasos. El diseño objetivo mantiene a Kalea sin custodia: arma las transacciones, los usuarios las firman y la cadena, no la API, mueve el estado.',
+        ],
+        steps: [
+          {
+            title: 'Armar la transacción',
+            detail: 'La API arma la transacción de bloqueo para el depositante. Planificado.',
+            status: 'planned',
+          },
+          {
+            title: 'Firma de la wallet',
+            detail:
+              'Firma la propia wallet del depositante. Kalea no tiene ninguna clave que pueda firmar por un depositante o destinatario. Planificado.',
+            status: 'planned',
+          },
+          {
+            title: 'Escrow on-chain',
+            detail:
+              'El contrato Soroban o el programa Solana bloquea el total fijo, hace cumplir plazos y firmantes y reparte al liberar. Desplegado en redes de prueba.',
+            status: 'testnet',
+          },
+          {
+            title: 'Evento finalizado',
+            detail:
+              'El adaptador reporta eventos finalizados, sin duplicados y reconciliados con el estado on-chain. Planificado.',
+            status: 'planned',
+          },
+          {
+            title: 'Actualización del ciclo de vida',
+            detail:
+              'La API aplica el evento mediante `canTransition()`. Hoy ese mismo paso es una simulación.',
+            status: 'simulated',
+          },
+        ],
+      },
+      integrations: {
+        title: 'Integraciones externas',
+        columns: ['Servicio', 'Rol', 'Estado'],
+        rows: [
+          [
+            'CoinGecko',
+            'Tasas de referencia en vivo para BRL, MXN, ARS, CLP y USD cuando hay una clave configurada. Opcional.',
+            'implemented',
+          ],
+          [
+            'Stellar testnet',
+            'Acceso de merchants con SEP-10 y el despliegue del escrow Soroban.',
+            'testnet',
+          ],
+          [
+            'Solana devnet',
+            'El despliegue del escrow Anchor. Todavía sin conexión con la API.',
+            'testnet',
+          ],
+          ['Freighter', 'Wallet del merchant para el acceso con SEP-10.', 'implemented'],
+          [
+            'Privy, acceso con wallet Solana',
+            'Métodos alternativos de acceso para merchants, en revisión en un pull request.',
+            'planned',
+          ],
+          [
+            'Pollar y patrocinio de comisiones',
+            'Transacciones sin gas mediante un relayer.',
+            'planned',
+          ],
+          ['Proveedores de KYC e identidad', 'Detrás de puertos, todavía sin elegir.', 'planned'],
+        ],
+      },
+    },
+  },
+  portal: {
+    meta: {
+      title: 'Documentación de Kalea · Referencia de la API, guías y arquitectura',
+      description:
+        'Documentación técnica de la API de rampas de Kalea: conceptos, primeros pasos, autenticación, endpoints, errores, arquitectura, seguridad, cobertura y limitaciones actuales.',
+    },
+    eyebrow: 'Documentación',
+    title: 'Documentación de Kalea',
+    intro:
+      'Todo lo que necesita un integrador en una sola página: qué es Kalea, cómo funciona una orden, cómo llamar a la API y qué sigue en desarrollo.',
+    groups: {
+      intro: 'Introducción',
+      concepts: 'Cómo funciona',
+      start: 'Primeros pasos',
+      api: 'Referencia de la API',
+      arch: 'Arquitectura y seguridad',
+      coverage: 'Cobertura y redes',
+      faq: 'FAQ',
+      limits: 'Limitaciones actuales',
+    },
+    copyLink: 'Copiar enlace a esta sección',
+    linkCopied: 'Enlace copiado',
+    backHome: 'Inicio de Kalea',
+    introduction: {
+      title: 'Introducción a Kalea',
+      p: [
+        'Kalea es infraestructura B2B para pasar entre fiat local y USDC en América Latina. Wallets, fintechs, apps de pago y plataformas llaman a una sola API REST; socios de liquidez locales independientes mueven el fiat desde sus propias cuentas; el USDC se liquida mediante un escrow por orden.',
+        'Kalea nunca tiene fiat local y no es un exchange para consumidores, una wallet ni un marketplace P2P. Solo lo integran empresas.',
+        'Qué puedes construir: rampas de entrada (tu usuario paga dinero local y recibe USDC), rampas de salida (tu usuario envía USDC y recibe dinero local) y pagos QR (una orden de venta que paga un QR de terceros).',
+      ],
+      legendTitle: 'Etiquetas de estado usadas en esta documentación',
+      legend: [
+        {
+          status: 'implemented' as const,
+          text: 'Funciona hoy en la API de main.',
+        },
+        {
+          status: 'simulated' as const,
+          text: 'Funciona con datos demo o una simulación; no se mueven fondos.',
+        },
+        {
+          status: 'testnet' as const,
+          text: 'Desplegado solo en una red de prueba.',
+        },
+        {
+          status: 'planned' as const,
+          text: 'En diseño o en revisión; no se puede usar.',
+        },
+        {
+          status: 'none' as const,
+          text: 'No existe; no construyas sobre ello.',
+        },
+      ],
+    },
+    coverage: {
+      title: 'Cobertura y redes',
+      p: [
+        'Hay precios demo para cuatro corredores. Los otros cuatro países están en el catálogo y todavía no tienen precios. Las tasas en vivo vienen de CoinGecko solo cuando la API tiene una clave y solo para BRL y MXN.',
+        'Redes de liquidación: un escrow Soroban en la testnet de Stellar y un escrow Anchor en la devnet de Solana. USDT y las redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) y Tron están planificadas.',
+      ],
+      columns: ['País', 'Moneda', 'Rieles', 'Estado'],
+      liveNote: 'Precios demo en testnet',
+    },
+    faqTitle: 'Preguntas frecuentes',
+    limits: {
+      title: 'Limitaciones actuales',
+      p: [
+        'Kalea es un prototipo en testnet. No lo uses con fondos reales. Estas son las brechas conocidas hoy.',
+      ],
+      list: [
+        'El ciclo de vida de la orden es una simulación: la API todavía no llama a los contratos de escrow y los ids de escrow son sintéticos.',
+        'El estado vive en memoria. Reiniciar la API pierde órdenes, saldos y recompensas.',
+        'No hay endpoint para recargar saldo; los saldos salen de la configuración demo.',
+        'No hay webhooks, SDK, clave de idempotencia al crear órdenes ni paginación.',
+        'Las disputas no se pueden resolver por la API y quién las resuelve sigue siendo una decisión de producto abierta.',
+        'Las rutas de integradores no tienen límite de tasa ni hay un límite de tamaño del cuerpo.',
+        'Los contratos no están auditados. El despliegue en Stellar es anterior a las correcciones de la revisión.',
+        'No hay una API de producción alojada; los ejemplos asumen una API local.',
+        'No se evaluaron las licencias ni el cumplimiento normativo por país.',
+      ],
+    },
+  },
+};

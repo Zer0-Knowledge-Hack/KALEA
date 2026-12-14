@@ -1,0 +1,20 @@
+---
+import { rich } from '../../lib/docs/rich';
+
+interface Props {
+  p?: readonly string[];
+  list?: readonly string[];
+}
+const { p = [], list = [] } = Astro.props;
+---
+
+{p.map((t) => (
+  <p set:html={rich(t)} />
+))}
+{list.length > 0 && (
+  <ul class="docs-list">
+    {list.map((t) => (
+      <li set:html={rich(t)} />
+    ))}
+  </ul>
+)}

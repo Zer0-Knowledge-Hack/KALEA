@@ -39,16 +39,28 @@ function Rolling({ value }: { value: string }) {
 /** Live quote from the public demo endpoint; falls back to local demo pricing when the API is unreachable or rate limited. */
 async function fetchQuote(
   input: QuoteRequest,
-): Promise<{ quote: DemoQuote; source: Source; rateLimited: boolean }> {
+): Promise<{ quote: DemoQuote; source: Source; reason: 'rate' | 'timeout' | 'offline' | null }> {
   try {
     const { quote } = await api.demo.quote(input);
-    return { quote, source: 'live', rateLimited: false };
+    return { quote, source: 'live', reason: null };
   } catch (e) {
     if (e instanceof ApiRequestError && e.status === 400) throw e;
-    const rateLimited = e instanceof ApiRequestError && e.status === 429;
-    return { quote: localDemoQuote(input), source: 'demo', rateLimited };
+    const reason =
+      e instanceof ApiRequestError && e.status === 429
+        ? 'rate'
+        : e instanceof DOMException && e.name === 'TimeoutError'
+          ? 'timeout'
+          : typeof navigator !== 'undefined' && !navigator.onLine
+            ? 'offline'
+            : null;
+    return { quote: localDemoQuote(input), source: 'demo', reason };
   }
 }
+
+/** Placeholder with the final size of a value, so the card does not shift while a quote loads. */
+const Skeleton = ({ class: c }: { class: string }) => (
+  <span aria-hidden="true" class={`inline-block animate-pulse rounded bg-white/25 ${c}`} />
+);
 
 const label = 'font-mono text-[11px] uppercase tracking-[0.16em] text-muted';
 /** Large touch-friendly field: soft rounded surface, Ocean outline while focused. */
@@ -72,6 +84,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
   const [source, setSource] = useState<Source>('demo');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     api.demo
@@ -96,6 +109,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
       return;
     }
     let cancelled = false;
+    setLoading(true);
     const timer = setTimeout(() => {
       fetchQuote({
         country: corridor.country,
@@ -108,7 +122,15 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
           if (!cancelled) {
             setQuote(r.quote);
             setSource(r.source);
-            setNotice(r.rateLimited ? t.rateLimited : null);
+            setNotice(
+              r.reason === 'rate'
+                ? t.rateLimited
+                : r.reason === 'timeout'
+                  ? t.timeout
+                  : r.reason === 'offline'
+                    ? t.offline
+                    : null,
+            );
             setError(null);
           }
         })
@@ -117,6 +139,9 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
             setQuote(null);
             setError(e instanceof Error ? e.message : t.unavailable);
           }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
         });
     }, 250);
     return () => {
@@ -220,27 +245,44 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
         </div>
 
         {/* Result card, like a bank balance card: the amount the end user ends up with. */}
-        <div class="mt-5 rounded-2xl bg-ocean p-5 text-white">
+        <div
+          aria-busy={loading}
+          class={`mt-5 rounded-2xl bg-ocean p-5 text-white transition-opacity ${loading && shown ? 'opacity-70' : ''}`}
+        >
           <span class="font-mono text-[11px] uppercase tracking-[0.16em] text-white/75">
             {side === 'buy' ? t.receives : t.sends}
           </span>
           <div class="mt-1 flex items-baseline justify-between gap-3 font-display text-4xl font-bold tabular-nums">
-            <Rolling value={shown ? formatNumber(shown.usdcAmount, 2, intl) : '—'} />
+            {loading && !shown ? (
+              <Skeleton class="h-10 w-40" />
+            ) : (
+              <Rolling value={shown ? formatNumber(shown.usdcAmount, 2, intl) : '—'} />
+            )}
             <span class="font-mono text-sm font-normal text-white/75">USDC</span>
           </div>
           <dl class="mt-4 space-y-2 border-t border-white/20 pt-4 text-sm">
             <div class="flex justify-between gap-3">
               <dt class="text-white/75">{t.rate}</dt>
               <dd class="whitespace-nowrap text-right font-mono tabular-nums">
-                {shown
-                  ? `1 USDC = ${formatFiat(shown.rate, currency, Math.max(decimals, 2), intl)}`
-                  : '—'}
+                {loading && !shown ? (
+                  <Skeleton class="h-4 w-28" />
+                ) : shown ? (
+                  `1 USDC = ${formatFiat(shown.rate, currency, Math.max(decimals, 2), intl)}`
+                ) : (
+                  '—'
+                )}
               </dd>
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-white/75">{side === 'buy' ? t.fiatPaid : t.fiatReceived}</dt>
               <dd class="whitespace-nowrap text-right font-mono tabular-nums">
-                {shown ? formatFiat(shown.fiatAmount, currency, decimals, intl) : '—'}
+                {loading && !shown ? (
+                  <Skeleton class="h-4 w-24" />
+                ) : shown ? (
+                  formatFiat(shown.fiatAmount, currency, decimals, intl)
+                ) : (
+                  '—'
+                )}
               </dd>
             </div>
             <div class="flex justify-between gap-3">
@@ -260,7 +302,9 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
           <p class="mt-3 border-l-2 border-line pl-3 text-sm text-ink/70">{notice}</p>
         )}
 
-        <p class={`${label} pt-4 text-[10px]`}>{source === 'live' ? t.sourceLive : t.sourceDemo}</p>
+        <p role="status" class={`${label} pt-4 text-[10px]`}>
+          {loading ? t.loading : source === 'live' ? t.sourceLive : t.sourceDemo}
+        </p>
       </div>
 
       <p class="flex items-center gap-1.5 border-t border-line px-5 py-3.5 text-xs text-muted sm:px-8">

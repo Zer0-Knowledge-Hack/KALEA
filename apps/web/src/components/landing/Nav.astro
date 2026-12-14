@@ -2,65 +2,59 @@
 import { Logo } from '../logo';
 import { LOCALES, LOCALE_META, localizedPath, useTranslations, type Locale } from '../../i18n';
 import Icon from '../ui/Icon.astro';
-import type { IconName } from '../ui/icons';
 import { CONTACT_URL } from './styles';
 
 interface Props {
   locale: Locale;
+  /** Locale-neutral path of the current page ("/", "/api/", ...), used by the language switcher and the current-page mark. */
+  path?: string;
 }
 
-const { locale } = Astro.props;
+const { locale, path = '/' } = Astro.props;
 const { nav } = useTranslations(locale);
-// Anchors are identical in every locale.
-const links: [string, string, IconName][] = [
-  [nav.about, '#about', 'layers'],
-  [nav.product, '#product', 'product'],
-  [nav.howItWorks, '#how-it-works', 'route'],
-  [nav.examples, '#examples', 'wallet'],
-  [nav.coverage, '#coverage', 'globe'],
-  [nav.developers, '#developers', 'code'],
-  [nav.pricing, '#pricing', 'tag'],
-  [nav.faq, '#faq', 'help'],
+// The six home sections, in page order. Anchors are identical in every locale.
+const links: [string, string][] = [
+  [nav.product, 'product'],
+  [nav.howItWorks, 'how-it-works'],
+  [nav.coverage, 'coverage'],
+  [nav.developers, 'developers'],
+  [nav.pricing, 'pricing'],
+  [nav.faq, 'faq'],
 ];
-// Bottom tab bar on phones: the four most used sections plus the menu.
-// Short labels keep the five tabs on one line in every language.
-const tabLabels: Record<string, string> = {
-  '#how-it-works': nav.tabHow,
-  '#developers': 'API',
-};
-const tabs = links
-  .filter(([, h]) => ['#product', '#how-it-works', '#developers', '#pricing'].includes(h))
-  .map(([t, h, icon]) => [tabLabels[h] ?? t, h, icon] as [string, string, IconName]);
-// Language switcher: plain mono text links; landing.ts appends the section in view on click.
+const home = localizedPath(locale);
+const docsHref = localizedPath(locale, '/docs/');
 const languages = LOCALES.map((l) => ({
   ...LOCALE_META[l],
-  href: localizedPath(l),
+  href: localizedPath(l, path),
   current: l === locale,
 }));
 ---
 
 <header
   id="site-nav"
-  class="fixed inset-x-0 top-0 z-50 border-b border-deep-line bg-deep/95 backdrop-blur-lg transition-transform duration-300 ease-[cubic-bezier(.22,1,.36,1)]"
+  class="fixed inset-x-0 top-0 z-50 border-b border-deep-line bg-deep/95 backdrop-blur-lg"
 >
-  <nav class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+  <nav
+    aria-label={nav.docsNav}
+    class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6"
+  >
     <a href={localizedPath(locale)} aria-label={nav.home} class="shrink-0">
       <Logo tone="on-dark" />
     </a>
-    <ul class="hidden gap-1 xl:flex">
-      {links.map(([t, h]) => (
+    <ul class="hidden gap-0.5 xl:flex">
+      {links.map(([t, id]) => (
         <li>
           <a
-            href={h}
-            data-tab={h}
-            class="whitespace-nowrap rounded-lg px-2.5 py-2 text-sm text-deep-soft transition hover:bg-white/5 hover:text-white aria-[current=true]:bg-white/10 aria-[current=true]:font-medium aria-[current=true]:text-white"
+            href={path === '/' ? `#${id}` : `${home}#${id}`}
+            data-section-link={id}
+            class="whitespace-nowrap rounded-[6px] px-3 py-2 text-sm text-deep-soft transition hover:bg-white/5 hover:text-white aria-[current=true]:bg-white/10 aria-[current=true]:font-medium aria-[current=true]:text-white"
           >
             {t}
           </a>
         </li>
       ))}
     </ul>
-    <div class="flex items-center gap-3 sm:gap-5">
+    <div class="flex items-center gap-3 sm:gap-4">
       <ul
         aria-label={nav.language}
         class="hidden items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] sm:flex"
@@ -92,8 +86,14 @@ const languages = LOCALES.map((l) => ({
         ))}
       </ul>
       <a
+        href={docsHref}
+        class="hidden whitespace-nowrap rounded-[6px] border border-deep-line px-3.5 py-2 text-sm font-medium text-white transition hover:border-white/50 md:inline-flex"
+      >
+        {nav.docsMenu}
+      </a>
+      <a
         href={CONTACT_URL}
-        class="hidden whitespace-nowrap rounded-[6px] border border-white/40 px-4 py-2 text-sm font-semibold text-white transition hover:border-white min-[420px]:inline-flex"
+        class="hidden whitespace-nowrap rounded-[6px] bg-apricot px-3.5 py-2 text-sm font-semibold text-ink transition hover:brightness-105 min-[480px]:inline-flex"
       >
         {nav.cta}
       </a>
@@ -103,103 +103,68 @@ const languages = LOCALES.map((l) => ({
         aria-label={nav.menu}
         aria-expanded="false"
         aria-controls="nav-menu"
-        class="group grid size-10 shrink-0 place-items-center rounded-xl border border-deep-line bg-white/5 xl:hidden"
+        class="group grid size-10 shrink-0 place-items-center rounded-[6px] border border-deep-line xl:hidden"
       >
         <Icon name="menu" class="size-5 group-aria-expanded:hidden" />
         <Icon name="close" class="hidden size-5 group-aria-expanded:block" />
       </button>
     </div>
   </nav>
+  <!-- Mobile navigation: a plain list of the same pages, not an app sheet. -->
   <div
     id="nav-menu"
     hidden
-    class="max-h-[calc(100svh-4rem)] overflow-y-auto border-t border-deep-line bg-deep px-4 pb-6 pt-3 xl:hidden"
+    class="max-h-[calc(100svh-4rem)] overflow-y-auto border-t border-deep-line bg-deep px-4 pb-6 pt-2 xl:hidden"
   >
-    <ul class="grid gap-1">
-      {links.map(([t, h, icon], i) => (
-        <li class="fade-up" style={`animation-delay:${0.04 * i}s`}>
+    <ul class="divide-y divide-deep-line">
+      {links.map(([t, id]) => (
+        <li>
           <a
-            href={h}
-            class="flex items-center gap-3 rounded-xl px-2 py-3 text-base font-semibold text-white active:bg-white/10"
+            href={path === '/' ? `#${id}` : `${home}#${id}`}
+            data-section-link={id}
+            class="flex min-h-12 items-center py-3 text-base text-white aria-[current=true]:font-semibold aria-[current=true]:text-apricot"
           >
-            <span class="grid size-10 shrink-0 place-items-center rounded-full bg-white/10 text-apricot">
-              <Icon name={icon} class="size-5" />
-            </span>
             {t}
-            <Icon name="arrow" class="ml-auto size-4 text-deep-muted" />
+          </a>
+        </li>
+      ))}
+      <li>
+        <a
+          href={docsHref}
+          class="flex min-h-12 items-center py-3 text-base font-semibold text-apricot"
+        >
+          {nav.docsMenu} →
+        </a>
+      </li>
+    </ul>
+    <ul
+      aria-label={nav.language}
+      class="mt-4 grid grid-cols-3 gap-1.5 font-mono text-xs uppercase tracking-[0.12em]"
+    >
+      {languages.map((l) => (
+        <li>
+          <a
+            href={l.href}
+            hreflang={l.hreflang}
+            lang={l.htmlLang}
+            aria-label={l.name}
+            aria-current={l.current ? 'true' : undefined}
+            data-locale-link
+            class:list={[
+              'block rounded-[6px] border py-2.5 text-center',
+              l.current ? 'border-apricot text-white' : 'border-deep-line text-deep-soft',
+            ]}
+          >
+            {l.label}
           </a>
         </li>
       ))}
     </ul>
-    <!-- Language switcher: a segmented control with large touch targets. -->
-    <div class="mt-4 rounded-2xl border border-deep-line bg-deep-2 p-3">
-      <p class="mb-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-deep-muted">
-        <Icon name="globe" class="size-4" /> {nav.language}
-      </p>
-      <ul
-        aria-label={nav.language}
-        class="grid grid-cols-3 gap-1.5 font-mono text-xs uppercase tracking-[0.12em]"
-      >
-        {languages.map((l) => (
-          <li>
-            <a
-              href={l.href}
-              hreflang={l.hreflang}
-              lang={l.htmlLang}
-              aria-label={l.name}
-              aria-current={l.current ? 'true' : undefined}
-              data-locale-link
-              class:list={[
-                'block rounded-lg py-2.5 text-center',
-                l.current ? 'bg-apricot font-semibold text-ink' : 'bg-white/5 text-deep-soft',
-              ]}
-            >
-              {l.label}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
     <a
       href={CONTACT_URL}
-      class="mt-4 flex items-center justify-center gap-2 rounded-xl bg-apricot py-3.5 text-[15px] font-semibold text-ink"
+      class="mt-4 flex items-center justify-center rounded-[6px] bg-apricot py-3 text-[15px] font-semibold text-ink"
     >
-      <Icon name="mail" class="size-5" /> {nav.cta}
+      {nav.cta}
     </a>
   </div>
 </header>
-
-<!-- App-style bottom tab bar (phones and tablets only). -->
-<nav
-  id="tab-bar"
-  aria-label={nav.menu}
-  class="fixed inset-x-0 bottom-0 z-50 border-t border-deep-line bg-deep/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg xl:hidden"
->
-  <ul class="mx-auto grid max-w-md grid-cols-5">
-    {tabs.map(([t, h, icon]) => (
-      <li>
-        <a
-          href={h}
-          data-tab={h}
-          class="flex flex-col items-center gap-1 px-1 pb-2 pt-2.5 text-[10px] font-medium text-deep-muted transition aria-[current=true]:text-apricot"
-        >
-          <Icon name={icon} class="size-[22px]" />
-          <span class="max-w-full truncate">{t}</span>
-        </a>
-      </li>
-    ))}
-    <li>
-      <button
-        type="button"
-        data-nav-toggle
-        aria-label={nav.menu}
-        aria-expanded="false"
-        aria-controls="nav-menu"
-        class="group flex w-full flex-col items-center gap-1 px-1 pb-2 pt-2.5 text-[10px] font-medium text-deep-muted aria-expanded:text-apricot"
-      >
-        <Icon name="menu" class="size-[22px]" />
-        <span>{nav.more}</span>
-      </button>
-    </li>
-  </ul>
-</nav>

@@ -1,0 +1,58 @@
+---
+import Icon from '../ui/Icon.astro';
+import { highlight, type Lang } from '../../lib/docs/highlight';
+
+interface Props {
+  id: string;
+  code: string;
+  lang: Lang;
+  copy: string;
+  copied: string;
+  /** Small label on the left of the header, for example "POST /v1/quotes" or a language. */
+  label?: string;
+  /** Status badge text, for example "200". */
+  badge?: string;
+  badgeTone?: 'ok' | 'warn' | 'err' | 'neutral';
+  class?: string;
+}
+
+const { id, code, lang, copy, copied, label, badge, badgeTone = 'neutral' } = Astro.props;
+const tones = {
+  ok: 'bg-lime/15 text-lime',
+  warn: 'bg-apricot/15 text-apricot',
+  err: 'bg-error-on-dark/15 text-error-on-dark',
+  neutral: 'bg-white/10 text-deep-soft',
+};
+---
+
+<div
+  class:list={[
+    'min-w-0 overflow-hidden rounded-[8px] border border-deep-line bg-deep font-mono',
+    Astro.props.class,
+  ]}
+>
+  <div class="flex items-center justify-between gap-3 border-b border-deep-line bg-deep-2 px-3 py-2 text-xs">
+    <span class="flex min-w-0 items-center gap-2">
+      {badge && (
+        <span class:list={['rounded px-1.5 py-0.5 font-medium', tones[badgeTone]]}>{badge}</span>
+      )}
+      {label && <span class="truncate text-deep-soft">{label}</span>}
+    </span>
+    <button
+      type="button"
+      data-copy={id}
+      data-copy-label={copy}
+      data-copied-label={copied}
+      class="copy-btn items-center gap-1.5 rounded-[6px] border border-deep-line px-2.5 py-1.5 text-deep-soft transition hover:text-white active:scale-95 data-[copied]:border-apricot data-[copied]:text-apricot"
+    >
+      <Icon name="copy" class="size-3.5 [[data-copied]_&]:hidden" />
+      <Icon name="check" class="hidden size-3.5 [[data-copied]_&]:block" />
+      <span data-copy-text>{copy}</span>
+    </button>
+  </div>
+  <pre
+    id={id}
+    tabindex="0"
+    class="select-text overflow-x-auto px-4 py-3.5 text-[12px] leading-relaxed text-deep-soft sm:text-[13px]"
+  ><code set:html={highlight(code, lang)} /></pre>
+</div>

@@ -14,7 +14,7 @@ const quoteMinutes = QUOTE_TTL_MS / 60_000;
 ---
 
 <section id="pricing" class="bg-white text-ink">
-  <div class:list={[container, sectionY, 'grid gap-16 lg:grid-cols-12']}>
+  <div class:list={[container, sectionY, 'grid gap-10 lg:grid-cols-12']}>
     <div class="lg:col-span-5">
       <p class={eyebrowLight}>{copy.eyebrow}</p>
       <h2 class:list={[h2, 'mt-5']}>{copy.headline}</h2>
@@ -31,7 +31,7 @@ const quoteMinutes = QUOTE_TTL_MS / 60_000;
           </div>
         ))}
       </dl>
-      <div class="mt-14 grid grid-cols-2 gap-8">
+      <div class="mt-8 grid grid-cols-2 gap-8">
         <HeroNumber label={copy.quoteValidity}>
           <span data-count={quoteMinutes} data-suffix={` ${copy.minutes}`}>
             {quoteMinutes} {copy.minutes}

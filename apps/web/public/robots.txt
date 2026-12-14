@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+# Internal tools and test pages
+Disallow: /app
+Disallow: /solana/
+
+Sitemap: https://getkalea.pages.dev/sitemap.xml
