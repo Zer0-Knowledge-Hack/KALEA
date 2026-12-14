@@ -1,17 +1,14 @@
 // Points the escrow config at dedicated reward / insurance token accounts. Usage: node set-vaults.mjs <reward> <insurance>
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import {
   address,
-  AccountRole,
   appendTransactionMessageInstruction,
   createKeyPairSignerFromBytes,
   createSolanaRpc,
   createSolanaRpcSubscriptions,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
-  getProgramDerivedAddress,
   getSignatureFromTransaction,
   pipe,
   sendAndConfirmTransactionFactory,
@@ -19,8 +16,8 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
 } from '@solana/kit';
+import { getSetVaultsInstructionAsync } from '@kalea/escrow-solana-client';
 
-const PROGRAM_ID = address('EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu');
 const MINT = address('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU');
 const [reward, insurance] = process.argv.slice(2).map(address);
 
@@ -29,19 +26,13 @@ const rpcSubscriptions = createSolanaRpcSubscriptions('wss://api.devnet.solana.c
 const admin = await createKeyPairSignerFromBytes(
   new Uint8Array(JSON.parse(readFileSync(`${homedir()}/.config/solana/deployer.json`, 'utf8'))),
 );
-const [config] = await getProgramDerivedAddress({ programAddress: PROGRAM_ID, seeds: ['config'] });
 
-const ix = {
-  programAddress: PROGRAM_ID,
-  accounts: [
-    { address: admin.address, role: AccountRole.READONLY_SIGNER, signer: admin },
-    { address: config, role: AccountRole.WRITABLE },
-    { address: MINT, role: AccountRole.READONLY },
-    { address: reward, role: AccountRole.READONLY },
-    { address: insurance, role: AccountRole.READONLY },
-  ],
-  data: new Uint8Array(createHash('sha256').update('global:set_vaults').digest().subarray(0, 8)),
-};
+const ix = await getSetVaultsInstructionAsync({
+  admin,
+  mint: MINT,
+  rewardVault: reward,
+  insuranceFund: insurance,
+});
 
 const { value: blockhash } = await rpc.getLatestBlockhash().send();
 const tx = await signTransactionMessageWithSigners(

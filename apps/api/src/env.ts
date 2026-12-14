@@ -33,6 +33,16 @@ const privy =
     ? { appId: privyAppId, verificationKey: await importSPKI(privyKeyPem, 'ES256') }
     : undefined;
 
+/** Live USDC reference rates from CoinGecko; null (demo rates only) when no key is set. */
+function coingeckoConfig() {
+  const apiKey = process.env.COINGECKO_API_KEY?.trim();
+  if (!apiKey) return null;
+  const plan = (process.env.COINGECKO_API_PLAN ?? '').trim().toLowerCase() || 'demo';
+  if (plan !== 'demo' && plan !== 'pro')
+    throw new Error('COINGECKO_API_PLAN: expected "demo" or "pro"');
+  return { apiKey, plan } as const;
+}
+
 export const env = {
   privy,
   port: Number(process.env.PORT ?? 8787),
@@ -65,4 +75,5 @@ export const env = {
         ([merchantId, account]): MerchantAccount => ({ merchantId, account }),
       ),
     ),
+  coingecko: coingeckoConfig(),
 };

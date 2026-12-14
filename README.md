@@ -1,8 +1,10 @@
 # Kalea
 
-**B2B fiat <-> USDC ramp infrastructure on Stellar for Latin America.**
+**B2B fiat <-> USDC ramp infrastructure for Latin America.**
 
-Kalea lets any business add local-currency on-ramps and off-ramps to its product through one API. Local fiat moves directly between end users and independent merchants (liquidity providers) under their own accounts. Kalea never holds local fiat: it matches orders, prices them per country, and settles only Stellar USDC through a per-order Soroban escrow with fixed amounts.
+Website: [getkalea.pages.dev](https://getkalea.pages.dev)
+
+Kalea lets any business add local-currency on-ramps and off-ramps to its product through one API. Local fiat moves directly between end users and independent merchants (liquidity providers) under their own accounts. Kalea never holds local fiat: it matches orders, prices them per country, and settles only USDC through a per-order escrow with fixed amounts. Stellar is the first settlement network and Solana is being added behind the same API ([ADR 0001](docs/adr/0001-multichain-settlement.md)).
 
 Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers are the businesses that integrate it.
 
@@ -21,7 +23,7 @@ Details: [docs/business-model.md](docs/business-model.md).
 
 ## How an order works
 
-Every order is escrow-first: the USDC side is locked in a Soroban escrow before anyone sends fiat.
+Every order is escrow-first: the USDC side is locked in an on-chain escrow before anyone sends fiat.
 
 1. The integrator requests a quote for a country, side (buy or sell) and amount. Kalea returns one all-in price.
 2. The integrator creates the order. Kalea matches it with a merchant.
@@ -42,7 +44,7 @@ Architecture: [docs/architecture.md](docs/architecture.md).
 
 ## Solana (devnet)
 
-A Solana port of the escrow runs on devnet with the same lifecycle, signer rules and release split as `kalea-escrow` v1. It settles Circle devnet USDC and is an additional settlement network; the Stellar code is unchanged.
+A Solana port of the escrow runs on devnet with the same lifecycle, signer rules and release split as `kalea-escrow` v1. It settles Circle devnet USDC and is an additional settlement network; the Stellar code is unchanged. It is not wired into the API yet, and it does not yet apply the 7-day reward lock.
 
 | Piece | Address |
 | --- | --- |
@@ -108,7 +110,7 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 | Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle (demo data) | Persistent storage |
 | API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock | Real Soroban escrow, webhooks, integrator SDK |
 | Web | English B2B landing, corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
-| Escrow | Not implemented | Soroban per-order escrow and merchant reward vault ([contracts/README.md](contracts/README.md)) |
+| Escrow | Soroban escrow v1 with the review fixes in code; the testnet deployment is an earlier, pre-review build ([deployments](contracts/deployments/testnet.md)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | Testnet redeploy of the reviewed build, API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
 | Regulation | Out of MVP scope | Licensing requirements will be assessed per country |
 
@@ -119,6 +121,7 @@ All prices and offers in the current code are demo data on testnet.
 - [Business model](docs/business-model.md)
 - [Architecture](docs/architecture.md)
 - [Order lifecycle](docs/order-lifecycle.md)
+- [Solana tooling research](docs/solana-research.md)
 - [Contributing](CONTRIBUTING.md)
 - [Contracts](contracts/README.md)
 - [Legacy prototype](legacy/README.md)

@@ -37,6 +37,8 @@ Prices are quoted over a market reference rate (mid) for each country's currency
 
 ## Merchant reward
 
+These rules apply on every settlement network; only the contract mechanism may differ.
+
 - Paid in USDC into a reward vault at release.
 - **Locked in 7-day cycles.** The lock is a fraud buffer (a disputed order can be settled against unvested rewards) and a retention mechanism.
 - The merchant receipt shows the exact order amounts and, on a separate line, **"earned X USDC"**.
@@ -97,7 +99,7 @@ The effective rate is a blended average across volume tiers. Rates in this table
 
 - **EVM alternatives** run P2P fiat <-> stablecoin models on networks like Base, but face gas costs, contract complexity, and lack native fee-bumping.
 - **Stellar anchors** in the region typically serve a single country and require heavy institutional licensing.
-- Kalea's position: one integrator API across multiple LATAM countries, settled in Stellar USDC, with liquidity from independent merchants.
+- Kalea's position: one integrator API across multiple LATAM countries, settled in USDC (Stellar first, then other supported networks), with liquidity from independent merchants.
 
 ## Regulation
 
