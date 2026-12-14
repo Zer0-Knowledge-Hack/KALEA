@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Route } from '@playwright/test';
 
 test.describe('Kalea Landing Page & Quote Demo', () => {
   test('renders navigation and hero section', async ({ page }) => {
@@ -34,6 +34,59 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
     // Assert rate row displays a valid 1 USDC = X conversion
     const rateRow = quoteSection.locator('dl dd').first();
     await expect(rateRow).toContainText('1 USDC =');
+  });
+
+  // Answers the public demo quote as the API does, with the given reference rate source.
+  // fiatCurrency is BOB because Bolivia is the widget's default corridor.
+  const mockDemoQuote = (rateSource: 'coingecko' | 'demo') => async (route: Route) => {
+    const input = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        demo: true,
+        quote: {
+          side: input.side,
+          country: input.country,
+          fiatCurrency: 'BOB',
+          rail: input.rail,
+          rate: 9.79,
+          fiatAmount: 1000,
+          usdcAmount: 102.14,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          rateSource,
+          rateAsOf: new Date().toISOString(),
+        },
+      },
+    });
+  };
+
+  test('credits CoinGecko next to a live reference rate', async ({ page }) => {
+    await page.route('**/v1/demo/quote', mockDemoQuote('coingecko'));
+    await page.goto('/');
+    await page.locator('#quote').scrollIntoViewIfNeeded();
+
+    const source = page.getByTestId('quote-rate-source');
+    await expect(source).toContainText('Mid-market reference from CoinGecko, updated');
+    const link = source.getByRole('link', { name: 'Powered by CoinGecko' });
+    await expect(link).toHaveAttribute('href', 'https://www.coingecko.com/en/api');
+  });
+
+  test('labels a demo reference rate as demo', async ({ page }) => {
+    await page.route('**/v1/demo/quote', mockDemoQuote('demo'));
+    await page.goto('/');
+    await page.locator('#quote').scrollIntoViewIfNeeded();
+
+    const source = page.getByTestId('quote-rate-source');
+    await expect(source).toHaveText('Demo reference rate, not live market data');
+    await expect(source.getByRole('link')).toHaveCount(0);
+  });
+
+  test('shows no rate source line on local demo pricing', async ({ page }) => {
+    await page.route('**/v1/demo/quote', (route) => route.abort());
+    await page.goto('/');
+    await page.locator('#quote').scrollIntoViewIfNeeded();
+
+    await expect(page.getByTestId('quote-usdc-amount')).not.toHaveText('—');
+    await expect(page.getByTestId('quote-rate-source')).toHaveCount(0);
   });
 
   test('displays coverage, developers and pricing sections', async ({ page }) => {

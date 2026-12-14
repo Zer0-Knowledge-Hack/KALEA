@@ -57,6 +57,13 @@ async function fetchQuote(
   }
 }
 
+/** Local time of the reference rate, or null when the API sent no valid time (never guess freshness). */
+function rateTime(asOf: string | undefined, intl: string): string | null {
+  const at = asOf ? new Date(asOf) : null;
+  if (!at || Number.isNaN(at.getTime())) return null;
+  return at.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+}
+
 /** Placeholder with the final size of a value, so the card does not shift while a quote loads. */
 const Skeleton = ({ class: c }: { class: string }) => (
   <span aria-hidden="true" class={`inline-block animate-pulse rounded bg-white/25 ${c}`} />
@@ -153,6 +160,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
   const currency = corridor?.currency ?? 'USD';
   const decimals = corridor?.fiatDecimals ?? 2;
   const shown = quote && quote.country === corridor?.country ? quote : null;
+  const asOfTime = shown ? rateTime(shown.rateAsOf, intl) : null;
 
   // White-label look: neutral surfaces, soft rounded fields and an Ocean result card, so integrators can re-theme it.
   // Kalea's only mark inside the widget is the "Powered by Kalea" footer in the muted text color.
@@ -261,7 +269,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
             <span class="font-mono text-sm font-normal text-white/75">USDC</span>
           </div>
           <dl class="mt-4 space-y-2 border-t border-white/20 pt-4 text-sm">
-            <div class="flex justify-between gap-3">
+            <div class="flex flex-wrap justify-between gap-x-3 gap-y-2">
               <dt class="text-white/75">{t.rate}</dt>
               <dd class="whitespace-nowrap text-right font-mono tabular-nums">
                 {loading && !shown ? (
@@ -272,6 +280,27 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
                   '—'
                 )}
               </dd>
+              {shown?.rateSource && (
+                // Where the reference rate behind the all-in price came from (CoinGecko or demo values).
+                <dd data-testid="quote-rate-source" class="basis-full text-sm text-white/75">
+                  {shown.rateSource === 'coingecko' ? (
+                    <>
+                      {t.rateRefLive}
+                      {asOfTime ? t.rateUpdated.replace('{time}', asOfTime) : ''} ·{' '}
+                      <a
+                        href="https://www.coingecko.com/en/api"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="underline underline-offset-2 hover:text-white"
+                      >
+                        Powered by CoinGecko
+                      </a>
+                    </>
+                  ) : (
+                    t.rateRefDemo
+                  )}
+                </dd>
+              )}
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-white/75">{side === 'buy' ? t.fiatPaid : t.fiatReceived}</dt>
