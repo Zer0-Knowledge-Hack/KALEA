@@ -98,6 +98,14 @@ node set-vaults.mjs <reward_vault> <insurance_fund>
 node flows.mjs <end-user-keypair.json> buy sell cancel dispute-release dispute-refund expire
 ```
 
+To lock an order priced from a live CoinGecko rate (issue #72), get its amounts from the API and pass them to `flows.mjs`. `--simulate` checks the lock without sending anything. The escrow takes at least 1 USDC to the recipient. `-` in place of the end-user keypair uses a throwaway recipient, so it works only with `--simulate` and a flow where the merchant locks (`buy`, `cancel`, `expire`, `dispute-*`):
+
+```sh
+pnpm --filter @kalea/api devnet:quote BR buy 20 fiat   # needs COINGECKO_API_KEY in apps/api/.env
+node flows.mjs - buy --amounts <recipient>,<reward>,<insurance> --simulate
+node flows.mjs <end-user-keypair.json> buy --amounts <recipient>,<reward>,<insurance>
+```
+
 The end-user key needs a little SOL (it pays the order rent on a sell) and a USDC token account. Test USDC comes from <https://faucet.circle.com> (Solana Devnet).
 
 ## Pending

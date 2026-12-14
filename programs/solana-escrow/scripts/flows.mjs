@@ -1,5 +1,9 @@
-// Devnet lifecycle flows for kalea-escrow. Usage: node flows.mjs <user-keypair.json> <flow...>
+// Devnet lifecycle flows for kalea-escrow.
+// Usage: node flows.mjs <user-keypair.json> <flow...> [--amounts <recipient>,<reward>,<insurance>] [--simulate]
 // Flows: buy, sell, cancel, expire, dispute-release, dispute-refund
+// --amounts: USDC base units (6 decimals) for every order, e.g. from `pnpm --filter @kalea/api devnet:quote`.
+// --simulate: build and simulate the first order's lock, print the result and send nothing. The user keypair
+//   may then be replaced by `-`, which uses a fresh throwaway recipient.
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -10,6 +14,7 @@ import {
   createSolanaRpc,
   createSolanaRpcSubscriptions,
   createTransactionMessage,
+  generateKeyPairSigner,
   getAddressEncoder,
   getBase64EncodedWireTransaction,
   getProgramDerivedAddress,
@@ -47,8 +52,25 @@ const loadSigner = async (p) =>
   createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(p, 'utf8'))));
 // The deployer plays the merchant and also holds the admin / arbiter / operator roles on devnet.
 const merchant = await loadSigner(`${homedir()}/.config/solana/deployer.json`);
-const user = await loadSigner(process.argv[2]);
-const flows = process.argv.slice(3);
+
+const args = process.argv.slice(3);
+const SIMULATE = args.includes('--simulate');
+const amountsAt = args.indexOf('--amounts');
+const amountsArg = amountsAt === -1 ? null : args[amountsAt + 1];
+const flows = args.filter(
+  (a, i) => !a.startsWith('--') && (amountsAt === -1 || i !== amountsAt + 1),
+);
+// A mistyped option must fail, never fall back to defaults and send.
+for (const a of args)
+  if (a.startsWith('--') && a !== '--simulate' && a !== '--amounts')
+    throw new Error(`unknown option: ${a}`);
+if (amountsAt !== -1 && (!amountsArg || amountsArg.startsWith('--')))
+  throw new Error('--amounts needs <recipient>,<reward>,<insurance>');
+if (SIMULATE && flows.length === 0) throw new Error('--simulate needs a flow');
+if (process.argv[2] === '-' && !SIMULATE)
+  throw new Error("'-' (a throwaway end user) requires --simulate");
+const user =
+  process.argv[2] === '-' ? await generateKeyPairSigner() : await loadSigner(process.argv[2]);
 
 const ata = async (owner) =>
   (
@@ -62,10 +84,27 @@ const tokenOf = {
   [user.address]: await ata(user.address),
 };
 
-// 1 USDC to the recipient, 1.5% merchant reward, 0.1% insurance (6 decimals).
-const RECIPIENT_AMOUNT = 1_000_000n,
-  REWARD = 15_000n,
-  INSURANCE = 1_000n;
+// Default: 1 USDC to the recipient, 1.5% merchant reward, 0.1% insurance (6 decimals).
+const parseAmounts = (arg) => {
+  const parts = arg.split(',');
+  if (parts.length !== 3 || !parts.every((p) => /^\d+$/.test(p)))
+    throw new Error('--amounts takes three base-unit integers: <recipient>,<reward>,<insurance>');
+  const [recipient, reward, insurance] = parts.map(BigInt);
+  // The program's lock rules: recipient >= 1 USDC, reward <= 3% and insurance <= 0.5% of it.
+  if (recipient < 1_000_000n) throw new Error('--amounts: the escrow minimum is 1 USDC (1000000)');
+  if (reward * 10_000n > recipient * 300n)
+    throw new Error('--amounts: reward above 3% of recipient');
+  if (insurance * 10_000n > recipient * 50n)
+    throw new Error('--amounts: insurance above 0.5% of recipient');
+  return [recipient, reward, insurance];
+};
+const [RECIPIENT_AMOUNT, REWARD, INSURANCE] = amountsArg
+  ? parseAmounts(amountsArg)
+  : [1_000_000n, 15_000n, 1_000n];
+console.log(
+  `amounts (base units): recipient ${RECIPIENT_AMOUNT}, reward ${REWARD}, insurance ${INSURANCE}, ` +
+    `locked ${RECIPIENT_AMOUNT + REWARD + INSURANCE}`,
+);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function run(label, ix) {
@@ -87,6 +126,10 @@ async function run(label, ix) {
   if (sim.value.err) {
     console.error(`${label} simulation failed`, sim.value.err, '\n' + sim.value.logs?.join('\n'));
     process.exit(1);
+  }
+  if (SIMULATE) {
+    console.log(`  ${label} simulated OK (${sim.value.unitsConsumed} CU), not sent`);
+    process.exit(0);
   }
   await send(tx, { commitment: 'confirmed' });
   const sig = getSignatureFromTransaction(tx);
