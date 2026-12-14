@@ -97,7 +97,7 @@ In `apps/api/.env`, set:
 - `COINGECKO_API_KEY`: your CoinGecko API key. Never commit it.
 - `COINGECKO_API_PLAN`: `demo` for a free Demo key, `pro` for a paid or Analyst key.
 
-Then start the API and check the corridors:
+Then start the API and check the corridors. The API reads `.env` only at startup, so restart it after editing the file.
 
 ```sh
 pnpm dev:api
