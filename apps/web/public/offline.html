@@ -6,28 +6,82 @@
     <meta name="robots" content="noindex" />
     <title>Offline · Kalea</title>
     <style>
-      :root { color-scheme: dark; }
-      body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 24px; background: #102941; color: #f3f5f7; font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-      main { max-width: 34rem; }
-      img { width: 40px; height: 40px; }
-      h1 { margin: 16px 0 8px; font-size: 1.5rem; line-height: 1.2; }
-      p { margin: 8px 0; color: #b9c6d3; }
-      hr { border: 0; border-top: 1px solid rgba(255,255,255,.12); margin: 20px 0; }
-      a, button { display: inline-block; margin-top: 12px; padding: 10px 16px; border-radius: 6px; background: #ee9e4f; color: #121a21; font: inherit; font-weight: 600; text-decoration: none; border: 0; cursor: pointer; }
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: #102941;
+        color: #f3f5f7;
+        font:
+          16px/1.6 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      main {
+        max-width: 34rem;
+      }
+      img {
+        width: 40px;
+        height: 40px;
+      }
+      h1 {
+        margin: 16px 0 8px;
+        font-size: 1.5rem;
+        line-height: 1.2;
+      }
+      p {
+        margin: 8px 0;
+        color: #b9c6d3;
+      }
+      hr {
+        border: 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        margin: 20px 0;
+      }
+      a,
+      button {
+        display: inline-block;
+        margin-top: 12px;
+        padding: 10px 16px;
+        border-radius: 6px;
+        background: #ee9e4f;
+        color: #121a21;
+        font: inherit;
+        font-weight: 600;
+        text-decoration: none;
+        border: 0;
+        cursor: pointer;
+      }
     </style>
   </head>
   <body>
     <main>
       <img src="/icons/icon-192.png" alt="" />
       <h1>You are offline</h1>
-      <p>Kalea pages you already opened still work. Anything that calls the API, like live quotes, is unavailable until you reconnect.</p>
+      <p>
+        Kalea pages you already opened still work. Anything that calls the API, like live quotes, is
+        unavailable until you reconnect.
+      </p>
       <button type="button" onclick="location.reload()">Try again</button>
       <hr />
-      <h2 style="font-size:1rem;margin:0">Sin conexión</h2>
-      <p>Las páginas de Kalea que ya abriste siguen funcionando. Lo que depende de la API, como las cotizaciones en vivo, no está disponible hasta que vuelvas a conectarte.</p>
+      <h2 style="font-size: 1rem; margin: 0">Sin conexión</h2>
+      <p>
+        Las páginas de Kalea que ya abriste siguen funcionando. Lo que depende de la API, como las
+        cotizaciones en vivo, no está disponible hasta que vuelvas a conectarte.
+      </p>
       <hr />
-      <h2 style="font-size:1rem;margin:0">Você está offline</h2>
-      <p>As páginas da Kalea que você já abriu continuam funcionando. O que depende da API, como as cotações ao vivo, fica indisponível até você se reconectar.</p>
+      <h2 style="font-size: 1rem; margin: 0">Você está offline</h2>
+      <p>
+        As páginas da Kalea que você já abriu continuam funcionando. O que depende da API, como as
+        cotações ao vivo, fica indisponível até você se reconectar.
+      </p>
     </main>
   </body>
 </html>

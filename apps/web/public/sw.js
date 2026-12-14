@@ -10,7 +10,13 @@
 const VERSION = 'v1';
 const STATIC = `kalea-static-${VERSION}`;
 const PAGES = `kalea-pages-${VERSION}`;
-const PRECACHE = ['/offline.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
+const PRECACHE = [
+  '/offline.html',
+  '/manifest.webmanifest',
+  '/favicon.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+];
 const NEVER = [/^\/app(\/|$)/, /^\/es\/app/, /^\/solana(\/|$)/, /^\/v1(\/|$)/];
 
 self.addEventListener('install', (event) => {
@@ -31,7 +37,8 @@ self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
 });
 
-const timeout = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms));
+const timeout = (ms) =>
+  new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms));
 
 async function pageStrategy(request) {
   const cache = await caches.open(PAGES);
@@ -41,7 +48,9 @@ async function pageStrategy(request) {
     if (res.ok && res.type === 'basic' && !res.redirected) cache.put(request, res.clone());
     return res;
   } catch {
-    return (await cache.match(request)) || (await caches.match('/offline.html')) || Response.error();
+    return (
+      (await cache.match(request)) || (await caches.match('/offline.html')) || Response.error()
+    );
   }
 }
 
@@ -63,7 +72,10 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(pageStrategy(request));
-  } else if (/^\/(_astro|brand|icons)\//.test(url.pathname) || /\.(?:woff2?|png|svg|jpg|jpeg|webp|avif|ico|webmanifest)$/.test(url.pathname)) {
+  } else if (
+    /^\/(_astro|brand|icons)\//.test(url.pathname) ||
+    /\.(?:woff2?|png|svg|jpg|jpeg|webp|avif|ico|webmanifest)$/.test(url.pathname)
+  ) {
     event.respondWith(assetStrategy(request));
   }
 });
