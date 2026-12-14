@@ -54,6 +54,10 @@ A Solana port of the escrow runs on devnet with the same lifecycle, signer rules
 
 Buy, sell, cancel, expiry and both dispute outcomes are verified on devnet with transaction signatures in [programs/solana-escrow/deployments/devnet.md](programs/solana-escrow/deployments/devnet.md). Build, deploy and script instructions: [programs/solana-escrow/README.md](programs/solana-escrow/README.md).
 
+## Live reference rates (CoinGecko)
+
+Quotes are priced over a mid-market reference rate. For BRL and MXN the API takes it live from the [CoinGecko API](https://www.coingecko.com/en/api) (`simple/price` for USDC); BOB and PEN, which CoinGecko does not quote, keep their demo rates. Every priced response carries `rateSource` (`coingecko` or `demo`) and `rateAsOf`. If a live rate is unavailable or older than 10 minutes, `/v1/quotes` and `/v1/orders` for that corridor answer `503 reference_rate_unavailable` instead of pricing on a demo value. Set `COINGECKO_API_KEY` and `COINGECKO_API_PLAN` in `apps/api/.env` to turn it on; without a key every corridor uses its demo rate. Details: [docs/hackathon/coingecko-long-tail.md](docs/hackathon/coingecko-long-tail.md).
+
 ## Repository layout
 
 ```text
@@ -120,6 +124,7 @@ All prices and offers in the current code are demo data on testnet.
 - [Architecture](docs/architecture.md)
 - [Order lifecycle](docs/order-lifecycle.md)
 - [Solana tooling research](docs/solana-research.md)
+- [CoinGecko hackathon submission](docs/hackathon/coingecko-long-tail.md)
 - [Contributing](CONTRIBUTING.md)
 - [Contracts](contracts/README.md)
 - [Legacy prototype](legacy/README.md)
