@@ -1,0 +1,15 @@
+# Only used to generate the IDL (`npm run idl`). Build with `cargo build-sbf` and deploy with `solana program deploy`; `anchor build` or `anchor deploy` would not reproduce the deployed binary.
+[workspace]
+members = ["."]
+
+# Both entries are required. Without a `localnet` entry, the first Anchor command on a fresh
+# checkout (no target/deploy) runs `keys sync`, which writes a new program ID into src/lib.rs.
+[programs.localnet]
+kalea_escrow = "EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu"
+
+[programs.devnet]
+kalea_escrow = "EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

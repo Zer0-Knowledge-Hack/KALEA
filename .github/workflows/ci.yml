@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
@@ -18,19 +20,31 @@ jobs:
       - name: Verify commit policy (no AI attribution)
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: bash scripts/verify-commit-policy.sh "$BASE_SHA" "$HEAD_SHA"
+      - name: Detect changes
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: echo "run=$(bash scripts/ci-changed.sh code "$BASE_SHA" "$HEAD_SHA")" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@a15d269cd4658e1107c09f1fabf4cbd7bd1f308a # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
+      # issue-gate.yml tests the base branch's copy, so test this change's copy here.
+      - run: node --test .github/scripts/issue-gate.test.js
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm typecheck
+        if: steps.changes.outputs.run == 'true'
       - run: pnpm test
+        if: steps.changes.outputs.run == 'true'
       - run: pnpm --filter @kalea/web build
+        if: steps.changes.outputs.run == 'true'
 
   contracts:
     runs-on: ubuntu-latest
@@ -39,17 +53,33 @@ jobs:
         working-directory: contracts
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Detect changes
+        id: changes
+        shell: bash
+        working-directory: .
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: echo "run=$(bash scripts/ci-changed.sh contracts "$BASE_SHA" "$HEAD_SHA")" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: steps.changes.outputs.run == 'true'
         with:
           components: clippy, rustfmt
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.changes.outputs.run == 'true'
         with:
           workspaces: contracts
       - run: cargo fmt --check
+        if: steps.changes.outputs.run == 'true'
       - run: cargo clippy --all-targets -- -D warnings
+        if: steps.changes.outputs.run == 'true'
       - run: cargo test
+        if: steps.changes.outputs.run == 'true'
       - name: Install stellar-cli
+        if: steps.changes.outputs.run == 'true'
         shell: bash
         env:
           STELLAR_CLI_SHA256: 207544486734fccb4df1afc4a7745478f9f1e21688b2f9506f0ef36f60ce3fdc
@@ -60,4 +90,6 @@ jobs:
           tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP" stellar
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: stellar --version
+        if: steps.changes.outputs.run == 'true'
       - run: stellar contract build --meta source_repo=github:Zer0-Knowledge-Hack/KALEA
+        if: steps.changes.outputs.run == 'true'

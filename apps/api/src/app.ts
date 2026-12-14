@@ -28,6 +28,8 @@ import {
   reservedFeesUsdc,
 } from './lifecycle.js';
 import { rateLimit, type RateLimitConfig } from './rate-limit.js';
+import type { RateSource } from './rates/port.js';
+import { createStaticRates } from './rates/static.js';
 import { createStore, type StoreSeed } from './store.js';
 
 export interface AppConfig
@@ -40,17 +42,29 @@ export interface AppConfig
   now: () => number;
   /** Per-IP fixed window shared by the public demo routes. */
   demoRateLimit: RateLimitConfig;
+  /**
+   * Mid-market reference rates. The default adapter serves each corridor's configured `midRate` from `pricing`;
+   * the public demo routes read their mid rate from the same source.
+   */
+  rates?: RateSource;
 }
 
-const corridorsOf = (pricing: CorridorPricing[]) =>
-  pricing.map(({ country }) => ({
-    country,
-    currency: COUNTRY_CATALOG[country].currency,
-    fiatDecimals: COUNTRY_CATALOG[country].fiatDecimals,
-    rails: COUNTRY_CATALOG[country].rails,
-    sides: ['buy', 'sell'],
-    orderKinds: { buy: ['transfer'], sell: ['transfer', 'qr_payment'] },
-  }));
+const corridorsOf = (pricing: readonly CorridorPricing[], rates: RateSource) =>
+  Promise.all(
+    pricing.map(async ({ country }) => {
+      const rate = await rates.get(country);
+      return {
+        country,
+        currency: COUNTRY_CATALOG[country].currency,
+        fiatDecimals: COUNTRY_CATALOG[country].fiatDecimals,
+        rails: COUNTRY_CATALOG[country].rails,
+        sides: ['buy', 'sell'],
+        orderKinds: { buy: ['transfer'], sell: ['transfer', 'qr_payment'] },
+        rateSource: rate.source,
+        rateAsOf: rate.asOf,
+      };
+    }),
+  );
 
 const quoteSchema = z.object({
   country: z.enum(COUNTRIES),
@@ -82,6 +96,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     ...overrides,
   };
   const store = createStore(config);
+  const rates = config.rates ?? createStaticRates(store.pricing, config.now);
   const auth = createAuth(store, config);
   const { requireIntegrator, requireMerchant, requireActor } = auth;
 
@@ -90,10 +105,15 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     return actor.integrator;
   };
 
-  function quote(
+  /**
+   * Prices a quote from the reference rate. Integrator quotes and orders are never priced on an outdated demo
+   * value: a degraded rate answers 503 unless `allowDegraded` (the public demo, which is labelled as such).
+   */
+  async function quote(
     integrator: Integrator,
     input: z.infer<typeof quoteSchema>,
     corridors = store.pricing,
+    { allowDegraded = false } = {},
   ) {
     const pricing = corridors.find((p) => p.country === input.country);
     if (!pricing)
@@ -109,13 +129,21 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         `Order kind ${input.kind} is not available for ${input.side} orders`,
       );
     }
-    return computeQuote({
+    const reference = await rates.get(input.country);
+    if (reference.degraded && !allowDegraded)
+      throw new ApiError(
+        503,
+        'reference_rate_unavailable',
+        `No current reference rate for ${input.country}; try again shortly`,
+      );
+    const q = computeQuote({
       ...input,
-      pricing,
+      pricing: { ...pricing, midRate: reference.midRate },
       integrator,
       rail: input.rail as Rail,
       now: config.now(),
     });
+    return { ...q, rateSource: reference.source, rateAsOf: reference.asOf };
   }
 
   function findOrder(id: string, actor: Actor): Order {
@@ -149,14 +177,17 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   // Fixed demo pricing and a demo integrator so the static web never holds an API key.
   const demo = new Hono<AppEnv>()
     .use('*', rateLimit(config.demoRateLimit, config.now))
-    .get('/corridors', (c) => c.json({ corridors: corridorsOf(DEMO_CORRIDOR_PRICING) }))
+    .get('/corridors', async (c) =>
+      c.json({ corridors: await corridorsOf(DEMO_CORRIDOR_PRICING, rates) }),
+    )
     .post('/quote', async (c) => {
       const input = await parseBody(c, quoteSchema);
       // End-user view only: the integrator fee and breakdown stay internal.
-      const { breakdown: _breakdown, ...q } = quote(
+      const { breakdown: _breakdown, ...q } = await quote(
         DEMO_INTEGRATORS[0],
         input,
         DEMO_CORRIDOR_PRICING,
+        { allowDegraded: true },
       );
       return c.json({ demo: true, quote: { ...q, kind: input.kind } });
     });
@@ -166,10 +197,12 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     .route('/merchants/auth', auth.merchantAuthRoutes)
 
     // ---- Integrator endpoints (API key) ----------------------------------
-    .get('/corridors', requireIntegrator, (c) => c.json({ corridors: corridorsOf(store.pricing) }))
+    .get('/corridors', requireIntegrator, async (c) =>
+      c.json({ corridors: await corridorsOf(store.pricing, rates) }),
+    )
     .post('/quotes', requireIntegrator, async (c) => {
       const input = await parseBody(c, quoteSchema);
-      const { breakdown, ...q } = quote(integratorOf(c.get('actor')), input);
+      const { breakdown, ...q } = await quote(integratorOf(c.get('actor')), input);
       return c.json({
         quote: { ...q, kind: input.kind, integratorFeeUsdc: breakdown.integratorFeeUsdc },
       });
@@ -177,7 +210,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     .post('/orders', requireIntegrator, async (c) => {
       const integrator = integratorOf(c.get('actor'));
       const { endUserRef, payee, kind, ...input } = await parseBody(c, orderSchema);
-      const q = quote(integrator, { ...input, kind });
+      const q = await quote(integrator, { ...input, kind });
 
       // Merchants commit their escrow amount to each open order; only free capacity counts.
       const available = store.merchants.map((m) => ({
@@ -220,6 +253,8 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         fiatAmount: q.fiatAmount,
         usdcAmount: q.usdcAmount,
         rate: q.rate,
+        rateSource: q.rateSource,
+        rateAsOf: q.rateAsOf,
         breakdown: q.breakdown,
         escrowId: null,
         status: 'created',
@@ -304,5 +339,3 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     .onError(onError)
     .notFound(notFound);
 }
-
-export const app = createApp();
