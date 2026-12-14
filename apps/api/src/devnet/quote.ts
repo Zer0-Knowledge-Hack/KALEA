@@ -4,12 +4,11 @@
 // The last line is the `--amounts` argument for programs/solana-escrow/scripts/flows.mjs.
 import {
   COUNTRIES,
-  COUNTRY_CATALOG,
   DEMO_CORRIDOR_PRICING,
   DEMO_INTEGRATORS,
   computeQuote,
+  railsFor,
   type Country,
-  type Rail,
 } from '@kalea/shared';
 import { env } from '../env.js';
 import { createCoinGeckoRates } from '../rates/coingecko.js';
@@ -23,12 +22,15 @@ if (!COUNTRIES.includes(country as Country))
 if (side !== 'buy' && side !== 'sell') throw new Error(`${usage}\nSide must be buy or sell`);
 if (amountIn !== 'fiat' && amountIn !== 'usdc')
   throw new Error(`${usage}\nAmount must be in fiat or usdc`);
+const rails = railsFor(country as Country);
+const rail = rails.find((r) => r === (rawRail ?? rails[0]));
+if (!rail)
+  throw new Error(`${usage}\nUnknown rail for ${country}: ${rawRail} (one of ${rails.join(', ')})`);
 if (!env.coingecko)
   throw new Error('COINGECKO_API_KEY is not set: this demo needs a live reference rate.');
 
 const pricing = DEMO_CORRIDOR_PRICING.find((p) => p.country === country);
 if (!pricing) throw new Error(`No pricing configured for ${country}`);
-const rail = (rawRail ?? COUNTRY_CATALOG[country as Country].rails[0]) as Rail;
 
 const rates = createCoinGeckoRates({ ...env.coingecko, pricing: DEMO_CORRIDOR_PRICING });
 const reference = await rates.get(country as Country);

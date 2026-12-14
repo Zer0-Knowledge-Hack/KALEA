@@ -48,10 +48,16 @@ const rpcSubscriptions = createSolanaRpcSubscriptions('wss://api.devnet.solana.c
 const send = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
 const enc = getAddressEncoder();
 
-const loadSigner = async (p) =>
-  createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(p, 'utf8'))));
-// The deployer plays the merchant and also holds the admin / arbiter / operator roles on devnet.
-const merchant = await loadSigner(`${homedir()}/.config/solana/deployer.json`);
+const loadSigner = async (p) => {
+  let bytes;
+  try {
+    bytes = new Uint8Array(JSON.parse(readFileSync(p, 'utf8')));
+  } catch (e) {
+    // Never echo e.message: a JSON parse error quotes the file's contents.
+    throw new Error(`cannot read keypair file ${p}: ${e.code ?? 'not a JSON byte array'}`);
+  }
+  return createKeyPairSignerFromBytes(bytes);
+};
 
 const args = process.argv.slice(3);
 const SIMULATE = args.includes('--simulate');
@@ -67,23 +73,12 @@ for (const a of args)
 if (amountsAt !== -1 && (!amountsArg || amountsArg.startsWith('--')))
   throw new Error('--amounts needs <recipient>,<reward>,<insurance>');
 if (SIMULATE && flows.length === 0) throw new Error('--simulate needs a flow');
+// Keep in sync with the FLOWS keys below (checked again before each flow runs).
+const FLOW_NAMES = ['buy', 'sell', 'cancel', 'expire', 'dispute-release', 'dispute-refund'];
+for (const f of flows) if (!FLOW_NAMES.includes(f)) throw new Error(`unknown flow: ${f}`);
+if (!process.argv[2]) throw new Error('missing the user keypair path (or - with --simulate)');
 if (process.argv[2] === '-' && !SIMULATE)
   throw new Error("'-' (a throwaway end user) requires --simulate");
-const user =
-  process.argv[2] === '-' ? await generateKeyPairSigner() : await loadSigner(process.argv[2]);
-
-const ata = async (owner) =>
-  (
-    await getProgramDerivedAddress({
-      programAddress: ATA_PROGRAM,
-      seeds: [enc.encode(owner), enc.encode(TOKEN_PROGRAM), enc.encode(MINT)],
-    })
-  )[0];
-const tokenOf = {
-  [merchant.address]: await ata(merchant.address),
-  [user.address]: await ata(user.address),
-};
-
 // Default: 1 USDC to the recipient, 1.5% merchant reward, 0.1% insurance (6 decimals).
 const parseAmounts = (arg) => {
   const parts = arg.split(',');
@@ -105,6 +100,24 @@ console.log(
   `amounts (base units): recipient ${RECIPIENT_AMOUNT}, reward ${REWARD}, insurance ${INSURANCE}, ` +
     `locked ${RECIPIENT_AMOUNT + REWARD + INSURANCE}`,
 );
+// Keypairs are read only after every argument is valid.
+// The deployer plays the merchant and also holds the admin / arbiter / operator roles on devnet.
+const merchant = await loadSigner(`${homedir()}/.config/solana/deployer.json`);
+const user =
+  process.argv[2] === '-' ? await generateKeyPairSigner() : await loadSigner(process.argv[2]);
+
+const ata = async (owner) =>
+  (
+    await getProgramDerivedAddress({
+      programAddress: ATA_PROGRAM,
+      seeds: [enc.encode(owner), enc.encode(TOKEN_PROGRAM), enc.encode(MINT)],
+    })
+  )[0];
+const tokenOf = {
+  [merchant.address]: await ata(merchant.address),
+  [user.address]: await ata(user.address),
+};
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function run(label, ix) {
