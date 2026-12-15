@@ -214,6 +214,9 @@ export const en = {
     rateLimited: 'Too many quotes in a short time, showing local demo pricing.',
     sourceLive: 'Live quote · testnet demo API',
     sourceDemo: 'Demo pricing · illustrative values',
+    rateRefLive: 'Mid-market reference from CoinGecko',
+    rateUpdated: ', updated {time}',
+    rateRefDemo: 'Demo reference rate, not live market data',
     poweredBy: 'Powered by',
   },
   coverage: {

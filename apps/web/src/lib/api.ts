@@ -89,6 +89,10 @@ export type DemoQuote = Pick<
   'side' | 'country' | 'fiatCurrency' | 'rail' | 'rate' | 'fiatAmount' | 'usdcAmount' | 'expiresAt'
 > & {
   kind?: OrderKind;
+  /** Where the reference rate came from: CoinGecko, or the demo values when no live rate is available. */
+  rateSource?: 'coingecko' | 'demo';
+  /** When the reference rate was read (ISO 8601). */
+  rateAsOf?: string;
 };
 
 export const api = {
