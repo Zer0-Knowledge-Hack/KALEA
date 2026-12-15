@@ -27,7 +27,8 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
 
     // Computed output must not be empty or placeholder "—"
     const usdcOutput = page.getByTestId('quote-usdc-amount');
-    await expect(usdcOutput).toBeVisible();
+    // A skeleton shows while the quote loads; with the API down it ends after the request fails or times out.
+    await expect(usdcOutput).toBeVisible({ timeout: 15_000 });
     await expect(usdcOutput).not.toHaveText('—');
     await expect(usdcOutput).not.toHaveText('');
 

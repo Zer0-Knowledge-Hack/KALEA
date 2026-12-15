@@ -59,7 +59,10 @@ async function fetchQuote(
 
 /** Placeholder with the final size of a value, so the card does not shift while a quote loads. */
 const Skeleton = ({ class: c }: { class: string }) => (
-  <span aria-hidden="true" class={`inline-block animate-pulse rounded bg-white/25 ${c}`} />
+  <span
+    aria-hidden="true"
+    class={`inline-block animate-pulse rounded bg-white/25 align-middle ${c}`}
+  />
 );
 
 const label = 'font-mono text-[11px] uppercase tracking-[0.16em] text-muted';
@@ -252,9 +255,9 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
           <span class="font-mono text-[11px] uppercase tracking-[0.16em] text-white/75">
             {side === 'buy' ? t.receives : t.sends}
           </span>
-          <div class="mt-1 flex items-baseline justify-between gap-3 font-display text-4xl font-bold tabular-nums">
+          <div class="mt-1 flex min-h-10 items-baseline justify-between gap-3 font-display text-4xl font-bold tabular-nums">
             {loading && !shown ? (
-              <Skeleton class="h-10 w-40" />
+              <Skeleton class="h-8 w-40" />
             ) : (
               <Rolling value={shown ? formatNumber(shown.usdcAmount, 2, intl) : '—'} />
             )}
@@ -265,7 +268,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
               <dt class="text-white/75">{t.rate}</dt>
               <dd class="whitespace-nowrap text-right font-mono tabular-nums">
                 {loading && !shown ? (
-                  <Skeleton class="h-4 w-28" />
+                  <Skeleton class="h-3.5 w-28" />
                 ) : shown ? (
                   `1 USDC = ${formatFiat(shown.rate, currency, Math.max(decimals, 2), intl)}`
                 ) : (
@@ -277,7 +280,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
               <dt class="text-white/75">{side === 'buy' ? t.fiatPaid : t.fiatReceived}</dt>
               <dd class="whitespace-nowrap text-right font-mono tabular-nums">
                 {loading && !shown ? (
-                  <Skeleton class="h-4 w-24" />
+                  <Skeleton class="h-3.5 w-24" />
                 ) : shown ? (
                   formatFiat(shown.fiatAmount, currency, decimals, intl)
                 ) : (
