@@ -4,9 +4,10 @@
 > insurance accounts and predates `reward-vault/` and `insurance-fund/`. The next deployment must:
 >
 > 1. deploy `kalea-insurance-fund` with the admin (multisig) and USDC token;
-> 2. deploy `kalea-reward-vault` with the admin, arbiter and USDC token;
+> 2. deploy `kalea-reward-vault` with the admin, arbiter, USDC token and the insurance fund address;
 > 3. deploy `kalea-escrow` with the new vault and fund addresses;
-> 4. call `set_escrow(<escrow>)` on the vault so it accepts `credit` calls.
+> 4. call `set_escrow(<escrow>)` once on the vault so it accepts `credit` calls. This checks the
+>    escrow's token; later escrow/arbiter rotations go through `propose_*` and a 3-day delay.
 >
 > ```bash
 > FUND_ID=$(stellar contract deploy \
@@ -16,7 +17,7 @@
 > VAULT_ID=$(stellar contract deploy \
 >   --wasm target/wasm32v1-none/release/kalea_reward_vault.wasm \
 >   --source-account "$ADMIN" --network testnet -- \
->   --admin "$ADMIN" --arbiter "$ARBITER" --token "$USDC")
+>   --admin "$ADMIN" --arbiter "$ARBITER" --token "$USDC" --insurance-fund "$FUND_ID")
 > ESCROW_ID=$(stellar contract deploy \
 >   --wasm target/wasm32v1-none/release/kalea_escrow.wasm \
 >   --source-account "$ADMIN" --network testnet -- \
@@ -24,11 +25,15 @@
 >   --reward-vault "$VAULT_ID" --insurance-fund "$FUND_ID")
 > stellar contract invoke --id "$VAULT_ID" --source-account "$ADMIN" --network testnet -- \
 >   set_escrow --escrow "$ESCROW_ID"
+> stellar contract invoke --id "$ESCROW_ID" --source-account "$ADMIN" --network testnet -- \
+>   set_reward_vault --reward-vault "$VAULT_ID"
 > ```
 >
 > A release immediately credits the vault. The withdrawal rehearsal requires a ledger timestamp at
-> least seven days after the credit, so it is scheduled as a follow-up. Explorer links replace this
-> note once the deployment is executed.
+> least seven days after the credit (vesting is rounded up to a UTC-day boundary), so it is scheduled
+> as a follow-up. Admin rotation is two-step: `propose_admin` then `accept_admin`.
+> Archived per-merchant credit entries are restored with the standard Soroban restore-footprint flow
+> before `withdraw` or `slash`. Explorer links replace this note once the deployment is executed.
 
 ## Escrow v1 (current, canonical lifecycle)
 

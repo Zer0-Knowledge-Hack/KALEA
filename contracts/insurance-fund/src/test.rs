@@ -139,3 +139,43 @@ fn payout_emits_the_case_reference() {
         std::vec![expected.to_xdr(&s.env, &s.fund.address)]
     );
 }
+
+#[test]
+fn payout_rejects_a_reused_case_reference() {
+    let s = setup();
+    let reference = case_ref(&s.env, 10);
+    auth_payout(&s, &s.recipient, 5 * UNIT, &reference);
+    s.fund.payout(&s.recipient, &(5 * UNIT), &reference);
+
+    auth_payout(&s, &s.recipient, 5 * UNIT, &reference);
+    assert_eq!(
+        s.fund.try_payout(&s.recipient, &(5 * UNIT), &reference),
+        Err(Ok(Error::CaseAlreadyPaid))
+    );
+    assert_eq!(s.fund.balance(), 995 * UNIT);
+}
+
+#[test]
+fn admin_transfer_is_two_step() {
+    let s = setup();
+    let new_admin = Address::generate(&s.env);
+    s.env.mock_all_auths();
+    s.fund.propose_admin(&new_admin);
+    assert_eq!(s.fund.pending_admin(), Some(new_admin.clone()));
+    assert_eq!(s.fund.get_admin(), s.admin);
+
+    s.fund.accept_admin();
+    assert_eq!(s.fund.get_admin(), new_admin);
+    assert_eq!(s.fund.pending_admin(), None);
+
+    s.env.set_auths(&[]);
+    assert!(s.fund.try_propose_admin(&new_admin).is_err());
+    assert!(s.fund.try_accept_admin().is_err());
+}
+
+#[test]
+fn pending_admin_is_required_to_accept() {
+    let s = setup();
+    s.env.set_auths(&[]);
+    assert_eq!(s.fund.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
+}

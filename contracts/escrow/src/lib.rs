@@ -50,6 +50,8 @@ use soroban_sdk::{
 #[contractclient(name = "RewardVaultClient")]
 pub trait RewardVault {
     fn credit(env: Env, merchant: Address, amount: i128);
+    fn get_escrow(env: Env) -> Address;
+    fn get_token(env: Env) -> Address;
 }
 
 #[cfg(test)]
@@ -92,6 +94,7 @@ pub enum Error {
     NotAllowed = 13,
     NoPendingUpgrade = 14,
     UpgradeNotReady = 15,
+    InvalidVault = 16,
 }
 
 #[contracttype]
@@ -597,11 +600,27 @@ impl KaleaEscrow {
         save_config(&env, &c);
     }
 
-    pub fn set_reward_vault(env: Env, reward_vault: Address) {
+    pub fn set_reward_vault(env: Env, reward_vault: Address) -> Result<(), Error> {
         let mut c = config(&env);
         c.admin.require_auth();
+        let vault = RewardVaultClient::new(&env, &reward_vault);
+        let vault_escrow = vault
+            .try_get_escrow()
+            .map_err(|_| Error::InvalidVault)?
+            .map_err(|_| Error::InvalidVault)?;
+        if vault_escrow != env.current_contract_address() {
+            return Err(Error::InvalidVault);
+        }
+        let vault_token = vault
+            .try_get_token()
+            .map_err(|_| Error::InvalidVault)?
+            .map_err(|_| Error::InvalidVault)?;
+        if vault_token != c.token {
+            return Err(Error::InvalidVault);
+        }
         c.reward_vault = reward_vault;
         save_config(&env, &c);
+        Ok(())
     }
 
     pub fn set_insurance_fund(env: Env, insurance_fund: Address) {
@@ -716,5 +735,9 @@ impl KaleaEscrow {
 
     pub fn get_config(env: Env) -> Config {
         config(&env)
+    }
+
+    pub fn get_token(env: Env) -> Address {
+        config(&env).token
     }
 }

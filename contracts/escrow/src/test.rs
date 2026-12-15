@@ -4,7 +4,7 @@ extern crate std;
 use super::*;
 use kalea_insurance_fund::{KaleaInsuranceFund, KaleaInsuranceFundClient};
 use kalea_reward_vault::{
-    Error as VaultError, KaleaRewardVault, KaleaRewardVaultClient, VESTING_PERIOD_SECS,
+    Error as VaultError, KaleaRewardVault, KaleaRewardVaultClient, DAY_SECS, VESTING_PERIOD_SECS,
 };
 use soroban_sdk::{
     testutils::{Address as _, AuthorizedFunction, IssuerFlags, Ledger, MockAuth, MockAuthInvoke},
@@ -44,12 +44,13 @@ fn setup() -> S<'static> {
     StellarAssetClient::new(&env, &sac.address()).mint(&merchant, &(10_000 * UNIT));
     StellarAssetClient::new(&env, &sac.address()).mint(&user, &(10_000 * UNIT));
 
-    // Deploy the vault and fund first; the vault learns the escrow address after the escrow exists.
+    // Deploy the fund first, then the vault (whose slash destination is the fund); the vault learns
+    // the escrow address after the escrow exists.
+    let fund = env.register(KaleaInsuranceFund, (admin.clone(), sac.address()));
     let vault = env.register(
         KaleaRewardVault,
-        (admin.clone(), arbiter.clone(), sac.address()),
+        (admin.clone(), arbiter.clone(), sac.address(), fund.clone()),
     );
-    let fund = env.register(KaleaInsuranceFund, (admin.clone(), sac.address()));
     let id = env.register(
         KaleaEscrow,
         (
@@ -391,7 +392,7 @@ fn release_credits_the_vault_and_the_merchant_withdraws_after_vesting() {
         Err(Ok(VaultError::NothingToWithdraw))
     );
 
-    advance(&s, VESTING_PERIOD_SECS);
+    advance(&s, VESTING_PERIOD_SECS + DAY_SECS);
     let before = s.usdc.balance(&s.merchant);
     assert_eq!(s.reward_vault.withdraw(&s.merchant), reward);
     assert_eq!(s.usdc.balance(&s.merchant), before + reward);
@@ -790,7 +791,12 @@ fn config_changes_apply_to_release() {
     );
     let vault = s.env.register(
         KaleaRewardVault,
-        (s.admin.clone(), s.arbiter.clone(), s.usdc.address.clone()),
+        (
+            s.admin.clone(),
+            s.arbiter.clone(),
+            s.usdc.address.clone(),
+            s.fund.clone(),
+        ),
     );
     KaleaRewardVaultClient::new(&s.env, &vault).set_escrow(&s.esc.address);
     s.esc.set_arbiter(&arb);
@@ -810,6 +816,27 @@ fn config_changes_apply_to_release() {
         s.esc.try_cancel(&buy(&s, 3), &s.operator),
         Err(Ok(Error::NotAllowed))
     );
+}
+
+#[test]
+fn set_reward_vault_rejects_a_non_vault_address() {
+    let s = setup();
+    assert!(s.esc.try_set_reward_vault(&s.user).is_err());
+}
+
+#[test]
+fn set_reward_vault_rejects_a_vault_without_this_escrow() {
+    let s = setup();
+    let unregistered = s.env.register(
+        KaleaRewardVault,
+        (
+            s.admin.clone(),
+            s.arbiter.clone(),
+            s.usdc.address.clone(),
+            s.fund.clone(),
+        ),
+    );
+    assert!(s.esc.try_set_reward_vault(&unregistered).is_err());
 }
 
 // ---------------- arithmetic ----------------
@@ -881,7 +908,7 @@ fn funds_are_conserved_across_mixed_orders() {
 
     // Release the vault ledger and the insurance fund too, so the invariant covers all three
     // contracts rather than only their token balances at rest.
-    advance(&s, VESTING_PERIOD_SECS);
+    advance(&s, VESTING_PERIOD_SECS + DAY_SECS);
     let _ = s.reward_vault.withdraw(&s.merchant);
     let insurance = s.insurance.balance();
     if insurance > 0 {

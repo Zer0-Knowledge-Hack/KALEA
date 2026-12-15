@@ -1,12 +1,14 @@
 //! Kalea insurance fund (Soroban), v1.
 //!
 //! Receives the ~0.1% insurance contribution from every released order. The fund admin, meant to
-//! be a multisig, pays a resolved dispute loss to a named recipient. The token balance is the fund
-//! balance: contributions arrive through ordinary token transfers from the escrow.
+//! be a multisig, pays a resolved dispute loss to a named recipient. Each case reference is
+//! single-use, so the same dispute cannot be paid twice. The token balance is the fund balance:
+//! contributions arrive through ordinary token transfers from the escrow.
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN, Env,
+    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN,
+    Env, Map,
 };
 
 const DAY_LEDGERS: u32 = 17_280; // ~5 s per ledger
@@ -20,12 +22,16 @@ pub enum Error {
     InvalidAmount = 1,
     InsufficientBalance = 2,
     NotInitialized = 3,
+    CaseAlreadyPaid = 4,
+    NoPendingAdmin = 5,
 }
 
 #[contracttype]
 enum Key {
     Admin,
+    PendingAdmin,
     Token,
+    PaidCases,
 }
 
 #[contractevent]
@@ -34,6 +40,16 @@ pub struct Payout {
     pub to: Address,
     pub amount: i128,
     pub case_ref: BytesN<32>,
+}
+
+#[contractevent]
+pub struct AdminProposed {
+    pub new_admin: Address,
+}
+
+#[contractevent]
+pub struct AdminChanged {
+    pub admin: Address,
 }
 
 #[contract]
@@ -68,12 +84,20 @@ impl KaleaInsuranceFund {
         bump_instance(&env);
     }
 
-    /// Pays a resolved dispute loss. Admin only, never more than the fund balance. The case
-    /// reference is emitted so the payout is attributable to a dispute record.
+    /// Pays a resolved dispute loss. Admin only, never more than the fund balance. Each case
+    /// reference is single-use and emitted so the payout is attributable to a dispute record.
     pub fn payout(env: Env, to: Address, amount: i128, case_ref: BytesN<32>) -> Result<(), Error> {
         admin(&env).require_auth();
         if amount <= 0 {
             return Err(Error::InvalidAmount);
+        }
+        let mut paid: Map<BytesN<32>, bool> = env
+            .storage()
+            .instance()
+            .get(&Key::PaidCases)
+            .unwrap_or_else(|| Map::new(&env));
+        if paid.get(case_ref.clone()).unwrap_or(false) {
+            return Err(Error::CaseAlreadyPaid);
         }
 
         let me = env.current_contract_address();
@@ -82,6 +106,8 @@ impl KaleaInsuranceFund {
             return Err(Error::InsufficientBalance);
         }
 
+        paid.set(case_ref.clone(), true);
+        env.storage().instance().set(&Key::PaidCases, &paid);
         token.transfer(&me, &to, &amount);
         bump_instance(&env);
         Payout {
@@ -91,6 +117,32 @@ impl KaleaInsuranceFund {
         }
         .publish(&env);
         Ok(())
+    }
+
+    pub fn propose_admin(env: Env, new_admin: Address) -> Result<(), Error> {
+        admin(&env).require_auth();
+        env.storage().instance().set(&Key::PendingAdmin, &new_admin);
+        bump_instance(&env);
+        AdminProposed { new_admin }.publish(&env);
+        Ok(())
+    }
+
+    pub fn accept_admin(env: Env) -> Result<(), Error> {
+        let pending: Address = env
+            .storage()
+            .instance()
+            .get(&Key::PendingAdmin)
+            .ok_or(Error::NoPendingAdmin)?;
+        pending.require_auth();
+        env.storage().instance().remove(&Key::PendingAdmin);
+        env.storage().instance().set(&Key::Admin, &pending);
+        bump_instance(&env);
+        AdminChanged { admin: pending }.publish(&env);
+        Ok(())
+    }
+
+    pub fn pending_admin(env: Env) -> Option<Address> {
+        env.storage().instance().get(&Key::PendingAdmin)
     }
 
     pub fn balance(env: Env) -> i128 {
