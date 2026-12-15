@@ -100,7 +100,7 @@ node flows.mjs <end-user-keypair.json> buy sell cancel dispute-release dispute-r
 
 `flows.mjs` sends nothing unless given `--send`. Without it, the script prints the cluster, program, addresses, flows and amounts, simulates the first order's lock and stops.
 
-To lock an order priced from a live CoinGecko rate (issue #72), get its amounts from the API and pass them to `flows.mjs`. The escrow takes at least 1 USDC to the recipient, and the script caps it at 1000 USDC. `--quote-expires` makes the script refuse a quote older than its five-minute validity. `-` in place of the end-user keypair uses a throwaway recipient, so it works only without `--send` and with a flow where the merchant locks (`buy`, `cancel`, `expire`, `dispute-*`):
+To lock an order priced from a live CoinGecko rate (issue #72), get its amounts from the API and pass them to `flows.mjs`. The escrow takes at least 1 USDC to the recipient, and the script caps it at 1000 USDC. `--quote-expires` takes the quote's `expiresAt` (five minutes after quoting) and is required with `--send --amounts`; the script refuses to start, or to lock another order, once it has passed. `-` in place of the end-user keypair uses a throwaway recipient, so it works only without `--send` and with a flow where the merchant locks (`buy`, `cancel`, `expire`, `dispute-*`); a `sell` simulation fails because the throwaway user has no USDC token account:
 
 ```sh
 pnpm --filter @kalea/api devnet:quote BR buy 20 fiat   # needs COINGECKO_API_KEY in apps/api/.env

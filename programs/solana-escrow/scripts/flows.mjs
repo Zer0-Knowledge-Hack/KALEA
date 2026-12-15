@@ -70,8 +70,11 @@ const SEND = args.includes('--send');
 if (SEND && args.includes('--simulate'))
   throw new Error('--send and --simulate exclude each other');
 const SIMULATE = !SEND;
+if (process.argv[2]?.startsWith('--'))
+  throw new Error('the first argument is the user keypair path (or -), not an option');
 const valueOf = (name) => {
   const at = args.indexOf(name);
+  if (args.lastIndexOf(name) !== at) throw new Error(`${name} given twice`);
   if (at === -1) return { at, value: null };
   const value = args[at + 1];
   if (!value || value.startsWith('--')) throw new Error(`${name} needs a value`);
@@ -92,12 +95,16 @@ for (const f of flows) if (!FLOW_NAMES.includes(f)) throw new Error(`unknown flo
 if (!process.argv[2])
   throw new Error('missing the user keypair path (or - for a throwaway user, without --send)');
 if (process.argv[2] === '-' && SEND) throw new Error("'-' (a throwaway end user) cannot --send");
-if (expiresArg !== null) {
-  const expiry = Date.parse(expiresArg);
-  if (Number.isNaN(expiry)) throw new Error(`--quote-expires: not a date: ${expiresArg}`);
-  if (expiry <= Date.now())
+if (SEND && amountsArg !== null && expiresArg === null)
+  throw new Error('--send with --amounts needs --quote-expires from the same devnet:quote run');
+const QUOTE_EXPIRY = expiresArg === null ? null : Date.parse(expiresArg);
+if (Number.isNaN(QUOTE_EXPIRY)) throw new Error(`--quote-expires: not a date: ${expiresArg}`);
+// Checked at start and again before every lock, since flows can run for minutes.
+const checkQuote = () => {
+  if (QUOTE_EXPIRY !== null && QUOTE_EXPIRY <= Date.now())
     throw new Error(`the quote expired at ${expiresArg}: run devnet:quote again for fresh amounts`);
-}
+};
+checkQuote();
 // Default: 1 USDC to the recipient, 1.5% merchant reward, 0.1% insurance (6 decimals).
 const parseAmounts = (arg) => {
   const parts = arg.split(',');
@@ -185,6 +192,7 @@ async function run(label, ix) {
 
 // Creates an order; returns the addresses later instructions need.
 async function lock({ depositor, recipient, paymentTimeout = 3600n }) {
+  checkQuote();
   const externalRef = randomBytes(32);
   const [order] = await findOrderPda({ depositor: depositor.address, externalRef });
   console.log(`  order: ${order}`);
