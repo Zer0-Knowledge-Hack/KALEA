@@ -1,0 +1,93 @@
+---
+import Flow from './Flow.astro';
+import Prose from './Prose.astro';
+import StateMachine from './StateMachine.astro';
+import Table from './Table.astro';
+import { useDocs, type Locale } from '../../i18n';
+
+interface Props {
+  locale: Locale;
+  /** Prefix that keeps section ids unique on the single documentation page. */
+  idp: string;
+}
+const { locale, idp: p } = Astro.props;
+const d = useDocs(locale);
+const h = d.how;
+const s = h.s;
+const A = s.states.actors;
+// Who may drive each transition through the API (apps/api/src/lifecycle.ts, ACTORS).
+const actors: [string, string, string][] = [
+  ['escrow_locked', A.merchant, A.integrator],
+  ['fiat_sent', A.integrator, A.merchant],
+  ['released', A.merchant, A.integrator],
+  ['cancelled', A.integrator, A.either],
+  ['disputed', A.either, A.either],
+  ['expired', A.either, A.either],
+];
+const steps = h.steps.map((st) => ({
+  title: st.title,
+  detail: st.detail,
+  status: st.status,
+  meta: d.ui.owners[st.owner],
+}));
+---
+
+<section id={`${p}-flow`}>
+  <h2>{h.flowTitle}</h2>
+  <div class="mt-5">
+    <Flow id="life" steps={steps} labels={d.ui.labels} hint={d.ui.select} />
+  </div>
+</section>
+
+<section id={`${p}-integrate`}>
+  <h2>{s.integrate.title}</h2>
+  <Prose p={s.integrate.p} />
+</section>
+<section id={`${p}-request`}>
+  <h2>{s.request.title}</h2>
+  <Prose p={s.request.p} list={s.request.list} />
+</section>
+<section id={`${p}-quote`}>
+  <h2>{s.quote.title}</h2>
+  <Prose p={s.quote.p} />
+</section>
+<section id={`${p}-order`}>
+  <h2>{s.order.title}</h2>
+  <Prose p={s.order.p} />
+</section>
+<section id={`${p}-funds`}>
+  <h2>{s.funds.title}</h2>
+  <Prose p={s.funds.p} />
+  <Table columns={s.funds.columns} rows={s.funds.rows} label={s.funds.title} />
+  <Prose p={s.funds.after} />
+</section>
+<section id={`${p}-rails`}>
+  <h2>{s.rails.title}</h2>
+  <Prose p={s.rails.p} />
+</section>
+<section id={`${p}-settlement`}>
+  <h2>{s.settlement.title}</h2>
+  <Prose p={s.settlement.p} />
+</section>
+<section id={`${p}-states`}>
+  <h2>{s.states.title}</h2>
+  <Prose p={s.states.p} />
+  <div class="mt-5">
+    <StateMachine
+      hint={d.ui.selectState}
+      nextLabel={d.ui.nextStatuses}
+      terminalLabel={d.ui.terminal}
+    />
+  </div>
+  <h3 class="mt-8">{s.states.who}</h3>
+  <Table columns={s.states.columns} rows={actors} label={s.states.who} />
+  <Prose p={[s.states.note]} />
+</section>
+<section id={`${p}-errors`}>
+  <h2>{s.errors.title}</h2>
+  <Prose list={s.errors.list} />
+</section>
+<section id={`${p}-trust`}>
+  <h2>{s.trust.title}</h2>
+  <Prose list={s.trust.list} />
+</section>

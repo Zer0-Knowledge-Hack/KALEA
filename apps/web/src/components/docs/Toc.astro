@@ -1,0 +1,37 @@
+---
+import type { TocGroup } from '../../lib/docs/toc';
+
+interface Props {
+  groups: TocGroup[];
+}
+const { groups } = Astro.props;
+---
+
+<!-- Group headings are always visible; the sections of the group in view open (docs.ts). Without JavaScript all are shown. -->
+<ul class="grid gap-1 text-sm">
+  {groups.map((g) => (
+    <li data-toc-group={g.id}>
+      <a
+        href={`#${g.sections[0].id}`}
+        class="block rounded-[6px] px-2.5 py-1.5 font-medium text-white transition hover:bg-white/5 [[data-open]>&]:bg-white/10"
+      >
+        {g.title}
+      </a>
+      {g.sections.length > 1 && (
+        <ul class="toc-sub ml-2.5 mt-0.5 grid gap-0.5 border-l border-deep-line">
+          {g.sections.map((t) => (
+            <li>
+              <a
+                href={`#${t.id}`}
+                data-toc-link
+                class="-ml-px block border-l border-transparent px-3 py-1 text-[13px] leading-snug text-deep-soft transition hover:text-white aria-[current=location]:border-apricot aria-[current=location]:text-white"
+              >
+                {t.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  ))}
+</ul>

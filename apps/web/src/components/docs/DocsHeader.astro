@@ -1,0 +1,84 @@
+---
+import { Logo } from '../logo';
+import {
+  LOCALES,
+  LOCALE_META,
+  localizedPath,
+  useDocs,
+  useTranslations,
+  type Locale,
+} from '../../i18n';
+import { CONTACT_URL } from '../landing/styles';
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const { nav } = useTranslations(locale);
+const d = useDocs(locale);
+const languages = LOCALES.map((l) => ({
+  ...LOCALE_META[l],
+  href: localizedPath(l, '/docs/'),
+  current: l === locale,
+}));
+---
+
+<!-- Documentation header: visually distinct from the marketing header (flat bar with a "Docs" mark). -->
+<header
+  id="site-nav"
+  class="fixed inset-x-0 top-0 z-50 border-b border-deep-line bg-deep-2/95 backdrop-blur-lg"
+>
+  <div class="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+    <div class="flex min-w-0 items-center gap-3">
+      <a href={localizedPath(locale)} aria-label={nav.home} class="shrink-0">
+        <Logo tone="on-dark" />
+      </a>
+      <span class="rounded-[4px] border border-apricot/60 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.14em] text-apricot">
+        Docs
+      </span>
+    </div>
+    <div class="flex items-center gap-3 sm:gap-5">
+      <a
+        href={localizedPath(locale)}
+        class="hidden text-sm text-deep-soft transition hover:text-white sm:inline"
+      >
+        ← {d.portal.backHome}
+      </a>
+      <ul
+        aria-label={nav.language}
+        class="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em]"
+      >
+        {languages.map((l, i) => (
+          <li class="flex items-center gap-1.5">
+            {i > 0 && (
+              <span aria-hidden="true" class="text-deep-muted">
+                ·
+              </span>
+            )}
+            <a
+              href={l.href}
+              hreflang={l.hreflang}
+              lang={l.htmlLang}
+              aria-label={l.name}
+              aria-current={l.current ? 'true' : undefined}
+              class:list={[
+                'transition hover:text-white',
+                l.current
+                  ? 'text-white underline decoration-apricot underline-offset-[6px]'
+                  : 'text-deep-muted',
+              ]}
+            >
+              {l.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <a
+        href={CONTACT_URL}
+        class="hidden whitespace-nowrap rounded-[6px] bg-apricot px-3.5 py-1.5 text-sm font-semibold text-ink transition hover:brightness-105 md:inline-flex"
+      >
+        {nav.cta}
+      </a>
+    </div>
+  </div>
+</header>

@@ -1,0 +1,23 @@
+---
+interface Props {
+  status: 'implemented' | 'simulated' | 'testnet' | 'planned' | 'none';
+  label: string;
+}
+const { status, label } = Astro.props;
+const tones = {
+  implemented: 'border-lime/50 text-lime',
+  simulated: 'border-apricot/60 text-apricot',
+  testnet: 'border-ocean-100/40 text-ocean-100',
+  planned: 'border-deep-muted/60 text-deep-muted',
+  none: 'border-error-on-dark/50 text-error-on-dark',
+};
+---
+
+<span
+  class:list={[
+    'inline-flex shrink-0 items-center rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em]',
+    tones[status],
+  ]}
+>
+  {label}
+</span>

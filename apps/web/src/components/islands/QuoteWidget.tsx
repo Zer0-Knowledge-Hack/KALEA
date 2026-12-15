@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Country, Rail, Side } from '@kalea/shared';
+import type { ComponentChildren } from 'preact';
 import type { Dictionary } from '../../i18n/en';
 import { fill } from '../../i18n/format';
 import { ApiRequestError, api, type DemoQuote, type QuoteRequest } from '../../lib/api';
@@ -39,22 +40,76 @@ function Rolling({ value }: { value: string }) {
 /** Live quote from the public demo endpoint; falls back to local demo pricing when the API is unreachable or rate limited. */
 async function fetchQuote(
   input: QuoteRequest,
-): Promise<{ quote: DemoQuote; source: Source; rateLimited: boolean }> {
+): Promise<{ quote: DemoQuote; source: Source; reason: 'rate' | 'timeout' | 'offline' | null }> {
   try {
     const { quote } = await api.demo.quote(input);
-    return { quote, source: 'live', rateLimited: false };
+    return { quote, source: 'live', reason: null };
   } catch (e) {
     if (e instanceof ApiRequestError && e.status === 400) throw e;
-    const rateLimited = e instanceof ApiRequestError && e.status === 429;
-    return { quote: localDemoQuote(input), source: 'demo', rateLimited };
+    const reason =
+      e instanceof ApiRequestError && e.status === 429
+        ? 'rate'
+        : e instanceof DOMException && e.name === 'TimeoutError'
+          ? 'timeout'
+          : typeof navigator !== 'undefined' && !navigator.onLine
+            ? 'offline'
+            : null;
+    return { quote: localDemoQuote(input), source: 'demo', reason };
   }
 }
 
+/** Local time of the reference rate, or null when the API sent no valid time (never guess freshness). */
+function rateTime(asOf: string | undefined, intl: string): string | null {
+  const at = asOf ? new Date(asOf) : null;
+  if (!at || Number.isNaN(at.getTime())) return null;
+  return at.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+}
+
+/**
+ * Shows `children` in the space of the longest of `reserve`. The other strings are laid out invisibly in the
+ * same grid cell, so the box keeps its height whichever text is shown (no layout shift while a quote loads).
+ */
+const Stack = ({
+  reserve,
+  shownProps,
+  class: cls = 'grid',
+  children,
+}: {
+  reserve: string[];
+  class?: string;
+  shownProps?: Record<string, unknown>;
+  children?: ComponentChildren;
+}) => (
+  <span class={cls}>
+    <span class="col-start-1 row-start-1" {...shownProps}>
+      {children}
+    </span>
+    {reserve.map((text) => (
+      <span aria-hidden="true" class="invisible col-start-1 row-start-1">
+        {text}
+      </span>
+    ))}
+  </span>
+);
+
+/** Placeholder with the final size of a value, so the card does not shift while a quote loads. */
+const Skeleton = ({ class: c }: { class: string }) => (
+  <span
+    aria-hidden="true"
+    class={`inline-block animate-pulse rounded bg-white/25 align-middle ${c}`}
+  />
+);
+
 const label = 'font-mono text-[11px] uppercase tracking-[0.16em] text-muted';
-const row = 'block border-b border-line py-4 transition-colors focus-within:border-ocean';
-/** Underline text tab: the selected option gets an Ocean rule, never a filled pill. */
-const tab = (on: boolean) =>
-  `-mb-px border-b-2 transition-colors ${on ? 'border-ocean text-ink' : 'border-transparent text-ink/70 hover:text-ink'}`;
+/** Large touch-friendly field: soft rounded surface, Ocean outline while focused. */
+const field =
+  'block rounded-2xl border border-line bg-surface px-4 py-3 transition-colors focus-within:border-ocean focus-within:bg-white';
+/** Segmented control option (buy/sell): the selected one is a raised white tile. */
+const segment = (on: boolean) =>
+  `rounded-xl py-3 text-[15px] font-semibold transition ${on ? 'bg-white text-ink shadow-sm' : 'text-ink/70 hover:text-ink'}`;
+/** Rail chip: 44px tall tap target, Ocean when selected. */
+const chip = (on: boolean) =>
+  `min-h-11 whitespace-nowrap rounded-full border px-4 text-sm font-semibold transition ${on ? 'border-ocean bg-ocean text-white' : 'border-line bg-white text-ink/80 hover:border-ocean'}`;
 
 /** Corridor quote demo: one all-in price for the end user, from the API's public demo endpoint. */
 export default function QuoteWidget({ t, intl, countries, rails }: Props) {
@@ -67,6 +122,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
   const [source, setSource] = useState<Source>('demo');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     api.demo
@@ -91,6 +147,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
       return;
     }
     let cancelled = false;
+    setLoading(true);
     const timer = setTimeout(() => {
       fetchQuote({
         country: corridor.country,
@@ -103,7 +160,15 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
           if (!cancelled) {
             setQuote(r.quote);
             setSource(r.source);
-            setNotice(r.rateLimited ? t.rateLimited : null);
+            setNotice(
+              r.reason === 'rate'
+                ? t.rateLimited
+                : r.reason === 'timeout'
+                  ? t.timeout
+                  : r.reason === 'offline'
+                    ? t.offline
+                    : null,
+            );
             setError(null);
           }
         })
@@ -112,6 +177,9 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
             setQuote(null);
             setError(e instanceof Error ? e.message : t.unavailable);
           }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
         });
     }, 250);
     return () => {
@@ -123,86 +191,91 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
   const currency = corridor?.currency ?? 'USD';
   const decimals = corridor?.fiatDecimals ?? 2;
   const shown = quote && quote.country === corridor?.country ? quote : null;
+  const asOfTime = shown ? rateTime(shown.rateAsOf, intl) : null;
 
-  // White-label look: neutral surfaces, hairline rows and an Ocean selection rule, so integrators can re-theme it.
+  // White-label look: neutral surfaces, soft rounded fields and an Ocean result card, so integrators can re-theme it.
   // Kalea's only mark inside the widget is the "Powered by Kalea" footer in the muted text color.
   return (
-    <div class="cut-tr bg-white text-ink [--cut:22px]">
-      <div
-        role="group"
-        aria-label={t.direction}
-        class="flex gap-8 border-b border-line px-6 pt-5 sm:px-8"
-      >
-        {(['buy', 'sell'] as Side[]).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setSide(s)}
-            aria-pressed={side === s}
-            class={`${tab(side === s)} pb-3.5 text-[15px] font-semibold`}
-          >
-            {s === 'buy' ? t.buy : t.sell}
-          </button>
-        ))}
-      </div>
-
-      <div class="px-6 sm:px-8">
-        <label
-          class={`${row} grid grid-cols-[5rem_minmax(0,1fr)] sm:grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-4`}
-        >
-          <span class={label}>{t.country}</span>
-          <select
-            value={corridor?.country}
-            onChange={(e) => setCountry(e.currentTarget.value as Country)}
-            class="w-full min-w-0 cursor-pointer bg-transparent text-base font-semibold outline-none"
-          >
-            {corridors.map((c) => (
-              <option key={c.country} value={c.country}>
-                {countries[c.country]} · {c.currency}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label class={row}>
-          <span class={label}>{side === 'buy' ? t.pays : t.receives}</span>
-          <span class="mt-1 flex items-baseline gap-3">
-            <input
-              data-testid="quote-amount-input"
-              inputMode="decimal"
-              value={amount}
-              onInput={(e) =>
-                setAmount(e.currentTarget.value.replace(',', '.').replace(/[^\d.]/g, ''))
-              }
-              class="w-full min-w-0 bg-transparent font-display text-4xl font-bold tabular-nums outline-none"
-              aria-label={fill(t.amountIn, { currency })}
-            />
-            <span class="font-mono text-sm text-muted">{currency}</span>
-          </span>
-        </label>
-
-        <div class="border-b border-line py-4">
-          <span class={label}>{side === 'buy' ? t.receives : t.sends}</span>
-          <div class="mt-1 flex items-baseline justify-between gap-3 font-display text-4xl font-bold tabular-nums">
-            <Rolling value={shown ? formatNumber(shown.usdcAmount, 2, intl) : '—'} />
-            <span class="font-mono text-sm font-normal text-muted">USDC</span>
-          </div>
-        </div>
-
+    <div class="cut-tr-sm overflow-hidden rounded-3xl bg-white text-ink shadow-[0_24px_48px_-24px_rgba(0,0,0,0.65)] [--cut:22px] sm:rounded-none">
+      <div class="p-4 sm:p-8">
         <div
           role="group"
-          aria-label={t.rail}
-          class="grid grid-cols-[5rem_minmax(0,1fr)] sm:grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-4 border-b border-line pt-4"
+          aria-label={t.direction}
+          class="grid grid-cols-2 gap-1 rounded-2xl bg-surface p-1"
         >
-          <span class={`${label} pb-3`}>{t.rail}</span>
-          <div class="flex flex-wrap gap-x-6">
+          {(['buy', 'sell'] as Side[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setSide(s)}
+              aria-pressed={side === s}
+              class={segment(side === s)}
+            >
+              {s === 'buy' ? t.buy : t.sell}
+            </button>
+          ))}
+        </div>
+
+        <div class="mt-3 grid gap-3">
+          <label class={field}>
+            <span class={label}>{t.country}</span>
+            <span class="relative mt-1 block">
+              <select
+                value={corridor?.country}
+                onChange={(e) => setCountry(e.currentTarget.value as Country)}
+                class="h-9 w-full min-w-0 cursor-pointer appearance-none bg-transparent pr-7 text-base font-semibold outline-none"
+              >
+                {corridors.map((c) => (
+                  <option key={c.country} value={c.country}>
+                    {countries[c.country]} · {c.currency}
+                  </option>
+                ))}
+              </select>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="pointer-events-none absolute right-0 top-1/2 size-5 -translate-y-1/2 text-muted"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </span>
+          </label>
+
+          <label class={field}>
+            <span class={label}>{side === 'buy' ? t.pays : t.receives}</span>
+            <span class="mt-1 flex items-baseline gap-3">
+              <input
+                data-testid="quote-amount-input"
+                inputMode="decimal"
+                value={amount}
+                onInput={(e) =>
+                  setAmount(e.currentTarget.value.replace(',', '.').replace(/[^\d.]/g, ''))
+                }
+                class="h-11 w-full min-w-0 bg-transparent font-display text-3xl font-bold tabular-nums outline-none sm:text-4xl"
+                aria-label={fill(t.amountIn, { currency })}
+              />
+              <span class="rounded-full bg-white px-2.5 py-1 font-mono text-xs text-muted ring-1 ring-line">
+                {currency}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div role="group" aria-label={t.rail} class="mt-4">
+          <span class={label}>{t.rail}</span>
+          <div class="mt-2 flex flex-wrap gap-2">
             {corridor?.rails.map((r) => (
               <button
                 key={r}
                 type="button"
                 onClick={() => setRail(r)}
                 aria-pressed={activeRail === r}
-                class={`${tab(activeRail === r)} whitespace-nowrap pb-3 text-sm font-semibold`}
+                class={chip(activeRail === r)}
               >
                 {rails[r]}
               </button>
@@ -210,42 +283,110 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
           </div>
         </div>
 
-        <dl class="space-y-2 py-5 text-sm">
-          <div class="flex justify-between gap-3">
-            <dt class="text-ink/70">{t.rate}</dt>
-            <dd class="whitespace-nowrap font-mono tabular-nums">
-              {shown
-                ? `1 USDC = ${formatFiat(shown.rate, currency, Math.max(decimals, 2), intl)}`
-                : '—'}
-            </dd>
+        {/* Result card: the amount the end user ends up with. */}
+        <div
+          aria-busy={loading}
+          class={`mt-5 rounded-2xl bg-ocean p-5 text-white transition-opacity ${loading && shown ? 'opacity-70' : ''}`}
+        >
+          <span class="font-mono text-[11px] uppercase tracking-[0.16em] text-white/75">
+            {side === 'buy' ? t.receives : t.sends}
+          </span>
+          <div class="mt-1 flex min-h-10 items-baseline justify-between gap-3 font-display text-4xl font-bold tabular-nums">
+            {loading && !shown ? (
+              <Skeleton class="h-8 w-40" />
+            ) : (
+              <Rolling value={shown ? formatNumber(shown.usdcAmount, 2, intl) : '—'} />
+            )}
+            <span class="font-mono text-sm font-normal text-white/75">USDC</span>
           </div>
-          <div class="flex justify-between gap-3">
-            <dt class="text-ink/70">{side === 'buy' ? t.fiatPaid : t.fiatReceived}</dt>
-            <dd class="whitespace-nowrap font-mono tabular-nums">
-              {shown ? formatFiat(shown.fiatAmount, currency, decimals, intl) : '—'}
-            </dd>
-          </div>
-          <div class="flex justify-between gap-3">
-            <dt class="text-ink/70">{t.fee}</dt>
-            <dd class="font-mono text-ocean">{t.none}</dd>
-          </div>
-        </dl>
-        {!valid && <p class="pb-4 text-sm text-error">{t.invalid}</p>}
+          <dl class="mt-4 space-y-2 border-t border-white/20 pt-4 text-sm">
+            <div class="flex flex-wrap justify-between gap-x-3 gap-y-2">
+              <dt class="text-white/75">{t.rate}</dt>
+              <dd class="whitespace-nowrap text-right font-mono tabular-nums">
+                <Stack
+                  class="grid justify-items-end"
+                  reserve={[
+                    `1 USDC = ${formatFiat(shown?.rate ?? 9.99, currency, Math.max(decimals, 2), intl)}`,
+                  ]}
+                >
+                  {loading && !shown ? (
+                    <Skeleton class="h-3.5 w-28" />
+                  ) : shown ? (
+                    `1 USDC = ${formatFiat(shown.rate, currency, Math.max(decimals, 2), intl)}`
+                  ) : (
+                    '—'
+                  )}
+                </Stack>
+              </dd>
+              {/* Where the reference rate behind the all-in price came from (CoinGecko or demo values).
+                  The line always takes its space, so the card does not grow when the quote loads. */}
+              <dd class="basis-full text-sm text-white/75">
+                <Stack
+                  reserve={[
+                    `${t.rateRefLive}${fill(t.rateUpdated, { time: '12:00 PM GMT-4' })} · Powered by CoinGecko`,
+                    t.rateRefDemo,
+                  ]}
+                  shownProps={
+                    shown?.rateSource ? { 'data-testid': 'quote-rate-source' } : undefined
+                  }
+                >
+                  {shown?.rateSource &&
+                    (shown.rateSource === 'coingecko' ? (
+                      <>
+                        {t.rateRefLive}
+                        {asOfTime ? fill(t.rateUpdated, { time: asOfTime }) : ''} ·{' '}
+                        <a
+                          href="https://www.coingecko.com/en/api"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="underline underline-offset-2 hover:text-white"
+                        >
+                          Powered by CoinGecko
+                        </a>
+                      </>
+                    ) : (
+                      t.rateRefDemo
+                    ))}
+                </Stack>
+              </dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-white/75">{side === 'buy' ? t.fiatPaid : t.fiatReceived}</dt>
+              <dd class="whitespace-nowrap text-right font-mono tabular-nums">
+                {loading && !shown ? (
+                  <Skeleton class="h-3.5 w-24" />
+                ) : shown ? (
+                  formatFiat(shown.fiatAmount, currency, decimals, intl)
+                ) : (
+                  '—'
+                )}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-white/75">{t.fee}</dt>
+              <dd class="font-mono text-apricot-100">{t.none}</dd>
+            </div>
+          </dl>
+        </div>
+
+        {!valid && <p class="mt-3 text-sm text-error">{t.invalid}</p>}
         {valid && error && (
-          <p role="alert" class="border-l-2 border-error pb-1 pl-3 text-sm text-error">
+          <p role="alert" class="mt-3 border-l-2 border-error pl-3 text-sm text-error">
             {error}
           </p>
         )}
         {valid && !error && notice && (
-          <p class="border-l-2 border-line pl-3 text-sm text-ink/70">{notice}</p>
+          <p class="mt-3 border-l-2 border-line pl-3 text-sm text-ink/70">{notice}</p>
         )}
 
-        <p class={`${label} pb-5 pt-3 text-[10px]`}>
-          {source === 'live' ? t.sourceLive : t.sourceDemo}
+        <p role="status" class={`${label} pt-4 text-[10px]`}>
+          <Stack reserve={[t.loading, t.sourceLive, t.sourceDemo]}>
+            {loading ? t.loading : source === 'live' ? t.sourceLive : t.sourceDemo}
+          </Stack>
         </p>
       </div>
 
-      <p class="flex items-center gap-1.5 border-t border-line px-6 py-3.5 text-xs text-muted sm:px-8">
+      <p class="flex items-center gap-1.5 border-t border-line px-5 py-3.5 text-xs text-muted sm:px-8">
         {t.poweredBy} <LogoMark size={14} tone="mono" /> <span class="font-semibold">Kalea</span>
       </p>
     </div>

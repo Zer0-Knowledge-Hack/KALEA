@@ -1,0 +1,147 @@
+---
+/** Shell of the single documentation page: docs header, breadcrumbs, search, grouped sidebar and content. */
+import Base from '../../layouts/Base.astro';
+import DocsHeader from './DocsHeader.astro';
+import Footer from '../landing/Footer.astro';
+import ScrollTop from '../landing/ScrollTop.astro';
+import Toc from './Toc.astro';
+import { localizedPath, useDocs, type Locale } from '../../i18n';
+import { searchIndex } from '../../lib/docs/search';
+import { docsToc } from '../../lib/docs/toc';
+import { container } from '../landing/styles';
+import { rich } from '../../lib/docs/rich';
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const d = useDocs(locale);
+const p = d.portal;
+const groups = docsToc(locale);
+const index = searchIndex(locale);
+const breadcrumb = [
+  { name: d.ui.home, url: localizedPath(locale) },
+  { name: p.title, url: localizedPath(locale, '/docs/') },
+];
+---
+
+<Base
+  locale={locale}
+  title={p.meta.title}
+  description={p.meta.description}
+  alternates
+  path="/docs/"
+  breadcrumb={breadcrumb}
+>
+  <a
+    href="#content"
+    class="sr-only z-[60] rounded-[6px] bg-apricot px-4 py-2 font-semibold text-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+  >
+    {d.ui.skip}
+  </a>
+  <DocsHeader locale={locale} />
+  <main id="content" class="pt-14">
+    <div class="border-b border-deep-line bg-deep">
+      <div class:list={[container, 'max-w-7xl py-6 sm:py-8']}>
+        <nav aria-label={d.ui.breadcrumbs}>
+          <ol class="flex flex-wrap items-center gap-x-2 font-mono text-[11px] uppercase tracking-[0.12em] text-deep-muted">
+            <li>
+              <a href={localizedPath(locale)} class="hover:text-white">
+                {d.ui.home}
+              </a>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <span aria-current="page" class="text-deep-soft">
+                {p.title}
+              </span>
+            </li>
+          </ol>
+        </nav>
+        <div class="mt-3 grid gap-4 lg:grid-cols-[1fr_24rem] lg:items-end">
+          <div>
+            <h1 class="text-[1.75rem] font-bold leading-tight tracking-tight sm:text-4xl">
+              {p.title}
+            </h1>
+            <p
+              class="mt-2 max-w-2xl text-[15px] text-deep-soft sm:text-base"
+              set:html={rich(p.intro)}
+            />
+          </div>
+          <form role="search" data-search class="relative" onsubmit="return false">
+            <label for="docs-search" class="sr-only">
+              {d.ui.searchLabel}
+            </label>
+            <input
+              id="docs-search"
+              type="search"
+              autocomplete="off"
+              placeholder={d.ui.searchPlaceholder}
+              data-search-empty={d.ui.searchEmpty}
+              data-search-count={d.ui.searchCount}
+              aria-controls="docs-search-results"
+              class="h-10 w-full rounded-[6px] border border-deep-line bg-deep-2 px-3.5 pr-24 text-[15px] text-white placeholder:text-deep-muted focus:border-apricot"
+            />
+            <kbd
+              aria-hidden="true"
+              class="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-deep-line px-1.5 py-0.5 font-mono text-[11px] text-deep-muted sm:block"
+            >
+              {d.ui.searchHint}
+            </kbd>
+            <div
+              id="docs-search-results"
+              hidden
+              class="absolute inset-x-0 top-full z-30 mt-1 max-h-[60svh] overflow-y-auto rounded-[8px] border border-deep-line bg-deep-2 shadow-[0_18px_40px_-16px_rgba(0,0,0,0.7)]"
+            >
+              <p
+                data-search-status
+                class="px-4 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-deep-muted"
+                aria-live="polite"
+              ></p>
+              <ul data-search-list></ul>
+            </div>
+          </form>
+        </div>
+        <script type="application/json" id="docs-search-data" set:html={JSON.stringify(index)} />
+      </div>
+    </div>
+
+    <div
+      class:list={[
+        container,
+        'grid max-w-7xl gap-6 py-6 sm:py-10 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10',
+      ]}
+    >
+      <aside aria-label={d.ui.docsNav} class="min-w-0">
+        <details class="rounded-[8px] border border-deep-line bg-deep-2 lg:hidden">
+          <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold text-white">
+            {d.ui.sidebarToggle}
+            <span aria-hidden="true" class="text-deep-muted">
+              ▾
+            </span>
+          </summary>
+          <div class="max-h-[60svh] overflow-y-auto border-t border-deep-line p-3">
+            <Toc groups={groups} />
+          </div>
+        </details>
+        <div class="sticky top-[4.5rem] hidden max-h-[calc(100svh-5.5rem)] overflow-y-auto pr-2 lg:block">
+          <Toc groups={groups} />
+        </div>
+      </aside>
+      <article
+        class="docs-prose min-w-0 max-w-3xl"
+        data-copy-link-label={p.copyLink}
+        data-link-copied={p.linkCopied}
+      >
+        <slot />
+      </article>
+    </div>
+  </main>
+  <Footer locale={locale} />
+  <ScrollTop locale={locale} />
+</Base>
+
+<script>
+  import '../../scripts/landing';
+  import '../../scripts/docs';
+</script>

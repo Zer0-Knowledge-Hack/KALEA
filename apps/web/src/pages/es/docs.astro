@@ -1,0 +1,6 @@
+---
+import DocsPage from '../../components/docs/DocsPage.astro';
+import { getLocale } from '../../i18n';
+---
+
+<DocsPage locale={getLocale(Astro.currentLocale)} />

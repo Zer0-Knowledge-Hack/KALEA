@@ -7,7 +7,9 @@ import type { Dictionary } from './en';
  */
 export const es: Dictionary = {
   meta: {
-    title: 'Kalea · Infraestructura de rampas de stablecoins para empresas de LATAM',
+    title: 'Kalea: infraestructura de rampas de stablecoins y pagos locales para empresas en LATAM',
+    keywords:
+      'rampas de stablecoins, rampa de entrada USDC, API de rampas, pagos LATAM, Pix, SPEI, Yape, pagos QR, API fiat a USDC',
     description:
       'Una sola API para rampas de entrada y de salida entre moneda local y stablecoins, y pagos QR en América Latina, con cotizaciones fijas con todo incluido, rieles locales y liquidación on-chain. En vivo en la devnet de Solana y la testnet de Stellar.',
     ogImageAlt: 'Logo de Kalea sobre una calle en perspectiva',
@@ -23,16 +25,77 @@ export const es: Dictionary = {
     menu: 'Menú',
     home: 'Inicio de Kalea',
     language: 'Idioma',
+    top: 'Volver arriba',
+    close: 'Cerrar menú',
+    about: 'Qué es Kalea',
+    examples: 'Ejemplos',
+    api: 'Referencia de la API',
+    guide: 'Guía para desarrolladores',
+    architecture: 'Arquitectura',
+    github: 'GitHub',
+    docsNav: 'Navegación del sitio',
+    docsMenu: 'Documentación',
   },
   hero: {
-    status: 'Redes en vivo — USDC en la devnet de Solana y la testnet de Stellar',
+    status: 'Contratos de escrow desplegados en la devnet de Solana y la testnet de Stellar',
     lines: [
       ['Rampas', 'para', 'empresas', 'de', 'LATAM.'],
       ['Sin', 'complicaciones.'],
     ],
     sub: 'Una sola API para rampas de entrada, rampas de salida y pagos QR en toda América Latina.',
-    primary: 'Obtén acceso a la API',
-    secondary: 'Agenda una demo',
+    primary: 'Explora la API',
+    secondary: 'Entiende cómo funciona',
+    diagram: {
+      title: 'Flujo de integración',
+      note: 'Hoy la API simula el ciclo de vida de la orden; los contratos de escrow están desplegados en redes de prueba.',
+      steps: [
+        {
+          label: 'Tu sistema',
+          detail: 'Llama a la API REST con una API key',
+          tag: 'POST /v1/quotes',
+        },
+        {
+          label: 'API de Kalea',
+          detail: 'Cotiza, asigna un merchant y crea la orden',
+          tag: 'POST /v1/orders',
+        },
+        {
+          label: 'Escrow',
+          detail: 'Stablecoins bloqueadas por orden, montos fijos',
+          tag: 'Soroban · Solana',
+        },
+        {
+          label: 'Riel local',
+          detail: 'El fiat se mueve entre usuario y merchant',
+          tag: 'Pix · SPEI · Yape',
+        },
+        {
+          label: 'Liberación',
+          detail: 'El escrow paga y se descuenta tu comisión',
+          tag: 'released',
+        },
+      ],
+    },
+  },
+  about: {
+    eyebrow: 'Qué es Kalea',
+    headline: 'Suma rampas de USDC a tu producto con una sola API.',
+    body: 'Kalea es infraestructura para empresas, no una app de consumo. Tú llamas a la API, tu usuario paga o recibe dinero local y el USDC se liquida on-chain.',
+    pillars: [
+      {
+        title: 'Tú integras',
+        body: 'Wallets, SaaS y proveedores de checkout incorporan on-ramps, off-ramps y pagos QR con una sola API.',
+      },
+      {
+        title: 'Socios locales mueven el fiat',
+        body: 'Socios de liquidez independientes mueven el fiat local con tu usuario desde sus propias cuentas bancarias o fintech. Kalea nunca custodia fiat local.',
+      },
+      {
+        title: 'El USDC se liquida on-chain',
+        body: 'Kalea liquida solo USDC mediante un escrow por orden en Solana y Stellar, con cotizaciones fijas todo incluido.',
+      },
+    ],
+    cta: 'Ver ejemplos reales',
   },
   value: {
     eyebrow: 'Producto',
@@ -88,12 +151,53 @@ export const es: Dictionary = {
     mergeOrder: 'Una orden',
     note: 'Hoy en redes de prueba: el programa de escrow en Solana (devnet) y el contrato de escrow en Soroban (testnet) ya están desplegados, y la API aún simula el ciclo de vida de la orden mientras se integra.',
   },
+  examples: {
+    eyebrow: 'Ejemplos reales',
+    headline: 'Mira cómo lo usan los equipos.',
+    sub: 'Tres escenarios, una API. Los montos son ilustrativos.',
+    try: 'Pruébalo en la cotización demo',
+    items: [
+      {
+        tag: 'On-ramp',
+        title: 'Wallet en Brasil',
+        body: 'Una wallet permite a sus usuarios sumar USDC pagando con Pix.',
+        steps: [
+          'El usuario paga 1,000 BRL con Pix',
+          'Cotización fija todo incluido, USDC bloqueado en escrow',
+          'El usuario recibe 181.55 USDC',
+        ],
+      },
+      {
+        tag: 'Off-ramp',
+        title: 'Fintech en México',
+        body: 'Una fintech permite a sus clientes retirar su USDC a una cuenta bancaria.',
+        steps: [
+          'El cliente envía 50 USDC',
+          'Un socio local paga MXN por SPEI',
+          'El escrow libera el USDC',
+        ],
+      },
+      {
+        tag: 'Pago',
+        title: 'Checkout en Perú',
+        body: 'Un checkout permite a los compradores pagar con Yape mientras el comercio liquida en USDC.',
+        steps: [
+          'El comprador paga 100 PEN con Yape',
+          'Cotización fija todo incluido, USDC bloqueado en escrow',
+          'El comercio recibe USDC',
+        ],
+      },
+    ],
+  },
   quote: {
     eyebrow: 'Cotización en vivo',
     headline: 'Un precio. El monto exacto.',
     sub: 'Una cotización fija con todo incluido, desde la API demo en testnet. Lo que tu usuario ve es lo que paga.',
   },
   quoteWidget: {
+    loading: 'Actualizando cotización…',
+    timeout: 'La API tardó demasiado en responder, se muestran precios demo locales.',
+    offline: 'Sin conexión: se muestran precios demo locales.',
     buy: 'On-ramp',
     sell: 'Off-ramp',
     direction: 'Dirección',
@@ -113,6 +217,9 @@ export const es: Dictionary = {
     rateLimited: 'Demasiadas cotizaciones en poco tiempo; mostrando precios demo locales.',
     sourceLive: 'Cotización en vivo · API demo en testnet',
     sourceDemo: 'Precios demo · valores ilustrativos',
+    rateRefLive: 'Referencia de precio medio de mercado de CoinGecko',
+    rateUpdated: ', actualizada a las {time}',
+    rateRefDemo: 'Tasa de referencia de demostración; no es un dato de mercado en vivo',
     poweredBy: 'Con tecnología de',
   },
   coverage: {
@@ -147,6 +254,11 @@ export const es: Dictionary = {
     docs: 'Lee la documentación',
     key: 'Solicita una clave de API',
     response: 'Respuesta',
+    apiTitle: 'API en 1 minuto',
+    tabRequest: 'Solicitud',
+    tabs: 'Ejemplo de API',
+    copy: 'Copiar',
+    copied: 'Copiado',
     caption: 'Precios demo en testnet · valores ilustrativos',
   },
   pricing: {
@@ -220,6 +332,16 @@ export const es: Dictionary = {
     sub: 'Empieza en el sandbox de testnet o revisa tus corredores con el equipo.',
     start: 'Empieza a construir',
     demo: 'Agenda una demo',
+  },
+  pwa: {
+    offline:
+      'Sin conexión. Las páginas públicas que ya visitaste siguen funcionando; las funciones que llaman a la API no están disponibles y nada de lo mostrado son datos en vivo.',
+    online: 'Conexión restablecida.',
+    install: 'Instala Kalea en este dispositivo para acceder más rápido.',
+    installCta: 'Instalar',
+    dismiss: 'Cerrar',
+    update: 'Hay una nueva versión disponible.',
+    reload: 'Recargar',
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',
