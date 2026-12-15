@@ -89,7 +89,8 @@ if (flows.length === 0) throw new Error('name at least one flow');
 // Keep in sync with the FLOWS keys below (checked again before each flow runs).
 const FLOW_NAMES = ['buy', 'sell', 'cancel', 'expire', 'dispute-release', 'dispute-refund'];
 for (const f of flows) if (!FLOW_NAMES.includes(f)) throw new Error(`unknown flow: ${f}`);
-if (!process.argv[2]) throw new Error('missing the user keypair path (or - for a throwaway user, without --send)');
+if (!process.argv[2])
+  throw new Error('missing the user keypair path (or - for a throwaway user, without --send)');
 if (process.argv[2] === '-' && SEND) throw new Error("'-' (a throwaway end user) cannot --send");
 if (expiresArg !== null) {
   const expiry = Date.parse(expiresArg);
