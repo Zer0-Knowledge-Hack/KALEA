@@ -30,9 +30,7 @@ function mockSolanaAuth(): WalletAuthPort {
 const DAY = 24 * 60 * 60_000;
 
 async function withOrder(body: object = buyBo, ctx = setup()) {
-  const { order } = await (
-    await ctx.call('/v1/orders', { key: KEYS.wallet, body: { endUserRef: 'u1', ...body } })
-  ).json();
+  const { order } = await (await ctx.placeOrder({ ...body })).json();
   const { token } = await (await ctx.merchantLogin()).json();
   const asMerchant = (type: string) =>
     ctx.call(`/v1/orders/${order.id}/events`, { token, body: { type } });
@@ -323,5 +321,6 @@ describe('cancellation and scoping', () => {
     });
     expect(orders[0].integratorFeeUsdc).toBeUndefined();
     expect(orders[0].integratorId).toBeUndefined();
+    expect(orders[0].quoteId).toBeUndefined();
   });
 });

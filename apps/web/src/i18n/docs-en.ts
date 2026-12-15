@@ -88,10 +88,12 @@ export const docsEn = {
     amountIn:
       'Which side of the conversion `amount` is fixed in: `fiat` (local currency) or `usdc`.',
     kind: '`transfer` (default) or `qr_payment`. A QR payment is only allowed on `sell` orders.',
+    quoteId:
+      'Id of the quote to turn into an order, for example `qte_…`. It must be yours, unexpired and not used by another order.',
     endUserRef:
       'Opaque reference to your end user (1 to 128 characters). Kalea never interprets it.',
     payee:
-      'Required when `kind` is `qr_payment` and not allowed otherwise. Object with `qrPayload`, the third-party QR to pay (1 to 2048 characters).',
+      'Required when the quote `kind` is `qr_payment` and not allowed otherwise. Object with `qrPayload`, the third-party QR to pay (1 to 2048 characters).',
     type: 'The status to move the order to. Allowed values depend on who calls and on the order side; see the lifecycle rules.',
     account: 'Stellar public key (G…) of the merchant that wants to sign in.',
     transaction:
@@ -120,12 +122,12 @@ export const docsEn = {
     quotes: {
       summary: 'Create a quote',
       purpose:
-        'Prices one conversion with a fixed all-in rate. The response adds `integratorFeeUsdc`, the fee that will be debited from your prefunded balance when the order is released. If the reference rate is degraded the call fails with 503 instead of quoting a stale value.',
+        'Prices one conversion with a fixed all-in rate. The response adds `integratorFeeUsdc`, the fee that will be debited from your prefunded balance when the order is released. If the reference rate is degraded the call fails with 503 instead of quoting a stale value. Keep the returned `id`: an order is created from it within five minutes.',
     },
     createOrder: {
       summary: 'Create an order',
       purpose:
-        'Quotes again with the current rate, picks the best-rated merchant with enough free capacity, checks that your available prefunded balance covers the fee, and creates the order in `created` status. Amounts are fixed from here on.',
+        'Turns one of your quotes into an order with exactly its price and amounts, even if the market rate changed. It picks the best-rated merchant with enough free capacity, checks that your available prefunded balance covers the fee, and creates the order in `created` status. Each quote creates one order: repeating the same request returns the original order with 200.',
     },
     listOrders: {
       summary: 'List your orders',
@@ -192,6 +194,11 @@ export const docsEn = {
       'The caller is not allowed to make that transition on this order, or the order is disputed and disputes cannot be resolved through the API yet.',
     unknown_merchant: 'The signed account is not a registered merchant.',
     order_not_found: 'The order does not exist or belongs to someone else.',
+    quote_not_found:
+      'The quote does not exist, belongs to someone else or expired more than a day ago.',
+    quote_expired: 'The quote expired. Request a new one and show the new price to your end user.',
+    quote_already_used:
+      'The quote already created an order with a different `endUserRef` or `payee`. Request a new quote.',
     not_found: 'The route does not exist.',
     invalid_transition: 'The order cannot move from its current status to the requested one.',
     no_merchant_capacity: 'No merchant serves that country and rail with enough free capacity.',
@@ -284,7 +291,7 @@ export const docsEn = {
       {
         title: 'Order',
         detail:
-          'Recomputes the price, matches the best-rated merchant with free capacity and reserves your fee against your prefunded balance.',
+          'Takes the price of the quote, matches the best-rated merchant with free capacity and reserves your fee against your prefunded balance.',
         owner: 'kalea' as const,
         status: 'implemented' as const,
       },
@@ -345,14 +352,14 @@ export const docsEn = {
           'A quote starts from a mid-market reference rate in local currency per USDC. On a buy the all-in rate is the mid rate plus a markup; on a sell it is the mid rate minus a discount. The demo pricing uses 200 and 150 basis points.',
           'The spread funds two things inside the order: the merchant reward (150 basis points of the end-user USDC amount) and the insurance fund contribution (10 basis points). Your fee is separate and comes from your prefunded balance.',
           'Rounding never underfunds the escrow: the variable side of the conversion rounds against the end user by at most one unit, and the fee, reward and insurance round down. USDC uses 7 decimals.',
-          'The reference rate comes from a port. With a CoinGecko key configured, Brazil and Mexico are priced from live rates; Bolivia and Peru always use the demo rate because CoinGecko is not queried for those currencies. If a live rate is stale, rejected or unavailable, integrator quotes and orders answer 503 instead of using an outdated value.',
-          'A quote carries `expiresAt`, five minutes ahead. Quotes are not stored: creating an order recomputes the price with the current rate, so the expiry is informational today.',
+          'The reference rate comes from a port. With a CoinGecko key configured, Brazil and Mexico are priced from live rates; Bolivia and Peru always use the demo rate because CoinGecko is not queried for those currencies. If a live rate is stale, rejected or unavailable, integrator quotes answer 503 instead of using an outdated value.',
+          'A quote carries `expiresAt`, five minutes ahead. The quote is stored under its `id`, and until it expires an order can be created from it at exactly that price, even if the reference rate changes in between.',
         ],
       },
       order: {
         title: 'How an order is created',
         p: [
-          'Creating an order validates the same fields as a quote plus `endUserRef` and, for QR payments, the payee. The API then selects a merchant that serves the country and rail, has enough capacity after subtracting what it has already committed to open orders, and has the best rating (ties go to the larger capacity).',
+          'An order is created from a quote: you send the `quoteId`, your `endUserRef` and, for QR payments, the payee. The price and amounts are the ones in the quote. The API then selects a merchant that serves the country and rail, has enough capacity after subtracting what it has already committed to open orders, and has the best rating (ties go to the larger capacity).',
           'Before creating the order it checks that your available balance, which is your balance minus the fees reserved by open orders, covers this order’s fee. The order starts in `created` with no escrow.',
         ],
       },
@@ -405,6 +412,7 @@ export const docsEn = {
         list: [
           'No merchant can take the order: 409 `no_merchant_capacity`. Try again later or with another rail.',
           'Not enough prefunded balance: 402 `insufficient_balance`.',
+          'The quote expired: 409 `quote_expired`. Request a new quote and confirm the new price with your end user.',
           'Reference rate degraded: 503 `reference_rate_unavailable`. Retry shortly.',
           'Invalid transition or repeated event: a repeat of the transition that produced the current status is accepted and returns the order unchanged; any other impossible move is 409 `invalid_transition`.',
           'Wrong actor: 403 `forbidden_actor`, for example a merchant trying to mark fiat as sent on a buy order.',
@@ -560,14 +568,14 @@ export const docsEn = {
         title: 'Generate a quote',
         p: [
           'Ask for a quote by country, side, rail, amount and which side of the conversion the amount is fixed in. The result is a fixed all-in price. `integratorFeeUsdc` is what you will pay when the order is released. Show your end user only the all-in price and amounts.',
-          'A quote expires after five minutes, but quotes are not stored: the order recomputes the price. If you display a quote, create the order right after the user confirms.',
+          'Keep the quote `id`. The price holds for five minutes: if your user confirms before `expiresAt`, the order is created at exactly that price. After that, request a new quote.',
         ],
       },
       {
         id: 'order',
         title: 'Create and manage an order',
         p: [
-          'Create the order with the same fields plus your own `endUserRef`. Kalea matches a merchant and returns the order in `created`. Then follow it by reading `GET /v1/orders/{id}`.',
+          'Create the order with the `quoteId` and your own `endUserRef`. The order has exactly the amounts of the quote. Kalea matches a merchant and returns the order in `created`. Then follow it by reading `GET /v1/orders/{id}`.',
           'The statuses are `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` and `disputed`. Today you drive them with `POST /v1/orders/{id}/events`, as a simulation. On a buy order the merchant locks the escrow, you mark fiat as sent for your end user and the merchant releases; on a sell order you lock, the merchant marks fiat as sent and you release.',
         ],
       },
@@ -575,14 +583,14 @@ export const docsEn = {
         id: 'responses',
         title: 'Handle responses and errors',
         p: [
-          'Success is 200, or 201 for a created order. Errors have the shape `{ "error": { "code", "message" } }`. Handle at least `insufficient_balance` (top up your balance), `no_merchant_capacity` (retry later), `reference_rate_unavailable` (retry shortly) and `invalid_transition` (re-read the order).',
+          'Success is 200, or 201 for a newly created order. Errors have the shape `{ "error": { "code", "message" } }`. Handle at least `insufficient_balance` (top up your balance), `no_merchant_capacity` (retry later), `quote_expired` (request a new quote), `reference_rate_unavailable` (retry shortly) and `invalid_transition` (re-read the order).',
         ],
       },
       {
         id: 'integration',
         title: 'Integration considerations',
         list: [
-          'Idempotency: repeating the transition that produced an order’s current status is safe and returns the order unchanged. `POST /v1/orders` has no idempotency key, so a retry after a network failure can create a second order. Before retrying, list your orders and look for your `endUserRef`.',
+          'Idempotency: repeating the transition that produced an order’s current status is safe and returns the order unchanged. `POST /v1/orders` is safe to retry too: each quote creates one order, so after a network failure send the same `quoteId`, `endUserRef` and `payee` again. You get the original order with 200, even if the quote has expired since.',
           'Retries: retry 429 after `Retry-After`, and 503 after a short delay with backoff. Do not retry other 4xx errors without changing the request.',
           'Webhooks: not implemented. Poll `GET /v1/orders/{id}` to follow an order.',
           'Pagination: not implemented. `GET /v1/orders` returns all of your orders.',
@@ -609,7 +617,7 @@ export const docsEn = {
         checklist: [
           'The API key is stored as a secret and never sent to a browser.',
           'Every call handles the error codes listed in the API reference.',
-          'Order creation is protected against duplicates on your side.',
+          'A retried order request repeats the same `quoteId` instead of requesting a new quote.',
           'You poll order status and handle every terminal status: released, cancelled and expired.',
           'You show your end users only the all-in price and exact amounts.',
           'You know that settlement is simulated by the API and that contracts are unaudited test deployments.',
@@ -951,7 +959,7 @@ export const docsEn = {
         'The order lifecycle is a simulation: the API does not call the escrow contracts yet and escrow ids are synthetic.',
         'State lives in memory. Restarting the API loses orders, balances and rewards.',
         'There is no balance top-up endpoint; balances come from the demo configuration.',
-        'No webhooks, no SDK, no idempotency key on order creation and no pagination.',
+        'No webhooks, no SDK and no pagination.',
         'Disputes cannot be resolved through the API, and who resolves them is still an open product decision.',
         'Integrator routes are not rate limited and there is no request body size limit.',
         'Contracts are unaudited. The Stellar deployment predates the review fixes.',

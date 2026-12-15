@@ -86,10 +86,12 @@ export const docsPtBr: DocsDictionary = {
     amount: 'Número positivo. Sua unidade é definida por `amountIn`.',
     amountIn: 'Em qual lado da conversão `amount` fica fixo: `fiat` (moeda local) ou `usdc`.',
     kind: '`transfer` (padrão) ou `qr_payment`. Um pagamento QR só é permitido em ordens `sell`.',
+    quoteId:
+      'Id da cotação que vira ordem, por exemplo `qte_…`. Ela deve ser sua, estar válida e não ter sido usada em outra ordem.',
     endUserRef:
       'Referência opaca ao seu usuário final (1 a 128 caracteres). A Kalea nunca a interpreta.',
     payee:
-      'Obrigatório quando `kind` é `qr_payment` e não permitido nos demais casos. Objeto com `qrPayload`, o QR de terceiros a pagar (1 a 2048 caracteres).',
+      'Obrigatório quando o `kind` da cotação é `qr_payment` e não permitido nos demais casos. Objeto com `qrPayload`, o QR de terceiros a pagar (1 a 2048 caracteres).',
     type: 'O status para o qual a ordem passa. Os valores permitidos dependem de quem chama e do lado da ordem; veja as regras do ciclo de vida.',
     account: 'Chave pública Stellar (G…) do merchant que quer fazer login.',
     transaction:
@@ -119,12 +121,12 @@ export const docsPtBr: DocsDictionary = {
     quotes: {
       summary: 'Criar uma cotação',
       purpose:
-        'Cota uma conversão com uma taxa all-in fixa. A resposta inclui `integratorFeeUsdc`, a tarifa que será debitada do seu saldo pré-financiado quando a ordem for liberada. Se a taxa de referência estiver degradada, a chamada falha com 503 em vez de cotar um valor desatualizado.',
+        'Cota uma conversão com uma taxa all-in fixa. A resposta inclui `integratorFeeUsdc`, a tarifa que será debitada do seu saldo pré-financiado quando a ordem for liberada. Se a taxa de referência estiver degradada, a chamada falha com 503 em vez de cotar um valor desatualizado. Guarde o `id` devolvido: com ele a ordem é criada em até cinco minutos.',
     },
     createOrder: {
       summary: 'Criar uma ordem',
       purpose:
-        'Cota de novo com a taxa atual, escolhe o merchant mais bem avaliado com capacidade livre suficiente, verifica se seu saldo pré-financiado disponível cobre a tarifa e cria a ordem em `created`. Os valores ficam fixos a partir daí.',
+        'Transforma uma das suas cotações em uma ordem com exatamente o mesmo preço e os mesmos valores, mesmo que a taxa de mercado tenha mudado. Escolhe o merchant mais bem avaliado com capacidade livre suficiente, verifica se seu saldo pré-financiado disponível cobre a tarifa e cria a ordem em `created`. Cada cotação cria uma única ordem: repetir a mesma requisição devolve a ordem original com 200.',
     },
     listOrders: {
       summary: 'Listar suas ordens',
@@ -192,6 +194,11 @@ export const docsPtBr: DocsDictionary = {
       'Quem chama não pode fazer essa transição nesta ordem, ou a ordem está em disputa e disputas ainda não são resolvidas pela API.',
     unknown_merchant: 'A conta que assinou não é um merchant cadastrado.',
     order_not_found: 'A ordem não existe ou pertence a outro integrador.',
+    quote_not_found:
+      'A cotação não existe, pertence a outro integrador ou expirou há mais de um dia.',
+    quote_expired: 'A cotação expirou. Peça uma nova e mostre o novo preço ao seu usuário final.',
+    quote_already_used:
+      'A cotação já criou uma ordem com outro `endUserRef` ou `payee`. Peça uma nova cotação.',
     not_found: 'A rota não existe.',
     invalid_transition: 'A ordem não pode passar do status atual para o solicitado.',
     no_merchant_capacity:
@@ -290,7 +297,7 @@ export const docsPtBr: DocsDictionary = {
       {
         title: 'Ordem',
         detail:
-          'Recalcula o preço, aloca o merchant mais bem avaliado com capacidade livre e reserva sua tarifa contra seu saldo pré-financiado.',
+          'Usa o preço da cotação, aloca o merchant mais bem avaliado com capacidade livre e reserva sua tarifa contra seu saldo pré-financiado.',
         owner: 'kalea',
         status: 'implemented',
       },
@@ -351,14 +358,14 @@ export const docsPtBr: DocsDictionary = {
           'Uma cotação parte de uma taxa de referência de mercado em moeda local por USDC. Na compra, a taxa all-in é a de referência mais uma margem; na venda, é a de referência menos um desconto. Os preços demo usam 200 e 150 pontos-base.',
           'O spread financia duas coisas dentro da ordem: a recompensa do merchant (150 pontos-base do valor em USDC do usuário final) e a contribuição ao fundo de seguro (10 pontos-base). Sua tarifa é separada e sai do seu saldo pré-financiado.',
           'O arredondamento nunca deixa o escrow a menos: o lado variável da conversão é arredondado contra o usuário final em no máximo uma unidade, e a tarifa, a recompensa e o seguro são arredondados para baixo. O USDC usa 7 casas decimais.',
-          'A taxa de referência vem de uma porta. Com uma chave da CoinGecko configurada, Brasil e México são cotados com taxas ao vivo; Bolívia e Peru sempre usam a taxa demo porque a CoinGecko não é consultada para essas moedas. Se uma taxa ao vivo estiver vencida, rejeitada ou indisponível, cotações e ordens de integradores respondem 503 em vez de usar um valor desatualizado.',
-          'Uma cotação traz `expiresAt`, cinco minutos à frente. As cotações não são armazenadas: criar uma ordem recalcula o preço com a taxa atual, então hoje o vencimento é apenas informativo.',
+          'A taxa de referência vem de uma porta. Com uma chave da CoinGecko configurada, Brasil e México são cotados com taxas ao vivo; Bolívia e Peru sempre usam a taxa demo porque a CoinGecko não é consultada para essas moedas. Se uma taxa ao vivo estiver vencida, rejeitada ou indisponível, cotações de integradores respondem 503 em vez de usar um valor desatualizado.',
+          'Uma cotação traz `expiresAt`, cinco minutos à frente. A cotação é armazenada com seu `id` e, até expirar, permite criar uma ordem exatamente a esse preço, mesmo que a taxa de referência mude nesse meio tempo.',
         ],
       },
       order: {
         title: 'Como uma ordem é criada',
         p: [
-          'Criar uma ordem valida os mesmos campos de uma cotação mais `endUserRef` e, em pagamentos QR, o beneficiário. Em seguida a API escolhe um merchant que atenda o país e o trilho, tenha capacidade suficiente depois de descontar o que já comprometeu em ordens abertas e a melhor avaliação (empates vão para quem tem mais capacidade).',
+          'Uma ordem é criada a partir de uma cotação: você envia o `quoteId`, o seu `endUserRef` e, em pagamentos QR, o beneficiário. O preço e os valores são os da cotação. Em seguida a API escolhe um merchant que atenda o país e o trilho, tenha capacidade suficiente depois de descontar o que já comprometeu em ordens abertas e a melhor avaliação (empates vão para quem tem mais capacidade).',
           'Antes de criar a ordem, verifica se seu saldo disponível, isto é, seu saldo menos as tarifas reservadas por ordens abertas, cobre a tarifa desta ordem. A ordem nasce em `created`, sem escrow.',
         ],
       },
@@ -419,6 +426,7 @@ export const docsPtBr: DocsDictionary = {
         list: [
           'Nenhum merchant pode assumir a ordem: 409 `no_merchant_capacity`. Tente mais tarde ou com outro trilho.',
           'Saldo pré-financiado insuficiente: 402 `insufficient_balance`.',
+          'A cotação expirou: 409 `quote_expired`. Peça uma nova cotação e confirme o novo preço com seu usuário final.',
           'Taxa de referência degradada: 503 `reference_rate_unavailable`. Tente de novo em instantes.',
           'Transição inválida ou evento repetido: repetir a transição que produziu o status atual é aceito e devolve a ordem sem alteração; qualquer outro movimento impossível é 409 `invalid_transition`.',
           'Ator errado: 403 `forbidden_actor`, por exemplo um merchant tentando marcar o fiat como enviado em uma ordem de compra.',
@@ -574,14 +582,14 @@ export const docsPtBr: DocsDictionary = {
         title: 'Gerar uma cotação',
         p: [
           'Peça uma cotação por país, lado, trilho, valor e em qual lado da conversão o valor fica fixo. O resultado é um preço all-in fixo. `integratorFeeUsdc` é o que você pagará quando a ordem for liberada. Mostre ao usuário final apenas o preço all-in e os valores.',
-          'Uma cotação expira em cinco minutos, mas as cotações não são armazenadas: a ordem recalcula o preço. Se você exibir uma cotação, crie a ordem logo depois de o usuário confirmar.',
+          'Guarde o `id` da cotação. O preço vale por cinco minutos: se o seu usuário confirmar antes de `expiresAt`, a ordem é criada exatamente a esse preço. Depois disso, peça uma nova cotação.',
         ],
       },
       {
         id: 'order',
         title: 'Criar e gerenciar uma ordem',
         p: [
-          'Crie a ordem com os mesmos campos mais o seu próprio `endUserRef`. A Kalea aloca um merchant e devolve a ordem em `created`. Depois acompanhe lendo `GET /v1/orders/{id}`.',
+          'Crie a ordem com o `quoteId` e o seu próprio `endUserRef`. A ordem tem exatamente os valores da cotação. A Kalea aloca um merchant e devolve a ordem em `created`. Depois acompanhe lendo `GET /v1/orders/{id}`.',
           'Os status são `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` e `disputed`. Hoje você os conduz com `POST /v1/orders/{id}/events`, como simulação. Em uma ordem de compra o merchant bloqueia o escrow, você marca o fiat como enviado pelo seu usuário final e o merchant libera; em uma ordem de venda você bloqueia, o merchant marca o fiat como enviado e você libera.',
         ],
       },
@@ -589,14 +597,14 @@ export const docsPtBr: DocsDictionary = {
         id: 'responses',
         title: 'Tratar respostas e erros',
         p: [
-          'Sucesso é 200, ou 201 para uma ordem criada. Os erros têm o formato `{ "error": { "code", "message" } }`. Trate pelo menos `insufficient_balance` (recarregue seu saldo), `no_merchant_capacity` (tente mais tarde), `reference_rate_unavailable` (tente em instantes) e `invalid_transition` (releia a ordem).',
+          'Sucesso é 200, ou 201 para uma ordem recém-criada. Os erros têm o formato `{ "error": { "code", "message" } }`. Trate pelo menos `insufficient_balance` (recarregue seu saldo), `no_merchant_capacity` (tente mais tarde), `quote_expired` (peça uma nova cotação), `reference_rate_unavailable` (tente em instantes) e `invalid_transition` (releia a ordem).',
         ],
       },
       {
         id: 'integration',
         title: 'Considerações de integração',
         list: [
-          'Idempotência: repetir a transição que produziu o status atual de uma ordem é seguro e devolve a ordem sem alteração. `POST /v1/orders` não tem chave de idempotência, então uma nova tentativa após uma falha de rede pode criar uma segunda ordem. Antes de tentar de novo, liste suas ordens e procure seu `endUserRef`.',
+          'Idempotência: repetir a transição que produziu o status atual de uma ordem é seguro e devolve a ordem sem alteração. `POST /v1/orders` também pode ser repetido com segurança: cada cotação cria uma única ordem, então após uma falha de rede envie de novo o mesmo `quoteId`, `endUserRef` e `payee`. Você recebe a ordem original com 200, mesmo que a cotação já tenha expirado.',
           'Novas tentativas: repita 429 após `Retry-After` e 503 após uma breve espera com backoff. Não repita outros erros 4xx sem alterar a requisição.',
           'Webhooks: não implementados. Consulte `GET /v1/orders/{id}` para acompanhar uma ordem.',
           'Paginação: não implementada. `GET /v1/orders` devolve todas as suas ordens.',
@@ -623,7 +631,7 @@ export const docsPtBr: DocsDictionary = {
         checklist: [
           'A API key é guardada como segredo e nunca enviada a um navegador.',
           'Cada chamada trata os códigos de erro da referência da API.',
-          'A criação de ordens é protegida contra duplicidade do seu lado.',
+          'Ao repetir uma requisição de ordem, você envia o mesmo `quoteId` em vez de pedir uma nova cotação.',
           'Você consulta o status da ordem e trata cada status terminal: released, cancelled e expired.',
           'Você mostra aos usuários finais apenas o preço all-in e os valores exatos.',
           'Você sabe que a API simula a liquidação e que os contratos são implantações de teste sem auditoria.',
@@ -980,7 +988,7 @@ export const docsPtBr: DocsDictionary = {
         'O ciclo de vida da ordem é uma simulação: a API ainda não chama os contratos de escrow e os ids de escrow são sintéticos.',
         'O estado fica em memória. Reiniciar a API perde ordens, saldos e recompensas.',
         'Não há endpoint para recarregar saldo; os saldos vêm da configuração demo.',
-        'Não há webhooks, SDK, chave de idempotência na criação de ordens nem paginação.',
+        'Não há webhooks, SDK nem paginação.',
         'Disputas não podem ser resolvidas pela API e quem as resolve ainda é uma decisão de produto em aberto.',
         'As rotas de integradores não têm limite de taxa nem há limite de tamanho do corpo.',
         'Os contratos não foram auditados. A implantação na Stellar é anterior às correções da revisão.',

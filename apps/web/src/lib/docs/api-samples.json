@@ -148,6 +148,7 @@
     "status": 200,
     "body": {
       "quote": {
+        "id": "qte_7c1d9e54-2f6a-4b38-9d07-5a8e3c6b1f20",
         "side": "buy",
         "country": "BR",
         "fiatCurrency": "BRL",
@@ -169,6 +170,7 @@
     "body": {
       "order": {
         "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+        "quoteId": "qte_7c1d9e54-2f6a-4b38-9d07-5a8e3c6b1f20",
         "integratorId": "int_wallet",
         "endUserRef": "user_8841",
         "merchantId": "mer_rio",
@@ -195,6 +197,7 @@
     "body": {
       "order": {
         "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+        "quoteId": "qte_7c1d9e54-2f6a-4b38-9d07-5a8e3c6b1f20",
         "integratorId": "int_wallet",
         "endUserRef": "user_8841",
         "merchantId": "mer_rio",
@@ -251,6 +254,7 @@
     "body": {
       "order": {
         "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+        "quoteId": "qte_7c1d9e54-2f6a-4b38-9d07-5a8e3c6b1f20",
         "integratorId": "int_wallet",
         "endUserRef": "user_8841",
         "merchantId": "mer_rio",
@@ -358,6 +362,7 @@
       "orders": [
         {
           "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+          "quoteId": "qte_7c1d9e54-2f6a-4b38-9d07-5a8e3c6b1f20",
           "integratorId": "int_wallet",
           "endUserRef": "user_8841",
           "merchantId": "mer_rio",

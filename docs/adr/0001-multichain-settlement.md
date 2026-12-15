@@ -140,7 +140,7 @@ Rounding follows the rules already in `packages/shared/src/domain.ts`, applied i
 
 - Breakdown components (merchant reward, insurance fund, integrator fee) round down.
 - The variable side of the conversion rounds against the end user by at most one base unit.
-- The quote is computed once, at order creation, in the decimals of `Order.chain`. The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
+- The price is computed once, when the quote is requested, in the decimals of the quote's chain. The order is created from that quote and copies its amounts and its chain into `Order.chain` (amended in #86: the price was computed at order creation). The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
 - Sub-unit dust never crosses a port: an amount that cannot be expressed in the chain's base units is rounded by the rules above before it reaches the adapter.
 
 ### 6. One escrow specification, one contract per chain

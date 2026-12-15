@@ -296,6 +296,8 @@ export const isOrderKindAllowed = (side: Side, kind: OrderKind): boolean =>
 /** Amounts and chain are fixed at creation and never change afterwards. */
 export interface Order {
   id: string;
+  /** Quote the order was created from: its price and amounts are the order's. A quote creates one order. */
+  quoteId: string;
   integratorId: string;
   /** Opaque end-user reference supplied by the integrator. */
   endUserRef: string;
