@@ -91,6 +91,25 @@ describe('computeQuote: buy (on-ramp)', () => {
     expect(withoutFee.rate).toBe(quote.rate);
   });
 
+  it('computes quotes in the decimals of the requested chain (6 on Solana)', () => {
+    const solQuote = computeQuote({
+      pricing,
+      integrator,
+      chain: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+      side: 'buy',
+      rail: 'qr_simple',
+      amount: 1000,
+      amountIn: 'fiat',
+      now: NOW,
+    });
+    expect(solQuote.chain).toBe('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1');
+    expect(solQuote.usdcAmount).toBe(98.039215);
+    expect(solQuote.breakdown.merchantRewardUsdc).toBe(1.470588);
+    expect(solQuote.breakdown.insuranceUsdc).toBe(0.098039);
+    expect(solQuote.breakdown.escrowUsdc).toBe(99.607842);
+    expect(solQuote.breakdown.integratorFeeUsdc).toBe(0.294117);
+  });
+
   it('rounds the fiat to pay up when the end user asks for an exact USDC amount', () => {
     const q = computeQuote({
       pricing,
@@ -248,6 +267,7 @@ describe('selectMerchant', () => {
       alias: 'Low',
       countries: ['BO'],
       rails: ['qr_simple'],
+      chains: ['stellar:testnet'],
       rating: 4.2,
       capacityUsdc: 5000,
     },
@@ -256,31 +276,73 @@ describe('selectMerchant', () => {
       alias: 'Top',
       countries: ['BO', 'PE'],
       rails: ['qr_simple', 'yape'],
+      chains: ['stellar:testnet'],
       rating: 4.9,
       capacityUsdc: 200,
+    },
+    {
+      id: 'm_sol',
+      alias: 'Solana',
+      countries: ['BO'],
+      rails: ['qr_simple'],
+      chains: ['solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'],
+      rating: 5,
+      capacityUsdc: 9000,
     },
     {
       id: 'm_bank',
       alias: 'Bank',
       countries: ['BO'],
       rails: ['bank_transfer'],
+      chains: ['stellar:testnet'],
       rating: 5,
       capacityUsdc: 9000,
     },
   ];
 
-  it('picks the best-rated merchant serving the country and rail with enough capacity', () => {
+  it('picks the best-rated merchant serving the country, rail and chain with enough capacity', () => {
     expect(
-      selectMerchant(merchants, { country: 'BO', rail: 'qr_simple', usdcAmount: 100 })?.id,
+      selectMerchant(merchants, {
+        country: 'BO',
+        rail: 'qr_simple',
+        chain: 'stellar:testnet',
+        usdcAmount: 100,
+      })?.id,
     ).toBe('m_top');
     expect(
-      selectMerchant(merchants, { country: 'BO', rail: 'qr_simple', usdcAmount: 1000 })?.id,
+      selectMerchant(merchants, {
+        country: 'BO',
+        rail: 'qr_simple',
+        chain: 'stellar:testnet',
+        usdcAmount: 1000,
+      })?.id,
     ).toBe('m_low');
+    expect(
+      selectMerchant(merchants, {
+        country: 'BO',
+        rail: 'qr_simple',
+        chain: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1',
+        usdcAmount: 1000,
+      })?.id,
+    ).toBe('m_sol');
   });
 
   it('returns undefined when nobody can serve the order', () => {
     expect(
-      selectMerchant(merchants, { country: 'BR', rail: 'pix', usdcAmount: 10 }),
+      selectMerchant(merchants, {
+        country: 'BR',
+        rail: 'pix',
+        chain: 'stellar:testnet',
+        usdcAmount: 10,
+      }),
+    ).toBeUndefined();
+    expect(
+      selectMerchant(merchants, {
+        country: 'BO',
+        rail: 'qr_simple',
+        chain: 'stellar:pubnet',
+        usdcAmount: 10,
+      }),
     ).toBeUndefined();
   });
 });

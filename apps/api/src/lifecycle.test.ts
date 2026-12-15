@@ -1,8 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { createStellarKeypair } from '@kalea/chain-stellar';
+import { createStellarAdapter, createStellarKeypair } from '@kalea/chain-stellar';
+import { createChainRegistry, type WalletAuthPort } from '@kalea/settlement';
+import { formatAccountRef, type ChainId } from '@kalea/shared';
 import { SignJWT, decodeJwt } from 'jose';
 import { env } from './env';
 import { KEYS, T0, buyBo, sellBo, setup } from './test-helpers';
+
+const SOLANA_DEVNET: ChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
+
+function mockSolanaAuth(): WalletAuthPort {
+  return {
+    chain: SOLANA_DEVNET,
+    isValidAccount: (account) => account.startsWith(`${SOLANA_DEVNET}:`),
+    createChallenge: async (account) => ({
+      chain: SOLANA_DEVNET,
+      account,
+      message: `challenge:${account}`,
+      expiresAt: '2026-11-08T12:05:00.000Z',
+    }),
+    verifyChallenge: async (signed) =>
+      signed.account ?? formatAccountRef(SOLANA_DEVNET, signed.signedMessage),
+  };
+}
 
 const DAY = 24 * 60 * 60_000;
 
@@ -63,6 +82,58 @@ describe('merchant SEP-10 auth', () => {
     expect((await ctx.call('/v1/balance', { token })).status).toBe(401);
     expect((await ctx.call('/v1/merchants/me/orders', { key: KEYS.wallet })).status).toBe(401);
   });
+
+  it('links one CAIP-10 account per chain to the same merchantId via WalletAuthPort', async () => {
+    const stellarKp = createStellarKeypair();
+    const solAccount = formatAccountRef(
+      SOLANA_DEVNET,
+      'So1anaMerchant11111111111111111111111111111',
+    );
+    const chainRegistry = createChainRegistry([
+      createStellarAdapter({ chain: 'stellar:testnet', homeDomain: 'localhost' }),
+      { chain: SOLANA_DEVNET, walletAuth: mockSolanaAuth() },
+    ]);
+    const ctx = setup({
+      chainRegistry,
+      merchantAccounts: [
+        {
+          merchantId: 'mer_andes',
+          account: formatAccountRef('stellar:testnet', stellarKp.publicKey),
+        },
+        { merchantId: 'mer_andes', account: solAccount },
+      ],
+    });
+
+    const stellarRes = await (await ctx.merchantLogin(stellarKp)).json();
+    expect(stellarRes.merchantId).toBe('mer_andes');
+
+    const solChallenge = await ctx.app.request(
+      `/v1/merchants/auth/challenge?account=${encodeURIComponent(solAccount)}`,
+    );
+    expect(solChallenge.status).toBe(200);
+    const { transaction } = await solChallenge.json();
+    const solTokenRes = await ctx.call('/v1/merchants/auth/token', {
+      body: { chain: SOLANA_DEVNET, account: solAccount, transaction },
+    });
+    expect(solTokenRes.status).toBe(200);
+    expect(await solTokenRes.json()).toMatchObject({
+      account: solAccount,
+      merchantId: 'mer_andes',
+    });
+  });
+
+  it('rejects duplicate CAIP-10 accounts for the same merchant and chain', () => {
+    const kp1 = createStellarKeypair();
+    const kp2 = createStellarKeypair();
+    expect(() =>
+      setup({
+        merchantAccounts: [
+          { merchantId: 'mer_andes', account: formatAccountRef('stellar:testnet', kp1.publicKey) },
+          { merchantId: 'mer_andes', account: formatAccountRef('stellar:testnet', kp2.publicKey) },
+        ],
+      }),
+    ).toThrow(/Duplicate merchant account/);
+  });
 });
 
 describe('buy lifecycle simulation', () => {
@@ -74,7 +145,9 @@ describe('buy lifecycle simulation', () => {
       escrowId: expect.stringMatching(/^sim_/),
     });
     expect((await (await asIntegrator('fiat_sent')).json()).order.status).toBe('fiat_sent');
-    expect((await (await asMerchant('released')).json()).order.status).toBe('released');
+    const released = await (await asMerchant('released')).json();
+    expect(released.order.status).toBe('released');
+    expect(released.order.chain).toBe('stellar:testnet');
   });
 
   it('forbids the wrong actor and invalid transitions', async () => {
