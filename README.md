@@ -56,12 +56,29 @@ Buy, sell, cancel, expiry and both dispute outcomes are verified on devnet with 
 
 ## Live reference rates (CoinGecko)
 
-Quotes are priced over a mid-market reference rate. For BRL and MXN the API takes it live from the [CoinGecko API](https://www.coingecko.com/en/api) (`simple/price` for USDC); BOB and PEN, which CoinGecko does not quote, keep their demo rates. Every priced response carries `rateSource` (`coingecko` or `demo`) and `rateAsOf`. If a live rate is unavailable or older than 10 minutes, `/v1/quotes` and `/v1/orders` for that corridor answer `503 reference_rate_unavailable` instead of pricing on a demo value. Set `COINGECKO_API_KEY` and `COINGECKO_API_PLAN` in `apps/api/.env` (git-ignored, never committed) to turn it on; without a key every corridor uses its demo rate.
+Kalea's submission to the CoinGecko × Superteam "Long Tail" hackathon. It adds live reference rates to an existing project; the full write-up, with the example response and the limits, is in [docs/hackathon/coingecko-long-tail.md](docs/hackathon/coingecko-long-tail.md).
 
-- **Web:** the quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. No API is hosted yet, so the public site falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
-- **Solana devnet:** a Brazil buy order for 20 BRL, priced from the live CoinGecko USDC/BRL rate, was locked, marked paid and released by the Solana escrow on devnet ([order 7qP9r8TG…](https://explorer.solana.com/address/7qP9r8TG52jetAHjBECDuDa58cKe4irq4ee1rUa59L1u?cluster=devnet), signatures in [#78](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/78)).
+### How CoinGecko API is used
 
-Kalea's submission to the CoinGecko × Superteam "Long Tail" hackathon: [docs/hackathon/coingecko-long-tail.md](docs/hackathon/coingecko-long-tail.md). Powered by [CoinGecko](https://www.coingecko.com/en/api).
+Quotes are priced over a mid-market reference rate. For BRL and MXN the API takes it live from the [CoinGecko API](https://www.coingecko.com/en/api) (`simple/price` for USDC); BOB and PEN, which CoinGecko does not quote, keep their demo rates. Every priced response carries `rateSource` (`coingecko` or `demo`) and `rateAsOf`. If a live rate is unavailable or older than 10 minutes, `/v1/quotes` and `/v1/orders` for that corridor answer `503 reference_rate_unavailable` instead of pricing on a demo value. Set `COINGECKO_API_KEY` and `COINGECKO_API_PLAN` in `apps/api/.env` (git-ignored, never committed; see `apps/api/.env.example`) to turn it on; without a key every corridor uses its demo rate.
+
+The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. No API is hosted yet, so the public site falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
+
+| Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
+| --- | --- | --- |
+| ![Quote widget for Brazil with the CoinGecko reference rate](docs/screenshots/coingecko-rate/br-coingecko-en.png) | ![Quote widget for Mexico in Spanish with the CoinGecko reference rate](docs/screenshots/coingecko-rate/mx-coingecko-es.png) | ![Quote widget for Bolivia labelled with a demo reference rate](docs/screenshots/coingecko-rate/bo-demo-en.png) |
+
+### How Solana is used
+
+The quote fixes the USDC amounts, and the Solana escrow program on devnet ([details](#solana-devnet)) locks and settles them. A Brazil buy order for 20 BRL, priced from the live CoinGecko USDC/BRL rate, was locked, marked paid and released on devnet: 3.446637 USDC locked, then 3.39236 to the end user, 0.050885 to the merchant reward vault and 0.003392 to the insurance fund in one release ([order 7qP9r8TG…](https://explorer.solana.com/address/7qP9r8TG52jetAHjBECDuDa58cKe4irq4ee1rUa59L1u?cluster=devnet), signatures in [#78](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/78)). `pnpm --filter @kalea/api devnet:quote` prints the amounts for a live quote, and `programs/solana-escrow/scripts/flows.mjs` simulates the lock, or sends it with `--send`.
+
+### Built since 1 December 2026
+
+- Reference rates: a `RateSource` port ([#74](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/74)), the CoinGecko adapter with `rateSource`, `rateAsOf` and the 503 when degraded ([#75](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/75)), and the rate source and attribution in the web quote widget ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
+- Live quotes into the Solana escrow on devnet ([#78](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/78)).
+- Around it: multichain settlement ports (ADR 0001), Solana escrow tests and a generated `@solana/kit` client, and CI security checks. The full list is in the [submission](docs/hackathon/coingecko-long-tail.md#what-was-built-since-1-december-2026). The Solana escrow itself was deployed on 29 November, before the window.
+
+Powered by [CoinGecko](https://www.coingecko.com/en/api).
 
 ## Repository layout
 
