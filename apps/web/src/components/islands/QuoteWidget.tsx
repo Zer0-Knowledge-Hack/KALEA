@@ -247,7 +247,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
           </div>
         </div>
 
-        {/* Result card, like a bank balance card: the amount the end user ends up with. */}
+        {/* Result card: the amount the end user ends up with. */}
         <div
           aria-busy={loading}
           class={`mt-5 rounded-2xl bg-ocean p-5 text-white transition-opacity ${loading && shown ? 'opacity-70' : ''}`}
