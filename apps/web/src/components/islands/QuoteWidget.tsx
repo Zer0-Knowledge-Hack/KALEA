@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Country, Rail, Side } from '@kalea/shared';
+import type { ComponentChildren } from 'preact';
 import type { Dictionary } from '../../i18n/en';
 import { fill } from '../../i18n/format';
 import { ApiRequestError, api, type DemoQuote, type QuoteRequest } from '../../lib/api';
@@ -65,6 +66,33 @@ function rateTime(asOf: string | undefined, intl: string): string | null {
 }
 
 /** Placeholder with the final size of a value, so the card does not shift while a quote loads. */
+/**
+ * Shows `children` in the space of the longest of `reserve`. The other strings are laid out invisibly in the
+ * same grid cell, so the box keeps its height whichever text is shown (no layout shift while a quote loads).
+ */
+const Stack = ({
+  reserve,
+  shownProps,
+  class: cls = 'grid',
+  children,
+}: {
+  reserve: string[];
+  class?: string;
+  shownProps?: Record<string, unknown>;
+  children?: ComponentChildren;
+}) => (
+  <span class={cls}>
+    <span class="col-start-1 row-start-1" {...shownProps}>
+      {children}
+    </span>
+    {reserve.map((text) => (
+      <span aria-hidden="true" class="invisible col-start-1 row-start-1">
+        {text}
+      </span>
+    ))}
+  </span>
+);
+
 const Skeleton = ({ class: c }: { class: string }) => (
   <span
     aria-hidden="true"
@@ -275,35 +303,52 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
             <div class="flex flex-wrap justify-between gap-x-3 gap-y-2">
               <dt class="text-white/75">{t.rate}</dt>
               <dd class="whitespace-nowrap text-right font-mono tabular-nums">
-                {loading && !shown ? (
-                  <Skeleton class="h-3.5 w-28" />
-                ) : shown ? (
-                  `1 USDC = ${formatFiat(shown.rate, currency, Math.max(decimals, 2), intl)}`
-                ) : (
-                  '—'
-                )}
-              </dd>
-              {shown?.rateSource && (
-                // Where the reference rate behind the all-in price came from (CoinGecko or demo values).
-                <dd data-testid="quote-rate-source" class="basis-full text-sm text-white/75">
-                  {shown.rateSource === 'coingecko' ? (
-                    <>
-                      {t.rateRefLive}
-                      {asOfTime ? t.rateUpdated.replace('{time}', asOfTime) : ''} ·{' '}
-                      <a
-                        href="https://www.coingecko.com/en/api"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="underline underline-offset-2 hover:text-white"
-                      >
-                        Powered by CoinGecko
-                      </a>
-                    </>
+                <Stack
+                  class="grid justify-items-end"
+                  reserve={[
+                    `1 USDC = ${formatFiat(shown?.rate ?? 9.99, currency, Math.max(decimals, 2), intl)}`,
+                  ]}
+                >
+                  {loading && !shown ? (
+                    <Skeleton class="h-3.5 w-28" />
+                  ) : shown ? (
+                    `1 USDC = ${formatFiat(shown.rate, currency, Math.max(decimals, 2), intl)}`
                   ) : (
-                    t.rateRefDemo
+                    '—'
                   )}
-                </dd>
-              )}
+                </Stack>
+              </dd>
+              {/* Where the reference rate behind the all-in price came from (CoinGecko or demo values).
+                  The line always takes its space, so the card does not grow when the quote loads. */}
+              <dd class="basis-full text-sm text-white/75">
+                <Stack
+                  reserve={[
+                    `${t.rateRefLive}${fill(t.rateUpdated, { time: '12:00 PM GMT-4' })} · Powered by CoinGecko`,
+                    t.rateRefDemo,
+                  ]}
+                  shownProps={
+                    shown?.rateSource ? { 'data-testid': 'quote-rate-source' } : undefined
+                  }
+                >
+                  {shown?.rateSource &&
+                    (shown.rateSource === 'coingecko' ? (
+                      <>
+                        {t.rateRefLive}
+                        {asOfTime ? fill(t.rateUpdated, { time: asOfTime }) : ''} ·{' '}
+                        <a
+                          href="https://www.coingecko.com/en/api"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="underline underline-offset-2 hover:text-white"
+                        >
+                          Powered by CoinGecko
+                        </a>
+                      </>
+                    ) : (
+                      t.rateRefDemo
+                    ))}
+                </Stack>
+              </dd>
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-white/75">{side === 'buy' ? t.fiatPaid : t.fiatReceived}</dt>
@@ -335,7 +380,9 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
         )}
 
         <p role="status" class={`${label} pt-4 text-[10px]`}>
-          {loading ? t.loading : source === 'live' ? t.sourceLive : t.sourceDemo}
+          <Stack reserve={[t.loading, t.sourceLive, t.sourceDemo]}>
+            {loading ? t.loading : source === 'live' ? t.sourceLive : t.sourceDemo}
+          </Stack>
         </p>
       </div>
 
