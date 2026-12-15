@@ -213,6 +213,7 @@ export const es: Dictionary = {
     none: 'Ninguna',
     amountIn: 'Monto en {currency}',
     invalid: 'Ingresa un monto válido.',
+    tooSmall: 'Monto muy bajo: la orden debe entregar al menos 1 USDC. Ingresa un monto mayor.',
     unavailable: 'Cotización no disponible',
     rateLimited: 'Demasiadas cotizaciones en poco tiempo; mostrando precios demo locales.',
     sourceLive: 'Cotización en vivo · API demo en testnet',

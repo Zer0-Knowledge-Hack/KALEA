@@ -108,6 +108,24 @@ describe('POST /v1/quotes', () => {
     expect((await amount.json()).error.code).toBe('invalid_amount');
   });
 
+  it('rejects quotes and orders below the escrow minimum, and creates no order', async () => {
+    const { call } = setup();
+    // A sell of 1 USDC leaves the merchant 0.984 after the reward and the insurance.
+    const body = { ...buyBo, side: 'sell', amount: 1, amountIn: 'usdc' };
+    for (const res of [
+      await call('/v1/demo/quote', { body }),
+      await call('/v1/quotes', { key: KEYS.wallet, body }),
+      await call('/v1/orders', { key: KEYS.wallet, body: { ...body, endUserRef: 'user-1' } }),
+    ]) {
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toEqual({
+        code: 'invalid_amount',
+        message: 'Amount is too small: the recipient must get at least 1 USDC',
+      });
+    }
+    expect((await (await call('/v1/orders', { key: KEYS.wallet })).json()).orders).toEqual([]);
+  });
+
   it('rejects countries without pricing, invalid bodies and malformed JSON', async () => {
     const { app, call } = setup();
     const country = await call('/v1/quotes', {

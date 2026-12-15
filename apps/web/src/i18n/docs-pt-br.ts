@@ -177,7 +177,8 @@ export const docsPtBr: DocsDictionary = {
     unsupported_country: 'O país ainda não tem preços.',
     unsupported_order_kind: '`qr_payment` foi pedido em uma ordem `buy`.',
     unsupported_rail: 'O trilho não está disponível nesse país.',
-    invalid_amount: 'O valor não é um número positivo e finito.',
+    invalid_amount:
+      'O valor não é um número positivo e finito, ou quem recebe os USDC ficaria com menos de 1 USDC.',
     invalid_account: 'A conta não é uma chave pública Stellar válida.',
     missing_api_key: 'Nenhuma API key foi enviada.',
     invalid_api_key: 'A API key não é reconhecida.',
@@ -476,6 +477,7 @@ export const docsPtBr: DocsDictionary = {
         list: [
           'Os corpos são JSON com `Content-Type: application/json`. Os valores são números JSON.',
           'Valores em USDC usam até 7 casas decimais. Valores em fiat usam as unidades menores da moeda: 2 casas decimais, e 0 para CLP.',
+          'Quem recebe os USDC deve ficar com pelo menos 1 USDC, o mínimo dos contratos de escrow. Em uma venda quem recebe é o merchant, depois da recompensa e do seguro, então a venda mínima é um pouco maior que 1 USDC.',
           'Os carimbos de data e hora são strings ISO 8601 em UTC.',
           'Os ids de ordem têm a forma `ord_<uuid>`. Cada integrador vê apenas as próprias ordens.',
           'As listas ainda não são paginadas.',

@@ -211,6 +211,7 @@ export const ptBr: Dictionary = {
     none: 'Nenhuma',
     amountIn: 'Valor em {currency}',
     invalid: 'Digite um valor válido.',
+    tooSmall: 'Valor muito baixo: a ordem deve entregar pelo menos 1 USDC. Digite um valor maior.',
     unavailable: 'Cotação indisponível',
     rateLimited: 'Muitas cotações em pouco tempo; exibindo preços de demonstração locais.',
     sourceLive: 'Cotação ao vivo · API de demonstração em testnet',
