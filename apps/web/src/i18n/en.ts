@@ -9,7 +9,9 @@ import { COUNTRY_NAMES, RAIL_NAMES } from '../lib/catalog';
  */
 export const en = {
   meta: {
-    title: 'Kalea · Stablecoin ramp infrastructure for LATAM businesses',
+    title: 'Kalea: stablecoin ramp and local payments infrastructure for LATAM businesses',
+    keywords:
+      'stablecoin ramps, USDC on-ramp, off-ramp API, LATAM payments, Pix, SPEI, Yape, QR payments, fiat to USDC API',
     description:
       'One API for fiat <-> stablecoin on-ramps, off-ramps and QR payments across Latin America, with fixed all-in quotes, local rails and on-chain settlement. Live on Solana devnet and Stellar testnet.',
     ogImageAlt: 'Kalea logo over a street in perspective',
@@ -25,17 +27,74 @@ export const en = {
     menu: 'Menu',
     home: 'Kalea home',
     language: 'Language',
+    top: 'Back to top',
+    close: 'Close menu',
+    about: 'What is Kalea',
+    examples: 'Examples',
+    api: 'API reference',
+    guide: 'Developer guide',
+    architecture: 'Architecture',
+    github: 'GitHub',
+    docsNav: 'Site navigation',
+    docsMenu: 'Documentation',
   },
   hero: {
-    status: 'Live networks — USDC on Solana devnet and Stellar testnet',
+    status: 'Escrow contracts deployed on Solana devnet and Stellar testnet',
     /** Headline lines, split into words for the rise animation; the second line is muted. */
     lines: [
       ['Ramps', 'for', 'LATAM', 'businesses.'],
       ['Without', 'the', 'complexity.'],
     ],
     sub: 'One API for on-ramps, off-ramps and QR payments across Latin America.',
-    primary: 'Get API access',
-    secondary: 'Book a demo',
+    primary: 'Explore the API',
+    secondary: 'Understand how it works',
+    diagram: {
+      title: 'Integration flow',
+      note: 'The API simulates the order lifecycle today; escrow contracts are deployed on test networks.',
+      steps: [
+        {
+          label: 'Your system',
+          detail: 'Calls the REST API with an API key',
+          tag: 'POST /v1/quotes',
+        },
+        {
+          label: 'Kalea API',
+          detail: 'Prices, matches a merchant, creates the order',
+          tag: 'POST /v1/orders',
+        },
+        {
+          label: 'Escrow',
+          detail: 'Stablecoins locked per order, fixed amounts',
+          tag: 'Soroban · Solana',
+        },
+        {
+          label: 'Local rail',
+          detail: 'Fiat moves between user and merchant',
+          tag: 'Pix · SPEI · Yape',
+        },
+        { label: 'Release', detail: 'Escrow pays out, your fee is debited', tag: 'released' },
+      ],
+    },
+  },
+  about: {
+    eyebrow: 'What is Kalea',
+    headline: 'Add USDC ramps to your product with one API.',
+    body: 'Kalea is infrastructure for businesses, not a consumer app. You call the API, your user pays or receives local money, and USDC settles on-chain.',
+    pillars: [
+      {
+        title: 'You integrate',
+        body: 'Wallets, SaaS and checkout providers embed on-ramps, off-ramps and QR payments with a single API.',
+      },
+      {
+        title: 'Local partners move fiat',
+        body: 'Independent liquidity partners move local fiat with your user from their own bank or fintech accounts. Kalea never holds local fiat.',
+      },
+      {
+        title: 'USDC settles on-chain',
+        body: 'Kalea settles only USDC through a per-order escrow on Solana and Stellar, with fixed all-in quotes.',
+      },
+    ],
+    cta: 'See real examples',
   },
   value: {
     eyebrow: 'Product',
@@ -89,12 +148,53 @@ export const en = {
     mergeOrder: 'One order',
     note: 'Test networks today: the Solana escrow program (devnet) and the Soroban escrow contract (testnet) are deployed, and the API still runs the order lifecycle as a simulation while it is wired in.',
   },
+  examples: {
+    eyebrow: 'Real examples',
+    headline: 'See how teams use it.',
+    sub: 'Three scenarios, one API. Amounts are illustrative.',
+    try: 'Try it in the quote demo',
+    items: [
+      {
+        tag: 'On-ramp',
+        title: 'Wallet in Brazil',
+        body: 'A wallet lets users add USDC by paying with Pix.',
+        steps: [
+          'User pays 1,000 BRL via Pix',
+          'Fixed all-in quote, USDC locked in escrow',
+          'User receives 181.55 USDC',
+        ],
+      },
+      {
+        tag: 'Off-ramp',
+        title: 'Fintech in Mexico',
+        body: 'A fintech lets customers cash out their USDC to a bank account.',
+        steps: [
+          'Customer sends 50 USDC',
+          'A local partner pays out MXN via SPEI',
+          'Escrow releases the USDC',
+        ],
+      },
+      {
+        tag: 'Payment',
+        title: 'Checkout in Peru',
+        body: 'A checkout lets shoppers pay with Yape while the merchant settles in USDC.',
+        steps: [
+          'Shopper pays 100 PEN via Yape',
+          'Fixed all-in quote, USDC locked in escrow',
+          'Merchant receives USDC',
+        ],
+      },
+    ],
+  },
   quote: {
     eyebrow: 'Live quote',
     headline: 'One price. The exact amount.',
     sub: 'A fixed all-in quote from the testnet demo API. What your user sees is what they pay.',
   },
   quoteWidget: {
+    loading: 'Updating quote…',
+    timeout: 'The API took too long to answer, showing local demo pricing.',
+    offline: 'You are offline: showing local demo pricing.',
     buy: 'On-ramp',
     sell: 'Off-ramp',
     direction: 'Direction',
@@ -147,6 +247,11 @@ export const en = {
     docs: 'Read the docs',
     key: 'Request an API key',
     response: 'Response',
+    apiTitle: 'API in 1 minute',
+    tabRequest: 'Request',
+    tabs: 'API example',
+    copy: 'Copy',
+    copied: 'Copied',
     caption: 'Demo pricing on testnet · illustrative values',
   },
   pricing: {
@@ -214,6 +319,16 @@ export const en = {
     sub: 'Start on the testnet sandbox, or walk through your corridors with the team.',
     start: 'Start building',
     demo: 'Book a demo',
+  },
+  pwa: {
+    offline:
+      'You are offline. Public pages you already visited still work; features that call the API are unavailable and nothing shown is live data.',
+    online: 'Back online.',
+    install: 'Install Kalea on this device for quick access.',
+    installCta: 'Install',
+    dismiss: 'Dismiss',
+    update: 'A new version is available.',
+    reload: 'Reload',
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',

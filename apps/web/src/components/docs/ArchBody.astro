@@ -1,0 +1,135 @@
+---
+import Flow from './Flow.astro';
+import Prose from './Prose.astro';
+import StateMachine from './StateMachine.astro';
+import StatusTable from './StatusTable.astro';
+import { rich } from '../../lib/docs/rich';
+import { useDocs, type Locale } from '../../i18n';
+
+interface Props {
+  locale: Locale;
+  /** Prefix that keeps section ids unique on the single documentation page. */
+  idp: string;
+}
+const { locale, idp: p } = Astro.props;
+const d = useDocs(locale);
+const a = d.arch;
+const s = a.s;
+const ids = [
+  'overview',
+  'components',
+  'frontend',
+  'backend',
+  'persistence',
+  'security',
+  'infrastructure',
+  'requestLifecycle',
+  'quoteLifecycle',
+  'orderLifecycle',
+  'settlementFlow',
+  'integrations',
+] as const;
+---
+
+<section id={`${p}-overview`}>
+  <h2>{s.overview.title}</h2>
+  <Prose p={s.overview.p} />
+  <!-- Layered diagram: each layer only talks to the one below it. -->
+  <ol class="mt-5 grid gap-2" aria-label={s.overview.title}>
+    {s.overview.layers.map((layer, i) => (
+      <li>
+        <div class="rounded-[8px] border border-deep-line bg-deep-2 p-4">
+          <p class="font-mono text-[11px] uppercase tracking-[0.16em] text-apricot">
+            {layer.title}
+          </p>
+          <ul class="mt-2 grid gap-1 sm:grid-cols-2">
+            {layer.items.map((it) => (
+              <li class="text-sm text-deep-soft" set:html={rich(it)} />
+            ))}
+          </ul>
+        </div>
+        {i < s.overview.layers.length - 1 && (
+          <p aria-hidden="true" class="!mt-1 text-center font-mono text-deep-muted">
+            ↓
+          </p>
+        )}
+      </li>
+    ))}
+  </ol>
+</section>
+
+<section id={`${p}-components`}>
+  <h2>{s.components.title}</h2>
+  <StatusTable
+    columns={s.components.columns}
+    rows={s.components.rows}
+    labels={d.ui.labels}
+    label={s.components.title}
+  />
+</section>
+
+<section id={`${p}-frontend`}>
+  <h2>{s.frontend.title}</h2>
+  <Prose p={s.frontend.p} />
+</section>
+<section id={`${p}-backend`}>
+  <h2>{s.backend.title}</h2>
+  <Prose p={s.backend.p} />
+</section>
+<section id={`${p}-persistence`}>
+  <h2>{s.persistence.title}</h2>
+  <Prose p={s.persistence.p} />
+</section>
+<section id={`${p}-security`}>
+  <h2>{s.security.title}</h2>
+  <Prose list={s.security.list} />
+</section>
+<section id={`${p}-infrastructure`}>
+  <h2>{s.infrastructure.title}</h2>
+  <Prose p={s.infrastructure.p} />
+</section>
+
+<p class="mt-14 border-t border-deep-line pt-5 font-mono text-[11px] uppercase tracking-[0.2em] text-apricot">
+  {s.diagrams.title}
+</p>
+<section id={`${p}-requestLifecycle`} class="!mt-6">
+  <h2>{s.requestLifecycle.title}</h2>
+  <Prose p={s.requestLifecycle.p} />
+  <div class="mt-5">
+    <Flow id="request" steps={s.requestLifecycle.steps} labels={d.ui.labels} hint={d.ui.select} />
+  </div>
+</section>
+<section id={`${p}-quoteLifecycle`}>
+  <h2>{s.quoteLifecycle.title}</h2>
+  <Prose p={s.quoteLifecycle.p} />
+  <div class="mt-5">
+    <Flow id="quote" steps={s.quoteLifecycle.steps} labels={d.ui.labels} hint={d.ui.select} />
+  </div>
+</section>
+<section id={`${p}-orderLifecycle`}>
+  <h2>{s.orderLifecycle.title}</h2>
+  <Prose p={s.orderLifecycle.p} />
+  <div class="mt-5">
+    <StateMachine
+      hint={d.ui.selectState}
+      nextLabel={d.ui.nextStatuses}
+      terminalLabel={d.ui.terminal}
+    />
+  </div>
+</section>
+<section id={`${p}-settlementFlow`}>
+  <h2>{s.settlementFlow.title}</h2>
+  <Prose p={s.settlementFlow.p} />
+  <div class="mt-5">
+    <Flow id="settlement" steps={s.settlementFlow.steps} labels={d.ui.labels} hint={d.ui.select} />
+  </div>
+</section>
+<section id={`${p}-integrations`}>
+  <h2>{s.integrations.title}</h2>
+  <StatusTable
+    columns={s.integrations.columns}
+    rows={s.integrations.rows}
+    labels={d.ui.labels}
+    label={s.integrations.title}
+  />
+</section>

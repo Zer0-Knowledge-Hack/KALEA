@@ -1,49 +1,60 @@
 ---
 import { Logo } from '../logo';
 import { LOCALES, LOCALE_META, localizedPath, useTranslations, type Locale } from '../../i18n';
+import Icon from '../ui/Icon.astro';
 import { CONTACT_URL } from './styles';
 
 interface Props {
   locale: Locale;
+  /** Locale-neutral path of the current page ("/", "/api/", ...), used by the language switcher and the current-page mark. */
+  path?: string;
 }
 
-const { locale } = Astro.props;
+const { locale, path = '/' } = Astro.props;
 const { nav } = useTranslations(locale);
-// Anchors are identical in every locale.
-const links = [
-  [nav.product, '#product'],
-  [nav.howItWorks, '#how-it-works'],
-  [nav.coverage, '#coverage'],
-  [nav.developers, '#developers'],
-  [nav.pricing, '#pricing'],
-  [nav.faq, '#faq'],
+// The six home sections, in page order. Anchors are identical in every locale.
+const links: [string, string][] = [
+  [nav.product, 'product'],
+  [nav.howItWorks, 'how-it-works'],
+  [nav.coverage, 'coverage'],
+  [nav.developers, 'developers'],
+  [nav.pricing, 'pricing'],
+  [nav.faq, 'faq'],
 ];
-// Language switcher: plain mono text links; landing.ts appends the section in view on click.
+const home = localizedPath(locale);
+const docsHref = localizedPath(locale, '/docs/');
 const languages = LOCALES.map((l) => ({
   ...LOCALE_META[l],
-  href: localizedPath(l),
+  href: localizedPath(l, path),
   current: l === locale,
 }));
 ---
 
 <header
   id="site-nav"
-  class="fixed inset-x-0 top-0 z-50 border-b border-deep-line bg-deep/95 backdrop-blur-lg transition-transform duration-300 ease-[cubic-bezier(.22,1,.36,1)]"
+  class="fixed inset-x-0 top-0 z-50 border-b border-deep-line bg-deep/95 backdrop-blur-lg"
 >
-  <nav class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+  <nav
+    aria-label={nav.docsNav}
+    class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6"
+  >
     <a href={localizedPath(locale)} aria-label={nav.home} class="shrink-0">
       <Logo tone="on-dark" />
     </a>
-    <ul class="hidden gap-5 lg:flex xl:gap-7">
-      {links.map(([t, h]) => (
+    <ul class="hidden gap-0.5 xl:flex">
+      {links.map(([t, id]) => (
         <li>
-          <a href={h} class="whitespace-nowrap text-sm text-deep-soft transition hover:text-white">
+          <a
+            href={path === '/' ? `#${id}` : `${home}#${id}`}
+            data-section-link={id}
+            class="whitespace-nowrap rounded-[6px] px-3 py-2 text-sm text-deep-soft transition hover:bg-white/5 hover:text-white aria-[current=true]:bg-white/10 aria-[current=true]:font-medium aria-[current=true]:text-white"
+          >
             {t}
           </a>
         </li>
       ))}
     </ul>
-    <div class="flex items-center gap-3 sm:gap-5">
+    <div class="flex items-center gap-3 sm:gap-4">
       <ul
         aria-label={nav.language}
         class="hidden items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] sm:flex"
@@ -75,50 +86,63 @@ const languages = LOCALES.map((l) => ({
         ))}
       </ul>
       <a
+        href={docsHref}
+        class="hidden whitespace-nowrap rounded-[6px] border border-deep-line px-3.5 py-2 text-sm font-medium text-white transition hover:border-white/50 md:inline-flex"
+      >
+        {nav.docsMenu}
+      </a>
+      <a
         href={CONTACT_URL}
-        class="whitespace-nowrap rounded-[6px] border border-white/40 px-4 py-2 text-sm font-semibold text-white transition hover:border-white"
+        class="hidden whitespace-nowrap rounded-[6px] bg-apricot px-3.5 py-2 text-sm font-semibold text-ink transition hover:brightness-105 min-[480px]:inline-flex"
       >
         {nav.cta}
       </a>
       <button
         id="nav-toggle"
+        data-nav-toggle
         aria-label={nav.menu}
         aria-expanded="false"
         aria-controls="nav-menu"
-        class="group grid size-9 shrink-0 place-items-center rounded-[6px] border border-deep-line lg:hidden"
+        class="group grid size-10 shrink-0 place-items-center rounded-[6px] border border-deep-line xl:hidden"
       >
-        <span class="relative block h-3 w-4">
-          <span class="absolute left-0 top-0 h-px w-4 bg-surface transition-transform group-aria-expanded:translate-y-[5px] group-aria-expanded:rotate-45"></span>
-          <span class="absolute bottom-0 left-0 h-px w-4 bg-surface transition-transform group-aria-expanded:-translate-y-[6px] group-aria-expanded:-rotate-45"></span>
-        </span>
+        <Icon name="menu" class="size-5 group-aria-expanded:hidden" />
+        <Icon name="close" class="hidden size-5 group-aria-expanded:block" />
       </button>
     </div>
   </nav>
-  <div id="nav-menu" hidden class="px-4 lg:hidden">
-    <ul>
-      {links.map(([t, h], i) => (
-        <li
-          class="fade-up border-t border-deep-line first:border-0"
-          style={`animation-delay:${0.05 * i}s`}
-        >
-          <a href={h} class="block py-4 text-2xl font-semibold">
+  <!-- Mobile navigation: a plain list of the same pages, not an app sheet. -->
+  <div
+    id="nav-menu"
+    hidden
+    class="max-h-[calc(100svh-4rem)] overflow-y-auto border-t border-deep-line bg-deep px-4 pb-6 pt-2 xl:hidden"
+  >
+    <ul class="divide-y divide-deep-line">
+      {links.map(([t, id]) => (
+        <li>
+          <a
+            href={path === '/' ? `#${id}` : `${home}#${id}`}
+            data-section-link={id}
+            class="flex min-h-12 items-center py-3 text-base text-white aria-[current=true]:font-semibold aria-[current=true]:text-apricot"
+          >
             {t}
           </a>
         </li>
       ))}
+      <li>
+        <a
+          href={docsHref}
+          class="flex min-h-12 items-center py-3 text-base font-semibold text-apricot"
+        >
+          {nav.docsMenu} →
+        </a>
+      </li>
     </ul>
-    <!-- On phones the switcher lives in the menu; from sm up it sits in the bar. -->
     <ul
       aria-label={nav.language}
-      class="flex items-center gap-3 border-t border-deep-line py-5 font-mono text-xs uppercase tracking-[0.16em] sm:hidden"
+      class="mt-4 grid grid-cols-3 gap-1.5 font-mono text-xs uppercase tracking-[0.12em]"
     >
-      {languages.map((l, i) => (
-        <li class="flex items-center gap-3">
-          {i > 0 && (
-            <span aria-hidden="true" class="text-deep-muted">
-              ·
-            </span>
-          )}
+      {languages.map((l) => (
+        <li>
           <a
             href={l.href}
             hreflang={l.hreflang}
@@ -127,10 +151,8 @@ const languages = LOCALES.map((l) => ({
             aria-current={l.current ? 'true' : undefined}
             data-locale-link
             class:list={[
-              'py-2',
-              l.current
-                ? 'text-white underline decoration-apricot underline-offset-[6px]'
-                : 'text-deep-muted',
+              'block rounded-[6px] border py-2.5 text-center',
+              l.current ? 'border-apricot text-white' : 'border-deep-line text-deep-soft',
             ]}
           >
             {l.label}
@@ -138,5 +160,11 @@ const languages = LOCALES.map((l) => ({
         </li>
       ))}
     </ul>
+    <a
+      href={CONTACT_URL}
+      class="mt-4 flex items-center justify-center rounded-[6px] bg-apricot py-3 text-[15px] font-semibold text-ink"
+    >
+      {nav.cta}
+    </a>
   </div>
 </header>

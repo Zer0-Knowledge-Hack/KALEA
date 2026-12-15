@@ -74,6 +74,11 @@
 html {
   scroll-behavior: smooth;
 }
+/* Anchored sections stop below the fixed 4rem header. */
+section[id],
+[id].anchor {
+  scroll-margin-top: 4rem;
+}
 body {
   background: var(--color-deep);
   color: var(--color-surface);
@@ -103,6 +108,19 @@ body {
   );
 }
 
+/* Same chamfer, but only from sm up (phones use rounded cards). */
+@media (min-width: 640px) {
+  .cut-tr-sm {
+    clip-path: polygon(
+      0 0,
+      calc(100% - var(--cut, var(--radius-chamfer))) 0,
+      100% var(--cut, var(--radius-chamfer)),
+      100% 100%,
+      0 100%
+    );
+  }
+}
+
 /* Dusk: Deep to Ocean to Violet with an Apricot glow at the horizon. The only gradient in the system. */
 .dusk {
   background:
@@ -114,7 +132,6 @@ body {
 @keyframes rise {
   from {
     transform: translateY(110%) rotate(6deg);
-    filter: blur(6px);
   }
 }
 @keyframes fade-up {
@@ -138,7 +155,8 @@ body {
   }
 }
 .street-flow {
-  animation: street-flow 1.4s linear infinite;
+  /* Finite on purpose: an endless SVG animation repaints every frame and costs main-thread time. */
+  animation: street-flow 1.4s linear 4;
 }
 
 /* Hero copy fades as it scrolls away, scroll-driven where supported (no JavaScript). */
@@ -166,11 +184,6 @@ body {
 .js [data-reveal]:not(.in) {
   opacity: 0;
   transform: var(--from, translateY(16px));
-}
-
-/* Header hide on scroll */
-.nav-hidden {
-  transform: translateY(-90px);
 }
 
 /* FAQ accordion (native details) */
@@ -232,5 +245,188 @@ details summary::-webkit-details-marker {
   .js [data-reveal]:not(.in) {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* Scroll-to-top button: hidden until the page is scrolled (landing.ts toggles .is-visible). */
+.scroll-top {
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease,
+    visibility 0.25s;
+}
+.scroll-top.is-visible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  visibility: visible;
+}
+
+/* Copy buttons only make sense with JavaScript. */
+.copy-btn {
+  display: none;
+}
+.js .copy-btn {
+  display: inline-flex;
+}
+
+pre {
+  max-width: 100%;
+}
+
+/* Documentation pages */
+.docs-prose section {
+  scroll-margin-top: 5.5rem;
+}
+.docs-prose section + section {
+  margin-top: 3.5rem;
+}
+.docs-prose h2 {
+  font-size: 1.6rem;
+  line-height: 1.15;
+  color: #fff;
+}
+.docs-prose h3 {
+  font-size: 1.15rem;
+  line-height: 1.25;
+  color: #fff;
+}
+.docs-prose p,
+.docs-prose li {
+  color: var(--color-deep-soft);
+  line-height: 1.7;
+  font-size: 1rem;
+}
+.docs-prose p {
+  margin-top: 0.9rem;
+  max-width: 68ch;
+}
+.docs-prose ul.docs-list {
+  margin-top: 0.9rem;
+  display: grid;
+  gap: 0.6rem;
+  max-width: 68ch;
+}
+.docs-prose ul.docs-list > li {
+  position: relative;
+  padding-left: 1.25rem;
+}
+.docs-prose ul.docs-list > li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.75em;
+  width: 6px;
+  height: 6px;
+  background: var(--color-apricot);
+}
+.docs-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.docs-prose pre code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  overflow-wrap: normal;
+}
+.docs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.docs-table th {
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--color-deep-muted);
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--color-deep-line);
+  white-space: nowrap;
+}
+.docs-table td {
+  padding: 0.7rem 0.75rem;
+  border-bottom: 1px solid var(--color-deep-line);
+  color: var(--color-deep-soft);
+  vertical-align: top;
+  line-height: 1.5;
+}
+.docs-table td:first-child {
+  color: #fff;
+}
+.tok-key {
+  color: var(--color-ocean-100);
+}
+.tok-str {
+  color: var(--color-apricot);
+}
+.tok-num {
+  color: #fff;
+}
+.tok-kw {
+  color: #c9aee6;
+}
+.tok-com {
+  color: var(--color-deep-muted);
+}
+.tok-flag {
+  color: var(--color-lime);
+}
+details.endpoint > summary::-webkit-details-marker {
+  display: none;
+}
+details.endpoint[open] .endpoint-chevron {
+  transform: rotate(180deg);
+}
+/* Parameter and header names never break mid-word; long type lists wrap at their spaces. */
+.docs-table td:first-child code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.docs-table td code {
+  overflow-wrap: break-word;
+}
+/* Documentation sidebar: with JavaScript only the group in view shows its sections. */
+.js .toc-sub {
+  display: none;
+}
+.js [data-toc-group][data-open] .toc-sub {
+  display: grid;
+}
+/* Heading link button added by docs.ts */
+.docs-prose h2 {
+  position: relative;
+}
+.copy-anchor {
+  margin-left: 0.5rem;
+  color: var(--color-deep-muted);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+h2:hover > .copy-anchor,
+.copy-anchor:focus-visible,
+.copy-anchor[data-copied] {
+  opacity: 1;
+}
+.copy-anchor:hover {
+  color: var(--color-apricot);
+}
+@media (hover: none) {
+  .copy-anchor {
+    opacity: 1;
   }
 }

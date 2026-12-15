@@ -1,0 +1,348 @@
+---
+import CodeBlock from './CodeBlock.astro';
+import CodeTabs from './CodeTabs.astro';
+import Prose from './Prose.astro';
+import Table from './Table.astro';
+import { rich } from '../../lib/docs/rich';
+import {
+  ENDPOINTS,
+  ERROR_CODES,
+  type Endpoint,
+  type Group,
+  type Param,
+} from '../../lib/docs/endpoints';
+import { clientSamples } from '../../lib/docs/samples';
+import { toJson } from '../../lib/docs/highlight';
+import { useDocs, type Locale } from '../../i18n';
+import Icon from '../ui/Icon.astro';
+
+interface Props {
+  locale: Locale;
+  /** Prefix that keeps section ids unique on the single documentation page. */
+  idp: string;
+}
+const { locale, idp: p } = Astro.props;
+const d = useDocs(locale);
+const a = d.api;
+const s = a.s;
+const ui = d.ui;
+const sections = [
+  'overview',
+  'authentication',
+  'conventions',
+  'errors',
+  'limits',
+  'endpoints',
+  'explorer',
+  'sdk',
+] as const;
+const groups: Group[] = ['public', 'integrator', 'lifecycle', 'merchant'];
+const text = (id: string) => d.endpoints[id as keyof typeof d.endpoints];
+const paramRows = (ps: Param[]) =>
+  ps.map((p) => [
+    `\`${p.name}\``,
+    `\`${p.type}\``,
+    p.required ? ui.required : ui.optional,
+    d.params[p.name as keyof typeof d.params] ?? '',
+  ]);
+const headersFor = (e: Endpoint) => {
+  const rows: string[][] = [];
+  if (e.auth === 'apiKey') rows.push(['`X-API-Key`', '`<your_api_key>`', d.authLabels.apiKey]);
+  if (e.auth === 'actor') {
+    rows.push(['`X-API-Key`', '`<your_api_key>`', d.authLabels.apiKey]);
+    rows.push(['`Authorization`', '`Bearer <merchant_token>`', d.authLabels.merchant]);
+  }
+  if (e.auth === 'merchant')
+    rows.push(['`Authorization`', '`Bearer <merchant_token>`', d.authLabels.merchant]);
+  if (e.request !== undefined) rows.push(['`Content-Type`', '`application/json`', ui.required]);
+  return rows;
+};
+const statusRows = (e: Endpoint) =>
+  e.statuses.map((st) => [
+    `\`${st.code}\``,
+    st.errors
+      ? st.errors.map((c) => `\`${c}\`: ${d.errors[c as keyof typeof d.errors]}`).join(' · ')
+      : ui.response,
+  ]);
+const methodTone = { GET: 'bg-lime/15 text-lime', POST: 'bg-apricot/15 text-apricot' };
+const codeTone = (n: number) =>
+  (n < 300 ? 'ok' : n < 500 ? 'warn' : 'err') as 'ok' | 'warn' | 'err';
+const errorRows = ERROR_CODES.map((e) => [
+  `\`${e.code}\``,
+  String(e.status),
+  d.errors[e.code as keyof typeof d.errors],
+]);
+const exampleError = {
+  error: { code: 'invalid_request', message: 'side: Invalid option: expected one of "buy"|"sell"' },
+};
+const explorerBody = toJson({
+  country: 'BR',
+  side: 'buy',
+  rail: 'pix',
+  amount: 1000,
+  amountIn: 'fiat',
+});
+const cols4 = [ui.name, ui.type, ui.required, ui.description];
+---
+
+<section id={`${p}-overview`}>
+  <h2>{s.overview.title}</h2>
+  <Prose p={s.overview.p} list={s.overview.list} />
+</section>
+
+<section id={`${p}-authentication`}>
+  <h2>{s.authentication.title}</h2>
+  <Prose p={s.authentication.p} />
+  <CodeBlock
+    id="api-auth"
+    code={`curl http://localhost:8787/v1/balance \\\n  -H 'X-API-Key: <your_api_key>'`}
+    lang="shell"
+    label="X-API-Key"
+    copy={ui.copy}
+    copied={ui.copied}
+    class="mt-4"
+  />
+  <p set:html={rich(s.authentication.keyNote)} />
+</section>
+
+<section id={`${p}-conventions`}>
+  <h2>{s.conventions.title}</h2>
+  <Prose list={s.conventions.list} />
+</section>
+
+<section id={`${p}-errors`}>
+  <h2>{s.errors.title}</h2>
+  <Prose p={s.errors.p} />
+  <CodeBlock
+    id="api-error"
+    code={toJson(exampleError)}
+    lang="json"
+    badge="400"
+    badgeTone="warn"
+    label={`${ui.errors} · ${ui.realSample}`}
+    copy={ui.copy}
+    copied={ui.copied}
+    class="mt-4"
+  />
+  <Table columns={[ui.code, ui.status, ui.description]} rows={errorRows} label={s.errors.title} />
+</section>
+
+<section id={`${p}-limits`}>
+  <h2>{s.limits.title}</h2>
+  <Prose p={s.limits.p} />
+</section>
+
+<section id={`${p}-endpoints`}>
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <h2>{s.endpoints.title}</h2>
+    <button
+      type="button"
+      data-expand-all
+      class="copy-btn min-h-9 items-center rounded-[6px] border border-deep-line px-3 py-1.5 text-xs text-deep-soft hover:text-white"
+    >
+      {ui.expandAll}
+    </button>
+  </div>
+  <Prose p={s.endpoints.p} />
+  {groups.map((g) => (
+    <div class="mt-8">
+      <h3 class="font-mono !text-[11px] font-medium uppercase tracking-[0.16em] !text-deep-muted">
+        {d.groups[g]}
+      </h3>
+      <div class="mt-3 grid gap-2">
+        {ENDPOINTS.filter((e) => e.group === g).map((e) => {
+          const t = text(e.id);
+          const headers = headersFor(e);
+          return (
+            <details
+              id={`ep-${e.id}`}
+              class="endpoint scroll-mt-24 rounded-[8px] border border-deep-line bg-deep-2 open:border-white/25"
+            >
+              <summary class="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:px-4">
+                <span
+                  class:list={[
+                    'rounded px-2 py-0.5 font-mono text-xs font-medium',
+                    methodTone[e.method],
+                  ]}
+                >
+                  {e.method}
+                </span>
+                <code class="!bg-transparent !p-0 text-[13px] sm:text-sm">{e.path}</code>
+                <span class="min-w-0 flex-1 basis-full text-sm text-deep-soft sm:basis-auto sm:text-right">
+                  {t.summary}
+                </span>
+                <Icon
+                  name="arrow"
+                  class="endpoint-chevron size-4 shrink-0 rotate-90 text-deep-muted transition"
+                />
+              </summary>
+              <div class="grid grid-cols-[minmax(0,1fr)] gap-5 border-t border-deep-line px-3 py-4 sm:px-4">
+                <p class="!mt-0" set:html={rich(t.purpose)} />
+                <dl class="grid gap-x-6 gap-y-1 font-mono text-xs sm:grid-cols-2">
+                  <div>
+                    <dt class="text-deep-muted">{ui.auth}</dt>
+                    <dd class="text-white">{d.authLabels[e.auth]}</dd>
+                  </div>
+                  {e.rateLimited && (
+                    <div>
+                      <dt class="text-deep-muted">{s.limits.title}</dt>
+                      <dd class="text-white">{d.rateLimits[e.rateLimited]}</dd>
+                    </div>
+                  )}
+                </dl>
+                {headers.length > 0 && (
+                  <div>
+                    <h4 class="text-sm font-semibold text-white">{ui.headers}</h4>
+                    <Table
+                      columns={[ui.name, ui.example, ui.description]}
+                      rows={headers}
+                      label={`${e.path} ${ui.headers}`}
+                    />
+                  </div>
+                )}
+                {e.pathParams && (
+                  <div>
+                    <h4 class="text-sm font-semibold text-white">{ui.pathParams}</h4>
+                    <Table
+                      columns={cols4}
+                      rows={paramRows(e.pathParams)}
+                      label={`${e.path} ${ui.pathParams}`}
+                    />
+                  </div>
+                )}
+                {e.query && (
+                  <div>
+                    <h4 class="text-sm font-semibold text-white">{ui.queryParams}</h4>
+                    <Table
+                      columns={cols4}
+                      rows={paramRows(e.query)}
+                      label={`${e.path} ${ui.queryParams}`}
+                    />
+                  </div>
+                )}
+                {e.body && (
+                  <div>
+                    <h4 class="text-sm font-semibold text-white">{ui.bodyParams}</h4>
+                    <Table
+                      columns={cols4}
+                      rows={paramRows(e.body)}
+                      label={`${e.path} ${ui.bodyParams}`}
+                    />
+                  </div>
+                )}
+                <div>
+                  <h4 class="mb-2 text-sm font-semibold text-white">{ui.request}</h4>
+                  <CodeTabs
+                    group={`ep-${e.id}`}
+                    title={`${e.path} ${ui.example}`}
+                    tabs={clientSamples(e)}
+                    copy={ui.copy}
+                    copied={ui.copied}
+                  />
+                </div>
+                <div>
+                  <h4 class="mb-2 text-sm font-semibold text-white">{ui.response}</h4>
+                  <CodeBlock
+                    id={`ep-${e.id}-res`}
+                    code={toJson(e.response.body)}
+                    lang="json"
+                    badge={String(e.response.status)}
+                    badgeTone={codeTone(e.response.status)}
+                    label={e.id === 'health' || e.id === 'token' ? ui.illustrative : ui.realSample}
+                    copy={ui.copy}
+                    copied={ui.copied}
+                  />
+                </div>
+                <div>
+                  <h4 class="text-sm font-semibold text-white">{ui.statusCodes}</h4>
+                  <Table
+                    columns={[ui.status, ui.description]}
+                    rows={statusRows(e)}
+                    label={`${e.path} ${ui.statusCodes}`}
+                  />
+                </div>
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </div>
+  ))}
+</section>
+
+<section id={`${p}-explorer`}>
+  <h2>{s.explorer.title}</h2>
+  <Prose p={s.explorer.p} />
+  <div data-explorer class="mt-4 grid gap-3 rounded-[8px] border border-deep-line bg-deep-2 p-4">
+    <div class="grid gap-1">
+      <label
+        for="explorer-base"
+        class="font-mono text-[11px] uppercase tracking-[0.12em] text-deep-muted"
+      >
+        {s.explorer.baseUrl}
+      </label>
+      <input
+        id="explorer-base"
+        data-explorer-base
+        type="url"
+        value="http://localhost:8787"
+        class="h-10 rounded-[6px] border border-deep-line bg-deep px-3 font-mono text-sm text-white"
+      />
+    </div>
+    <div class="grid gap-1">
+      <label
+        for="explorer-body"
+        class="font-mono text-[11px] uppercase tracking-[0.12em] text-deep-muted"
+      >
+        POST /v1/demo/quote · {s.explorer.body}
+      </label>
+      <textarea
+        id="explorer-body"
+        data-explorer-body
+        rows="7"
+        spellcheck="false"
+        class="rounded-[6px] border border-deep-line bg-deep p-3 font-mono text-[13px] leading-relaxed text-white"
+      >{explorerBody}</textarea>
+    </div>
+    <div class="flex items-center gap-3">
+      <button
+        type="button"
+        data-explorer-send
+        data-sending={s.explorer.sending}
+        data-failed={s.explorer.failed.replace(/`/g, '')}
+        data-success={s.explorer.success}
+        data-api-error={s.explorer.apiError}
+        data-timeout={s.explorer.timeout}
+        data-offline={s.explorer.offline}
+        class="copy-btn min-h-10 items-center gap-2 rounded-[6px] bg-apricot px-4 text-sm font-semibold text-ink disabled:cursor-wait disabled:opacity-70 [&[aria-busy=true]_.spin]:inline-block"
+      >
+        <span
+          class="spin hidden size-4 animate-spin rounded-full border-2 border-ink/30 border-t-ink"
+          aria-hidden="true"
+        ></span>
+        <span data-label>{s.explorer.send}</span>
+      </button>
+      <span
+        data-explorer-status
+        class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs text-deep-soft empty:hidden"
+      ></span>
+    </div>
+    <p
+      data-explorer-note
+      hidden
+      role="status"
+      class="border-l-2 pl-3 text-sm data-[kind=error]:border-error-on-dark data-[kind=error]:text-error-on-dark data-[kind=ok]:border-lime data-[kind=ok]:text-lime"
+    ></p>
+    <pre
+      data-explorer-out
+      aria-live="polite"
+      tabindex="0"
+      class="min-h-16 overflow-x-auto rounded-[6px] border border-deep-line bg-deep p-3 font-mono text-[13px] text-deep-soft empty:hidden"
+    ></pre>
+  </div>
+</section>
+
+<section id={`${p}-sdk`}>
+  <h2>{s.sdk.title}</h2>
+  <Prose p={s.sdk.p} />
+</section>

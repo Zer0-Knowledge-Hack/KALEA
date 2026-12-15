@@ -1,0 +1,331 @@
+/**
+ * Language-neutral description of every HTTP route of `apps/api` on `main` (routes in `apps/api/src/app.ts` and
+ * `auth.ts`). Prose lives in the localized docs dictionary, keyed by `id` and by parameter name. Example payloads
+ * come from `api-samples.json`, a real run of the API (in-memory app, demo data, fixed clock).
+ */
+import samples from './api-samples.json';
+
+export type Auth = 'none' | 'apiKey' | 'merchant' | 'actor';
+export type Group = 'public' | 'integrator' | 'lifecycle' | 'merchant';
+export interface Param {
+  name: string;
+  type: string;
+  required: boolean;
+}
+export interface Endpoint {
+  id: string;
+  group: Group;
+  method: 'GET' | 'POST';
+  path: string;
+  auth: Auth;
+  rateLimited?: 'demo' | 'auth';
+  pathParams?: Param[];
+  query?: Param[];
+  body?: Param[];
+  /** Example request body. */
+  request?: unknown;
+  /** Key into the sample file, or an inline response. */
+  response: { status: number; body: unknown };
+  /** Status codes this route can answer with, with the error codes behind each one. */
+  statuses: { code: number; errors?: string[] }[];
+}
+
+type Sample = { status: number; body: unknown };
+const s = (k: keyof typeof samples) => samples[k] as unknown as Sample;
+
+const quoteBody: Param[] = [
+  { name: 'country', type: 'BO | AR | BR | CO | PE | MX | CL | EC', required: true },
+  { name: 'side', type: 'buy | sell', required: true },
+  { name: 'rail', type: 'string', required: true },
+  { name: 'amount', type: 'number', required: true },
+  { name: 'amountIn', type: 'fiat | usdc', required: true },
+  { name: 'kind', type: 'transfer | qr_payment (default transfer)', required: false },
+];
+const quoteRequest = { country: 'BR', side: 'buy', rail: 'pix', amount: 1000, amountIn: 'fiat' };
+const orderId: Param[] = [{ name: 'id', type: 'string (ord_…)', required: true }];
+
+const cancelled = (() => {
+  const b = JSON.parse(JSON.stringify(s('getOrder').body));
+  b.order.status = 'cancelled';
+  return { status: 200, body: b };
+})();
+
+export const ENDPOINTS: Endpoint[] = [
+  {
+    id: 'health',
+    group: 'public',
+    method: 'GET',
+    path: '/health',
+    auth: 'none',
+    response: s('health'),
+    statuses: [{ code: 200 }],
+  },
+  {
+    id: 'demoCorridors',
+    group: 'public',
+    method: 'GET',
+    path: '/v1/demo/corridors',
+    auth: 'none',
+    rateLimited: 'demo',
+    response: s('demoCorridors'),
+    statuses: [{ code: 200 }, { code: 429, errors: ['rate_limited'] }],
+  },
+  {
+    id: 'demoQuote',
+    group: 'public',
+    method: 'POST',
+    path: '/v1/demo/quote',
+    auth: 'none',
+    rateLimited: 'demo',
+    body: quoteBody,
+    request: quoteRequest,
+    response: s('demoQuote'),
+    statuses: [
+      { code: 200 },
+      {
+        code: 400,
+        errors: [
+          'invalid_json',
+          'invalid_request',
+          'unsupported_country',
+          'unsupported_order_kind',
+          'unsupported_rail',
+          'invalid_amount',
+        ],
+      },
+      { code: 429, errors: ['rate_limited'] },
+    ],
+  },
+  {
+    id: 'corridors',
+    group: 'integrator',
+    method: 'GET',
+    path: '/v1/corridors',
+    auth: 'apiKey',
+    response: s('corridors'),
+    statuses: [{ code: 200 }, { code: 401, errors: ['missing_api_key', 'invalid_api_key'] }],
+  },
+  {
+    id: 'quotes',
+    group: 'integrator',
+    method: 'POST',
+    path: '/v1/quotes',
+    auth: 'apiKey',
+    body: quoteBody,
+    request: quoteRequest,
+    response: s('quote'),
+    statuses: [
+      { code: 200 },
+      {
+        code: 400,
+        errors: [
+          'invalid_json',
+          'invalid_request',
+          'unsupported_country',
+          'unsupported_order_kind',
+          'unsupported_rail',
+          'invalid_amount',
+        ],
+      },
+      { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
+      { code: 503, errors: ['reference_rate_unavailable'] },
+    ],
+  },
+  {
+    id: 'createOrder',
+    group: 'integrator',
+    method: 'POST',
+    path: '/v1/orders',
+    auth: 'apiKey',
+    body: [
+      ...quoteBody,
+      { name: 'endUserRef', type: 'string (1–128)', required: true },
+      { name: 'payee', type: '{ qrPayload: string (1–2048) }', required: false },
+    ],
+    request: { ...quoteRequest, endUserRef: 'user_8841' },
+    response: s('createOrder'),
+    statuses: [
+      { code: 201 },
+      {
+        code: 400,
+        errors: [
+          'invalid_json',
+          'invalid_request',
+          'unsupported_country',
+          'unsupported_order_kind',
+          'unsupported_rail',
+          'invalid_amount',
+        ],
+      },
+      { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
+      { code: 402, errors: ['insufficient_balance'] },
+      { code: 409, errors: ['no_merchant_capacity'] },
+      { code: 503, errors: ['reference_rate_unavailable'] },
+    ],
+  },
+  {
+    id: 'listOrders',
+    group: 'integrator',
+    method: 'GET',
+    path: '/v1/orders',
+    auth: 'apiKey',
+    response: s('listOrders'),
+    statuses: [{ code: 200 }, { code: 401, errors: ['missing_api_key', 'invalid_api_key'] }],
+  },
+  {
+    id: 'getOrder',
+    group: 'integrator',
+    method: 'GET',
+    path: '/v1/orders/{id}',
+    auth: 'apiKey',
+    pathParams: orderId,
+    response: s('getOrder'),
+    statuses: [
+      { code: 200 },
+      { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
+      { code: 404, errors: ['order_not_found'] },
+    ],
+  },
+  {
+    id: 'cancelOrder',
+    group: 'integrator',
+    method: 'POST',
+    path: '/v1/orders/{id}/cancel',
+    auth: 'apiKey',
+    pathParams: orderId,
+    response: cancelled,
+    statuses: [
+      { code: 200 },
+      { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
+      { code: 403, errors: ['forbidden_actor'] },
+      { code: 404, errors: ['order_not_found'] },
+      { code: 409, errors: ['invalid_transition'] },
+    ],
+  },
+  {
+    id: 'balance',
+    group: 'integrator',
+    method: 'GET',
+    path: '/v1/balance',
+    auth: 'apiKey',
+    response: s('balance'),
+    statuses: [{ code: 200 }, { code: 401, errors: ['missing_api_key', 'invalid_api_key'] }],
+  },
+  {
+    id: 'orderEvent',
+    group: 'lifecycle',
+    method: 'POST',
+    path: '/v1/orders/{id}/events',
+    auth: 'actor',
+    pathParams: orderId,
+    body: [
+      {
+        name: 'type',
+        type: 'escrow_locked | fiat_sent | released | cancelled | disputed | expired',
+        required: true,
+      },
+    ],
+    request: { type: 'fiat_sent' },
+    response: s('eventFiatSent'),
+    statuses: [
+      { code: 200 },
+      { code: 400, errors: ['invalid_json', 'invalid_request'] },
+      { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
+      { code: 403, errors: ['forbidden_actor'] },
+      { code: 404, errors: ['order_not_found'] },
+      { code: 409, errors: ['invalid_transition'] },
+    ],
+  },
+  {
+    id: 'challenge',
+    group: 'merchant',
+    method: 'GET',
+    path: '/v1/merchants/auth/challenge',
+    auth: 'none',
+    rateLimited: 'auth',
+    query: [{ name: 'account', type: 'string (Stellar G… public key)', required: true }],
+    response: s('challenge'),
+    statuses: [
+      { code: 200 },
+      { code: 400, errors: ['invalid_account'] },
+      { code: 429, errors: ['rate_limited'] },
+    ],
+  },
+  {
+    id: 'token',
+    group: 'merchant',
+    method: 'POST',
+    path: '/v1/merchants/auth/token',
+    auth: 'none',
+    rateLimited: 'auth',
+    body: [{ name: 'transaction', type: 'string (signed challenge XDR)', required: true }],
+    request: { transaction: '<signed challenge transaction XDR>' },
+    response: {
+      status: 200,
+      body: { token: '<jwt>', account: 'G…', merchantId: 'mer_rio' },
+    },
+    statuses: [
+      { code: 200 },
+      { code: 400, errors: ['invalid_json', 'invalid_request'] },
+      { code: 401, errors: ['invalid_signature'] },
+      { code: 403, errors: ['unknown_merchant'] },
+      { code: 429, errors: ['rate_limited'] },
+    ],
+  },
+  {
+    id: 'merchantOrders',
+    group: 'merchant',
+    method: 'GET',
+    path: '/v1/merchants/me/orders',
+    auth: 'merchant',
+    response: s('merchantOrders'),
+    statuses: [{ code: 200 }, { code: 401, errors: ['missing_token', 'invalid_token'] }],
+  },
+  {
+    id: 'merchantRewards',
+    group: 'merchant',
+    method: 'GET',
+    path: '/v1/merchants/me/rewards',
+    auth: 'merchant',
+    response: s('merchantRewards'),
+    statuses: [{ code: 200 }, { code: 401, errors: ['missing_token', 'invalid_token'] }],
+  },
+];
+
+/** Error samples produced by the same real run. */
+export const ERROR_SAMPLES = {
+  missingKey: s('err401'),
+  invalidRequest: s('err400'),
+  unsupportedRail: s('errRail'),
+  invalidTransition: s('errTransition'),
+  notFound: s('err404'),
+};
+
+/** Every error code the API on `main` can answer with: HTTP status and the route families that emit it. */
+export const ERROR_CODES: { code: string; status: number }[] = [
+  { code: 'invalid_json', status: 400 },
+  { code: 'invalid_request', status: 400 },
+  { code: 'unsupported_country', status: 400 },
+  { code: 'unsupported_order_kind', status: 400 },
+  { code: 'unsupported_rail', status: 400 },
+  { code: 'invalid_amount', status: 400 },
+  { code: 'invalid_account', status: 400 },
+  { code: 'missing_api_key', status: 401 },
+  { code: 'invalid_api_key', status: 401 },
+  { code: 'missing_token', status: 401 },
+  { code: 'invalid_token', status: 401 },
+  { code: 'missing_credentials', status: 401 },
+  { code: 'invalid_signature', status: 401 },
+  { code: 'insufficient_balance', status: 402 },
+  { code: 'forbidden_actor', status: 403 },
+  { code: 'unknown_merchant', status: 403 },
+  { code: 'order_not_found', status: 404 },
+  { code: 'not_found', status: 404 },
+  { code: 'invalid_transition', status: 409 },
+  { code: 'no_merchant_capacity', status: 409 },
+  { code: 'rate_limited', status: 429 },
+  { code: 'internal_error', status: 500 },
+  { code: 'reference_rate_unavailable', status: 503 },
+];
+
+export const DEMO_COUNTRIES_NOTE = ['BO', 'BR', 'PE', 'MX'];

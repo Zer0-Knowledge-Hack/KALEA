@@ -1,0 +1,59 @@
+---
+import Icon from '../ui/Icon.astro';
+import { highlight } from '../../lib/docs/highlight';
+import type { Tab } from '../../lib/docs/types';
+
+interface Props {
+  /** Unique within the page. */
+  group: string;
+  tabs: Tab[];
+  title: string;
+  copy: string;
+  copied: string;
+}
+
+const { group, tabs, title, copy, copied } = Astro.props;
+---
+
+<!-- Tabs enhanced by landing.ts ([data-codetabs]); without JavaScript every panel stays visible. -->
+<div
+  data-codetabs
+  class="min-w-0 overflow-hidden rounded-[8px] border border-deep-line bg-deep font-mono"
+>
+  <div class="flex items-center justify-between gap-3 border-b border-deep-line bg-deep-2 px-3 py-2">
+    <div hidden data-tablist aria-label={title} class="flex flex-wrap gap-1 text-xs">
+      {tabs.map((tab) => (
+        <button
+          id={`${group}-tab-${tab.id}`}
+          type="button"
+          class="min-h-8 rounded-[6px] px-3 py-1.5 text-deep-soft aria-selected:bg-apricot aria-selected:font-semibold aria-selected:text-ink"
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  </div>
+  {tabs.map((tab) => (
+    <div data-tabpanel class="min-w-0 border-t border-deep-line first:border-t-0">
+      <div class="flex items-center justify-between gap-3 border-b border-deep-line px-3 py-2 text-xs">
+        <span class="text-deep-muted">{tab.label}</span>
+        <button
+          type="button"
+          data-copy={`${group}-code-${tab.id}`}
+          data-copy-label={copy}
+          data-copied-label={copied}
+          class="copy-btn items-center gap-1.5 rounded-[6px] border border-deep-line px-2.5 py-1.5 text-deep-soft transition hover:text-white active:scale-95 data-[copied]:border-apricot data-[copied]:text-apricot"
+        >
+          <Icon name="copy" class="size-3.5 [[data-copied]_&]:hidden" />
+          <Icon name="check" class="hidden size-3.5 [[data-copied]_&]:block" />
+          <span data-copy-text>{copy}</span>
+        </button>
+      </div>
+      <pre
+        id={`${group}-code-${tab.id}`}
+        tabindex="0"
+        class="select-text overflow-x-auto px-4 py-3.5 text-[12px] leading-relaxed text-deep-soft sm:text-[13px]"
+      ><code set:html={highlight(tab.code, tab.lang)} /></pre>
+    </div>
+  ))}
+</div>

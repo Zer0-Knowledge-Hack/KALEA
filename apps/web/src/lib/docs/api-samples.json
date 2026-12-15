@@ -1,0 +1,433 @@
+{
+  "health": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "network": "testnet"
+    }
+  },
+  "demoCorridors": {
+    "status": 200,
+    "body": {
+      "corridors": [
+        {
+          "country": "BO",
+          "currency": "BOB",
+          "fiatDecimals": 2,
+          "rails": ["qr_simple", "bank_transfer"],
+          "sides": ["buy", "sell"],
+          "orderKinds": {
+            "buy": ["transfer"],
+            "sell": ["transfer", "qr_payment"]
+          },
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z"
+        },
+        {
+          "country": "BR",
+          "currency": "BRL",
+          "fiatDecimals": 2,
+          "rails": ["pix"],
+          "sides": ["buy", "sell"],
+          "orderKinds": {
+            "buy": ["transfer"],
+            "sell": ["transfer", "qr_payment"]
+          },
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z"
+        },
+        {
+          "country": "PE",
+          "currency": "PEN",
+          "fiatDecimals": 2,
+          "rails": ["yape", "cci"],
+          "sides": ["buy", "sell"],
+          "orderKinds": {
+            "buy": ["transfer"],
+            "sell": ["transfer", "qr_payment"]
+          },
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z"
+        },
+        {
+          "country": "MX",
+          "currency": "MXN",
+          "fiatDecimals": 2,
+          "rails": ["spei"],
+          "sides": ["buy", "sell"],
+          "orderKinds": {
+            "buy": ["transfer"],
+            "sell": ["transfer", "qr_payment"]
+          },
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "demoQuote": {
+    "status": 200,
+    "body": {
+      "demo": true,
+      "quote": {
+        "side": "buy",
+        "country": "BR",
+        "fiatCurrency": "BRL",
+        "rail": "pix",
+        "rate": 5.508,
+        "fiatAmount": 1000,
+        "usdcAmount": 181.5541031,
+        "expiresAt": "2026-11-08T12:05:00.000Z",
+        "rateSource": "demo",
+        "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "kind": "transfer"
+      }
+    }
+  },
+  "corridors": {
+    "status": 200,
+    "body": {
+      "corridors": [
+        {
+          "country": "BO",
+          "currency": "BOB",
+          "fiatDecimals": 2,
+          "rails": ["qr_simple", "bank_transfer"],
+          "sides": ["buy", "sell"],
+          "orderKinds": {
+            "buy": ["transfer"],
+            "sell": ["transfer", "qr_payment"]
+          },
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z"
+        },
+        {
+          "country": "BR",
+          "currency": "BRL",
+          "fiatDecimals": 2,
+          "rails": ["pix"],
+          "sides": ["buy", "sell"],
+          "orderKinds": {
+            "buy": ["transfer"],
+            "sell": ["transfer", "qr_payment"]
+          },
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z"
+        },
+        {
+          "country": "PE",
+          "currency": "PEN",
+          "fiatDecimals": 2,
+          "rails": ["yape", "cci"],
+          "sides": ["buy", "sell"],
+          "orderKinds": {
+            "buy": ["transfer"],
+            "sell": ["transfer", "qr_payment"]
+          },
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z"
+        },
+        {
+          "country": "MX",
+          "currency": "MXN",
+          "fiatDecimals": 2,
+          "rails": ["spei"],
+          "sides": ["buy", "sell"],
+          "orderKinds": {
+            "buy": ["transfer"],
+            "sell": ["transfer", "qr_payment"]
+          },
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "quote": {
+    "status": 200,
+    "body": {
+      "quote": {
+        "side": "buy",
+        "country": "BR",
+        "fiatCurrency": "BRL",
+        "rail": "pix",
+        "rate": 5.508,
+        "fiatAmount": 1000,
+        "usdcAmount": 181.5541031,
+        "expiresAt": "2026-11-08T12:05:00.000Z",
+        "rateSource": "demo",
+        "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "kind": "transfer",
+        "integratorFeeUsdc": 0.5446623
+      }
+    }
+  },
+  "createOrder": {
+    "status": 201,
+    "body": {
+      "order": {
+        "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+        "integratorId": "int_wallet",
+        "endUserRef": "user_8841",
+        "merchantId": "mer_rio",
+        "side": "buy",
+        "kind": "transfer",
+        "country": "BR",
+        "fiatCurrency": "BRL",
+        "rail": "pix",
+        "fiatAmount": 1000,
+        "usdcAmount": 181.5541031,
+        "rate": 5.508,
+        "rateSource": "demo",
+        "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "escrowId": null,
+        "status": "created",
+        "createdAt": "2026-11-08T12:00:00.000Z",
+        "updatedAt": "2026-11-08T12:00:00.000Z",
+        "integratorFeeUsdc": 0.5446623
+      }
+    }
+  },
+  "getOrder": {
+    "status": 200,
+    "body": {
+      "order": {
+        "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+        "integratorId": "int_wallet",
+        "endUserRef": "user_8841",
+        "merchantId": "mer_rio",
+        "side": "buy",
+        "kind": "transfer",
+        "country": "BR",
+        "fiatCurrency": "BRL",
+        "rail": "pix",
+        "fiatAmount": 1000,
+        "usdcAmount": 181.5541031,
+        "rate": 5.508,
+        "rateSource": "demo",
+        "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "escrowId": null,
+        "status": "created",
+        "createdAt": "2026-11-08T12:00:00.000Z",
+        "updatedAt": "2026-11-08T12:00:00.000Z",
+        "integratorFeeUsdc": 0.5446623
+      }
+    }
+  },
+  "merchantLoginShape": {
+    "token": "<jwt>",
+    "account": "GDQ25S4BYQKJZ2MOBK2XYWBIRYNUMTJ4DRLQBBJPL4WTDW246DO7DV5F",
+    "merchantId": "mer_rio"
+  },
+  "eventEscrowLocked": {
+    "status": 200,
+    "body": {
+      "order": {
+        "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+        "merchantId": "mer_rio",
+        "side": "buy",
+        "kind": "transfer",
+        "country": "BR",
+        "fiatCurrency": "BRL",
+        "rail": "pix",
+        "fiatAmount": 1000,
+        "usdcAmount": 181.5541031,
+        "rate": 5.508,
+        "rateSource": "demo",
+        "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "escrowId": "sim_escrow_99f0898a-c9a5-4c1f-953f-6b67ff450c3e",
+        "status": "escrow_locked",
+        "createdAt": "2026-11-08T12:00:00.000Z",
+        "updatedAt": "2026-11-08T12:00:00.000Z",
+        "merchantRewardUsdc": 2.7233115,
+        "escrowUsdc": 184.4589687
+      }
+    }
+  },
+  "eventFiatSent": {
+    "status": 200,
+    "body": {
+      "order": {
+        "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+        "integratorId": "int_wallet",
+        "endUserRef": "user_8841",
+        "merchantId": "mer_rio",
+        "side": "buy",
+        "kind": "transfer",
+        "country": "BR",
+        "fiatCurrency": "BRL",
+        "rail": "pix",
+        "fiatAmount": 1000,
+        "usdcAmount": 181.5541031,
+        "rate": 5.508,
+        "rateSource": "demo",
+        "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "escrowId": "sim_escrow_99f0898a-c9a5-4c1f-953f-6b67ff450c3e",
+        "status": "fiat_sent",
+        "createdAt": "2026-11-08T12:00:00.000Z",
+        "updatedAt": "2026-11-08T12:00:00.000Z",
+        "integratorFeeUsdc": 0.5446623
+      }
+    }
+  },
+  "eventReleased": {
+    "status": 200,
+    "body": {
+      "order": {
+        "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+        "merchantId": "mer_rio",
+        "side": "buy",
+        "kind": "transfer",
+        "country": "BR",
+        "fiatCurrency": "BRL",
+        "rail": "pix",
+        "fiatAmount": 1000,
+        "usdcAmount": 181.5541031,
+        "rate": 5.508,
+        "rateSource": "demo",
+        "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "escrowId": "sim_escrow_99f0898a-c9a5-4c1f-953f-6b67ff450c3e",
+        "status": "released",
+        "createdAt": "2026-11-08T12:00:00.000Z",
+        "updatedAt": "2026-11-08T12:00:00.000Z",
+        "merchantRewardUsdc": 2.7233115,
+        "escrowUsdc": 184.4589687
+      }
+    }
+  },
+  "balance": {
+    "status": 200,
+    "body": {
+      "integratorId": "int_wallet",
+      "feeBps": 30,
+      "balanceUsdc": 4999.4553377,
+      "reservedUsdc": 0,
+      "availableUsdc": 4999.4553377,
+      "feesPaidUsdc": 0.5446623,
+      "releasedOrders": 1
+    }
+  },
+  "merchantOrders": {
+    "status": 200,
+    "body": {
+      "orders": [
+        {
+          "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+          "merchantId": "mer_rio",
+          "side": "buy",
+          "kind": "transfer",
+          "country": "BR",
+          "fiatCurrency": "BRL",
+          "rail": "pix",
+          "fiatAmount": 1000,
+          "usdcAmount": 181.5541031,
+          "rate": 5.508,
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z",
+          "escrowId": "sim_escrow_99f0898a-c9a5-4c1f-953f-6b67ff450c3e",
+          "status": "released",
+          "createdAt": "2026-11-08T12:00:00.000Z",
+          "updatedAt": "2026-11-08T12:00:00.000Z",
+          "merchantRewardUsdc": 2.7233115,
+          "escrowUsdc": 184.4589687
+        }
+      ]
+    }
+  },
+  "merchantRewards": {
+    "status": 200,
+    "body": {
+      "rewards": [
+        {
+          "merchantId": "mer_rio",
+          "orderId": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+          "amountUsdc": 2.7233115,
+          "releasedAt": "2026-11-08T12:00:00.000Z",
+          "unlockAt": "2026-11-15T12:00:00.000Z"
+        }
+      ],
+      "lockedUsdc": 2.7233115,
+      "unlockedUsdc": 0
+    }
+  },
+  "listOrders": {
+    "status": 200,
+    "body": {
+      "orders": [
+        {
+          "id": "ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41",
+          "integratorId": "int_wallet",
+          "endUserRef": "user_8841",
+          "merchantId": "mer_rio",
+          "side": "buy",
+          "kind": "transfer",
+          "country": "BR",
+          "fiatCurrency": "BRL",
+          "rail": "pix",
+          "fiatAmount": 1000,
+          "usdcAmount": 181.5541031,
+          "rate": 5.508,
+          "rateSource": "demo",
+          "rateAsOf": "2026-11-08T12:00:00.000Z",
+          "escrowId": "sim_escrow_99f0898a-c9a5-4c1f-953f-6b67ff450c3e",
+          "status": "released",
+          "createdAt": "2026-11-08T12:00:00.000Z",
+          "updatedAt": "2026-11-08T12:00:00.000Z",
+          "integratorFeeUsdc": 0.5446623
+        }
+      ]
+    }
+  },
+  "err401": {
+    "status": 401,
+    "body": {
+      "error": {
+        "code": "missing_api_key",
+        "message": "Provide an API key via Authorization: Bearer <key> or X-API-Key"
+      }
+    }
+  },
+  "err400": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "side: Invalid option: expected one of \"buy\"|\"sell\""
+      }
+    }
+  },
+  "errRail": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "unsupported_rail",
+        "message": "Rail spei is not available in BR"
+      }
+    }
+  },
+  "errTransition": {
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "invalid_transition",
+        "message": "Cannot move an order from released to cancelled"
+      }
+    }
+  },
+  "err404": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "order_not_found",
+        "message": "Order not found"
+      }
+    }
+  },
+  "challenge": {
+    "status": 200,
+    "body": {
+      "transaction": "<base64 XDR challenge transaction>",
+      "networkPassphrase": "Test SDF Network ; September 2015"
+    }
+  }
+}

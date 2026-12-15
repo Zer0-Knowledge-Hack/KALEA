@@ -1,0 +1,192 @@
+---
+import CodeBlock from './CodeBlock.astro';
+import CodeTabs from './CodeTabs.astro';
+import Prose from './Prose.astro';
+import { ENDPOINTS } from '../../lib/docs/endpoints';
+import { toJson } from '../../lib/docs/highlight';
+import { clientSamples } from '../../lib/docs/samples';
+import { fill, useDocs, type Locale } from '../../i18n';
+
+interface Props {
+  locale: Locale;
+  /** Prefix that keeps section ids unique on the single documentation page. */
+  idp: string;
+}
+const { locale, idp: p } = Astro.props;
+const d = useDocs(locale);
+const g = d.guide;
+const ui = d.ui;
+const byId = (id: string) => ENDPOINTS.find((e) => e.id === id)!;
+const corridors = byId('corridors');
+const quote = byId('quotes');
+const order = byId('createOrder');
+const event = byId('orderEvent');
+const code = (id: string) => ({ copy: ui.copy, copied: ui.copied, id });
+---
+
+{g.steps.map((st, i) => (
+  <section id={`${p}-${st.id}`}>
+    <p class="font-mono text-[11px] uppercase tracking-[0.2em] text-apricot">
+      {fill(g.stepLabel, { n: String(i + 1) })}
+    </p>
+    <h2 class="mt-2">{st.title}</h2>
+    <Prose p={st.p} list={st.list} />
+
+    {st.id === 'prerequisites' && (
+      <>
+        <p>{st.run}</p>
+        <CodeBlock
+          {...code('guide-run')}
+          code={g.code.run}
+          lang="shell"
+          label="shell"
+          class="mt-3"
+        />
+        <CodeBlock
+          {...code('guide-health')}
+          code={g.code.health}
+          lang="shell"
+          label="shell"
+          class="mt-3"
+        />
+      </>
+    )}
+
+    {st.id === 'authentication' && (
+      <>
+        <CodeBlock
+          {...code('guide-auth')}
+          code={`curl http://localhost:8787/v1/corridors \\\n  -H 'X-API-Key: <your_api_key>'`}
+          lang="shell"
+          label="X-API-Key"
+          class="mt-4"
+        />
+        <p>{d.api.s.authentication.keyNote}</p>
+      </>
+    )}
+
+    {st.id === 'first-request' && (
+      <>
+        <div class="mt-4">
+          <CodeTabs
+            group="g-corridors"
+            title={ui.example}
+            tabs={clientSamples(corridors)}
+            copy={ui.copy}
+            copied={ui.copied}
+          />
+        </div>
+        <CodeBlock
+          {...code('guide-corridors-res')}
+          code={toJson({ corridors: [(corridors.response.body as any).corridors[1]] })}
+          lang="json"
+          badge="200"
+          badgeTone="ok"
+          label={`${ui.response} · ${ui.illustrative}`}
+          class="mt-3"
+        />
+      </>
+    )}
+
+    {st.id === 'quote' && (
+      <>
+        <div class="mt-4">
+          <CodeTabs
+            group="g-quote"
+            title={ui.example}
+            tabs={clientSamples(quote)}
+            copy={ui.copy}
+            copied={ui.copied}
+          />
+        </div>
+        <CodeBlock
+          {...code('guide-quote-res')}
+          code={toJson(quote.response.body)}
+          lang="json"
+          badge="200"
+          badgeTone="ok"
+          label={`${ui.response} · ${ui.illustrative}`}
+          class="mt-3"
+        />
+      </>
+    )}
+
+    {st.id === 'order' && (
+      <>
+        <div class="mt-4">
+          <CodeTabs
+            group="g-order"
+            title={ui.example}
+            tabs={clientSamples(order)}
+            copy={ui.copy}
+            copied={ui.copied}
+          />
+        </div>
+        <CodeBlock
+          {...code('guide-order-res')}
+          code={toJson(order.response.body)}
+          lang="json"
+          badge="201"
+          badgeTone="ok"
+          label={`${ui.response} · ${ui.illustrative}`}
+          class="mt-3"
+        />
+        <h3 class="mt-8">POST /v1/orders/{'{id}'}/events</h3>
+        <CodeBlock
+          {...code('guide-event-req')}
+          code={`curl -X POST http://localhost:8787/v1/orders/ord_3f8a2c1e-9b4d-4e7a-8c15-0d6e2b7f9a41/events \\\n  -H 'X-API-Key: <your_api_key>' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"type":"fiat_sent"}'`}
+          lang="shell"
+          label="shell"
+          class="mt-3"
+        />
+        <CodeBlock
+          {...code('guide-event-res')}
+          code={toJson(event.response.body)}
+          lang="json"
+          badge="200"
+          badgeTone="ok"
+          label={`${ui.response} · ${ui.illustrative}`}
+          class="mt-3"
+        />
+      </>
+    )}
+
+    {st.id === 'responses' && (
+      <CodeBlock
+        {...code('guide-error')}
+        code={toJson(
+          // A real error from the same local run (see api-samples.json).
+          {
+            error: {
+              code: 'invalid_transition',
+              message: 'Cannot move an order from released to cancelled',
+            },
+          },
+        )}
+        lang="json"
+        badge="409"
+        badgeTone="err"
+        label={`${ui.errors} · ${ui.realSample}`}
+        class="mt-4"
+      />
+    )}
+
+    {st.id === 'production' && st.checklist && (
+      <fieldset data-checklist class="mt-5 rounded-[8px] border border-deep-line bg-deep-2 p-4">
+        <legend class="px-2 font-mono text-[11px] uppercase tracking-[0.16em] text-deep-muted">
+          {st.title} <span data-checklist-count class="text-apricot"></span>
+        </legend>
+        <ul class="grid gap-3">
+          {st.checklist.map((item) => (
+            <li class="!p-0">
+              <label class="flex cursor-pointer items-start gap-3 text-[15px] leading-snug text-deep-soft">
+                <input type="checkbox" class="mt-1 size-4 shrink-0 accent-[#ee9e4f]" />
+                <span>{item}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+    )}
+  </section>
+))}

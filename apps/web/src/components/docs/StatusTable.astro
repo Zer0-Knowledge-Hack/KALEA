@@ -1,0 +1,46 @@
+---
+import { rich } from '../../lib/docs/rich';
+import StatusBadge from './StatusBadge.astro';
+
+type Status = 'implemented' | 'simulated' | 'testnet' | 'planned';
+interface Props {
+  columns: readonly string[];
+  /** Last cell of every row is a status key. */
+  rows: readonly (readonly string[])[];
+  labels: Record<Status, string>;
+  label: string;
+}
+const { columns, rows, labels, label } = Astro.props;
+---
+
+<div
+  role="region"
+  aria-label={label}
+  tabindex="0"
+  class="mt-4 overflow-x-auto rounded-[8px] border border-deep-line bg-deep-2"
+>
+  <table class="docs-table">
+    <thead>
+      <tr>
+        {columns.map((c) => (
+          <th scope="col">{c}</th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map((r) => (
+        <tr>
+          {r.slice(0, -1).map((c) => (
+            <td set:html={rich(c)} />
+          ))}
+          <td>
+            <StatusBadge
+              status={r[r.length - 1] as Status}
+              label={labels[r[r.length - 1] as Status]}
+            />
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>
