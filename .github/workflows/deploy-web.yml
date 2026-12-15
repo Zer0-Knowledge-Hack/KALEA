@@ -1,0 +1,68 @@
+name: Deploy web
+
+# Publishes apps/web to Cloudflare Pages (https://getkalea.pages.dev) when a change that
+# affects the site reaches `main`. Changes only get there through the merge queue, which
+# already ran CI on them, so this workflow only builds and publishes.
+#
+# Secrets, stored in the `production` environment, which must allow only the `main` branch:
+#   CLOUDFLARE_API_TOKEN   token with the single permission "Cloudflare Pages: Edit"
+#   CLOUDFLARE_ACCOUNT_ID  account that owns the `getkalea` project
+# Manual run: Actions > Deploy web > Run workflow, from `main`.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/web/**
+      - packages/shared/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/deploy-web.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never interrupt a deployment; a newer commit waits for the running one.
+  group: deploy-web
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy-web
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://getkalea.pages.dev
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@a15d269cd4658e1107c09f1fabf4cbd7bd1f308a # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        env:
+          # No API is hosted yet. A same-origin path makes the quote widget fall back to its
+          # local demo pricing; the default (localhost) would make browsers ask for local
+          # network access.
+          PUBLIC_API_URL: /api
+        run: pnpm --filter @kalea/web build
+      - name: Publish to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        # Wrangler runs outside the workspace because inside it tries to reconfigure Astro.
+        run: |
+          cp -r apps/web/dist "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP"
+          npx --yes wrangler@4.158.0 pages deploy dist --project-name getkalea --branch main --commit-hash "$GITHUB_SHA"
+      - name: Check that the site responds
+        run: curl --fail --silent --show-error --output /dev/null --retry 5 --retry-all-errors https://getkalea.pages.dev/
