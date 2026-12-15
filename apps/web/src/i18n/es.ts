@@ -11,7 +11,7 @@ export const es: Dictionary = {
     keywords:
       'rampas de stablecoins, rampa de entrada USDC, API de rampas, pagos LATAM, Pix, SPEI, Yape, pagos QR, API fiat a USDC',
     description:
-      'Una sola API para rampas de entrada y de salida entre moneda local y stablecoins, y pagos QR en América Latina, con cotizaciones fijas con todo incluido, rieles locales y liquidación on-chain. En vivo en la devnet de Solana y la testnet de Stellar.',
+      'Una sola API para rampas de entrada y de salida entre moneda local y stablecoins, y pagos QR en América Latina, con cotizaciones fijas con todo incluido, rieles locales y liquidación on-chain. Contratos de escrow desplegados en la devnet de Solana y la testnet de Stellar.',
     ogImageAlt: 'Logo de Kalea sobre una calle en perspectiva',
   },
   nav: {
@@ -225,7 +225,7 @@ export const es: Dictionary = {
     sub: 'Diseñado para soportar USDC y USDT en blockchains EVM y no EVM.',
     columns: ['País', 'Moneda', 'Rieles', 'Estado'],
     legend:
-      'En vivo: corredor demo con precios, liquidado en la devnet de Solana y la testnet de Stellar.',
+      'En vivo: corredor demo con precios; contratos de escrow en la devnet de Solana y la testnet de Stellar.',
     networksLabel: 'Stablecoins y redes',
     live: 'En vivo',
     next: 'Próximo',
@@ -290,7 +290,7 @@ export const es: Dictionary = {
         },
         {
           q: '¿Qué redes y stablecoins soportan?',
-          a: 'Hoy, USDC en la devnet de Solana, donde el programa de escrow está en vivo, y en la testnet de Stellar. Kalea se diseñó para soportar USDC y USDT en redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) y Tron; esas son el siguiente paso.',
+          a: 'Hoy, USDC en la devnet de Solana, donde el programa de escrow está desplegado, y en la testnet de Stellar. Kalea se diseñó para soportar USDC y USDT en redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) y Tron; esas son el siguiente paso.',
         },
         {
           q: '¿Qué países cubren?',
@@ -342,7 +342,7 @@ export const es: Dictionary = {
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',
-    status: 'En vivo en la devnet de Solana y la testnet de Stellar · más redes próximamente',
+    status: 'Escrow en la devnet de Solana y la testnet de Stellar · más redes próximamente',
     brand: 'Marca',
     github: 'GitHub',
   },

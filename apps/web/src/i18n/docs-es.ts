@@ -843,7 +843,7 @@ export const docsEs: DocsDictionary = {
       settlementFlow: {
         title: 'Flujo de liquidación',
         p: [
-          'Hoy la API simula los primeros cuatro pasos. El diseño objetivo mantiene a Kalea sin custodia: arma las transacciones, los usuarios las firman y la cadena, no la API, mueve el estado.',
+          'Hoy la API simula los primeros cuatro pasos. En el diseño objetivo, Kalea no tiene ninguna clave que pueda firmar por un depositante o un destinatario: arma las transacciones, los usuarios las firman y la cadena, no la API, mueve el estado.',
         ],
         steps: [
           {

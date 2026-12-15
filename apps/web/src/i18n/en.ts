@@ -13,7 +13,7 @@ export const en = {
     keywords:
       'stablecoin ramps, USDC on-ramp, off-ramp API, LATAM payments, Pix, SPEI, Yape, QR payments, fiat to USDC API',
     description:
-      'One API for fiat <-> stablecoin on-ramps, off-ramps and QR payments across Latin America, with fixed all-in quotes, local rails and on-chain settlement. Live on Solana devnet and Stellar testnet.',
+      'One API for fiat <-> stablecoin on-ramps, off-ramps and QR payments across Latin America, with fixed all-in quotes, local rails and on-chain settlement. Escrow contracts deployed on Solana devnet and Stellar testnet.',
     ogImageAlt: 'Kalea logo over a street in perspective',
   },
   nav: {
@@ -221,7 +221,7 @@ export const en = {
     headline: 'Local rails, one integration.',
     sub: 'Built to support USDC and USDT across EVM and non-EVM chains.',
     columns: ['Country', 'Currency', 'Rails', 'Status'],
-    legend: 'Live: priced demo corridor, settled on Solana devnet and Stellar testnet.',
+    legend: 'Live: priced demo corridor; escrow contracts on Solana devnet and Stellar testnet.',
     networksLabel: 'Stablecoins & networks',
     live: 'Live',
     next: 'Next',
@@ -280,7 +280,7 @@ export const en = {
         },
         {
           q: 'Which networks and stablecoins do you support?',
-          a: 'Today, USDC on Solana devnet, where the escrow program is live, and on the Stellar testnet. Kalea is built to support USDC and USDT across EVM networks (Ethereum, Base, Polygon, Arbitrum, BNB Chain) and Tron; those are next.',
+          a: 'Today, USDC on Solana devnet, where the escrow program is deployed, and on the Stellar testnet. Kalea is built to support USDC and USDT across EVM networks (Ethereum, Base, Polygon, Arbitrum, BNB Chain) and Tron; those are next.',
         },
         {
           q: 'Which countries are covered?',
@@ -332,7 +332,7 @@ export const en = {
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',
-    status: 'Live on Solana devnet and Stellar testnet · more networks next',
+    status: 'Escrow on Solana devnet and Stellar testnet · more networks next',
     brand: 'Brand',
     github: 'GitHub',
   },
