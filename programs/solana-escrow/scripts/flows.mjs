@@ -1,9 +1,13 @@
 // Devnet lifecycle flows for kalea-escrow.
-// Usage: node flows.mjs <user-keypair.json> <flow...> [--amounts <recipient>,<reward>,<insurance>] [--simulate]
+// Usage: node flows.mjs <user-keypair.json> <flow...> [--amounts <recipient>,<reward>,<insurance>]
+//          [--quote-expires <iso-time>] [--send]
 // Flows: buy, sell, cancel, expire, dispute-release, dispute-refund
+// Without --send the script prints the plan, simulates the first order's lock and sends nothing
+// (--simulate says the same explicitly). The user keypair may then be replaced by `-`, which uses a
+// fresh throwaway recipient.
 // --amounts: USDC base units (6 decimals) for every order, e.g. from `pnpm --filter @kalea/api devnet:quote`.
-// --simulate: build and simulate the first order's lock, print the result and send nothing. The user keypair
-//   may then be replaced by `-`, which uses a fresh throwaway recipient.
+// --quote-expires: the quote's expiresAt; the script refuses to run once it has passed.
+// --send: submit the transactions to devnet.
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -26,6 +30,7 @@ import {
   signTransactionMessageWithSigners,
 } from '@solana/kit';
 import {
+  KALEA_ESCROW_PROGRAM_ADDRESS,
   findOrderPda,
   getCancelInstructionAsync,
   getDisputeInstruction,
@@ -43,7 +48,8 @@ const INSURANCE_FUND = address('B9ZYxhBiS1GsbgVCZSfb9KCvvDJbrGRUSrEs6LRfGhfD');
 const TOKEN_PROGRAM = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const ATA_PROGRAM = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 
-const rpc = createSolanaRpc('https://api.devnet.solana.com');
+const RPC_URL = 'https://api.devnet.solana.com';
+const rpc = createSolanaRpc(RPC_URL);
 const rpcSubscriptions = createSolanaRpcSubscriptions('wss://api.devnet.solana.com');
 const send = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
 const enc = getAddressEncoder();
@@ -60,25 +66,37 @@ const loadSigner = async (p) => {
 };
 
 const args = process.argv.slice(3);
-const SIMULATE = args.includes('--simulate');
-const amountsAt = args.indexOf('--amounts');
-const amountsArg = amountsAt === -1 ? null : args[amountsAt + 1];
-const flows = args.filter(
-  (a, i) => !a.startsWith('--') && (amountsAt === -1 || i !== amountsAt + 1),
-);
+const SEND = args.includes('--send');
+if (SEND && args.includes('--simulate'))
+  throw new Error('--send and --simulate exclude each other');
+const SIMULATE = !SEND;
+const valueOf = (name) => {
+  const at = args.indexOf(name);
+  if (at === -1) return { at, value: null };
+  const value = args[at + 1];
+  if (!value || value.startsWith('--')) throw new Error(`${name} needs a value`);
+  return { at, value };
+};
+const { at: amountsAt, value: amountsArg } = valueOf('--amounts');
+const { at: expiresAt, value: expiresArg } = valueOf('--quote-expires');
+const valueAt = new Set([amountsAt, expiresAt].filter((at) => at !== -1).map((at) => at + 1));
+const flows = args.filter((a, i) => !a.startsWith('--') && !valueAt.has(i));
 // A mistyped option must fail, never fall back to defaults and send.
+const OPTIONS = ['--simulate', '--send', '--amounts', '--quote-expires'];
 for (const a of args)
-  if (a.startsWith('--') && a !== '--simulate' && a !== '--amounts')
-    throw new Error(`unknown option: ${a}`);
-if (amountsAt !== -1 && (!amountsArg || amountsArg.startsWith('--')))
-  throw new Error('--amounts needs <recipient>,<reward>,<insurance>');
-if (SIMULATE && flows.length === 0) throw new Error('--simulate needs a flow');
+  if (a.startsWith('--') && !OPTIONS.includes(a)) throw new Error(`unknown option: ${a}`);
+if (flows.length === 0) throw new Error('name at least one flow');
 // Keep in sync with the FLOWS keys below (checked again before each flow runs).
 const FLOW_NAMES = ['buy', 'sell', 'cancel', 'expire', 'dispute-release', 'dispute-refund'];
 for (const f of flows) if (!FLOW_NAMES.includes(f)) throw new Error(`unknown flow: ${f}`);
-if (!process.argv[2]) throw new Error('missing the user keypair path (or - with --simulate)');
-if (process.argv[2] === '-' && !SIMULATE)
-  throw new Error("'-' (a throwaway end user) requires --simulate");
+if (!process.argv[2]) throw new Error('missing the user keypair path (or - for a throwaway user, without --send)');
+if (process.argv[2] === '-' && SEND) throw new Error("'-' (a throwaway end user) cannot --send");
+if (expiresArg !== null) {
+  const expiry = Date.parse(expiresArg);
+  if (Number.isNaN(expiry)) throw new Error(`--quote-expires: not a date: ${expiresArg}`);
+  if (expiry <= Date.now())
+    throw new Error(`the quote expired at ${expiresArg}: run devnet:quote again for fresh amounts`);
+}
 // Default: 1 USDC to the recipient, 1.5% merchant reward, 0.1% insurance (6 decimals).
 const parseAmounts = (arg) => {
   const parts = arg.split(',');
@@ -87,6 +105,8 @@ const parseAmounts = (arg) => {
   const [recipient, reward, insurance] = parts.map(BigInt);
   // The program's lock rules: recipient >= 1 USDC, reward <= 3% and insurance <= 0.5% of it.
   if (recipient < 1_000_000n) throw new Error('--amounts: the escrow minimum is 1 USDC (1000000)');
+  // Guards against a typo in base units; demo orders are a few USDC.
+  if (recipient > 1_000_000_000n) throw new Error('--amounts: above the 1000 USDC demo cap');
   if (reward * 10_000n > recipient * 300n)
     throw new Error('--amounts: reward above 3% of recipient');
   if (insurance * 10_000n > recipient * 50n)
@@ -96,15 +116,27 @@ const parseAmounts = (arg) => {
 const [RECIPIENT_AMOUNT, REWARD, INSURANCE] = amountsArg
   ? parseAmounts(amountsArg)
   : [1_000_000n, 15_000n, 1_000n];
-console.log(
-  `amounts (base units): recipient ${RECIPIENT_AMOUNT}, reward ${REWARD}, insurance ${INSURANCE}, ` +
-    `locked ${RECIPIENT_AMOUNT + REWARD + INSURANCE}`,
-);
 // Keypairs are read only after every argument is valid.
 // The deployer plays the merchant and also holds the admin / arbiter / operator roles on devnet.
 const merchant = await loadSigner(`${homedir()}/.config/solana/deployer.json`);
 const user =
   process.argv[2] === '-' ? await generateKeyPairSigner() : await loadSigner(process.argv[2]);
+
+// Everything a transaction will touch, printed before anything is simulated or sent.
+console.log(
+  [
+    `cluster: devnet (${RPC_URL})`,
+    `program: ${KALEA_ESCROW_PROGRAM_ADDRESS}`,
+    `mint: ${MINT} (USDC, 6 decimals)`,
+    `merchant (fee payer): ${merchant.address}`,
+    `end user: ${user.address}${process.argv[2] === '-' ? ' (throwaway)' : ''}`,
+    `flows: ${flows.join(' ')}`,
+    `amounts per order (base units): recipient ${RECIPIENT_AMOUNT}, reward ${REWARD}, ` +
+      `insurance ${INSURANCE}, locked ${RECIPIENT_AMOUNT + REWARD + INSURANCE}`,
+    `quote expires: ${expiresArg ?? 'not given'}`,
+    `mode: ${SEND ? 'SEND to devnet' : 'simulate the first lock only, send nothing (add --send to submit)'}`,
+  ].join('\n'),
+);
 
 const ata = async (owner) =>
   (

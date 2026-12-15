@@ -95,15 +95,17 @@ cd scripts
 node read.mjs [order...]       # read-only: decodes the config and the given orders
 node initialize.mjs            # simulate only; add --send to submit
 node set-vaults.mjs <reward_vault> <insurance_fund>
-node flows.mjs <end-user-keypair.json> buy sell cancel dispute-release dispute-refund expire
+node flows.mjs <end-user-keypair.json> buy sell cancel dispute-release dispute-refund expire --send
 ```
 
-To lock an order priced from a live CoinGecko rate (issue #72), get its amounts from the API and pass them to `flows.mjs`. `--simulate` checks the lock without sending anything. The escrow takes at least 1 USDC to the recipient. `-` in place of the end-user keypair uses a throwaway recipient, so it works only with `--simulate` and a flow where the merchant locks (`buy`, `cancel`, `expire`, `dispute-*`):
+`flows.mjs` sends nothing unless given `--send`. Without it, the script prints the cluster, program, addresses, flows and amounts, simulates the first order's lock and stops.
+
+To lock an order priced from a live CoinGecko rate (issue #72), get its amounts from the API and pass them to `flows.mjs`. The escrow takes at least 1 USDC to the recipient, and the script caps it at 1000 USDC. `--quote-expires` makes the script refuse a quote older than its five-minute validity. `-` in place of the end-user keypair uses a throwaway recipient, so it works only without `--send` and with a flow where the merchant locks (`buy`, `cancel`, `expire`, `dispute-*`):
 
 ```sh
 pnpm --filter @kalea/api devnet:quote BR buy 20 fiat   # needs COINGECKO_API_KEY in apps/api/.env
-node flows.mjs - buy --amounts <recipient>,<reward>,<insurance> --simulate
-node flows.mjs <end-user-keypair.json> buy --amounts <recipient>,<reward>,<insurance>
+node flows.mjs - buy --amounts <recipient>,<reward>,<insurance> --quote-expires <expiresAt>
+node flows.mjs <end-user-keypair.json> buy --amounts <recipient>,<reward>,<insurance> --quote-expires <expiresAt> --send
 ```
 
 The end-user key needs a little SOL (it pays the order rent on a sell) and a USDC token account. Test USDC comes from <https://faucet.circle.com> (Solana Devnet).

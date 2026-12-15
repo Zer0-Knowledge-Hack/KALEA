@@ -1,7 +1,8 @@
 // Prices one order from the live reference rate and prints the Solana escrow amounts for it.
 // Usage: pnpm --filter @kalea/api devnet:quote <country> <buy|sell> <amount> <fiat|usdc> [rail]
 // Example: pnpm --filter @kalea/api devnet:quote BR buy 20 fiat
-// The last line is the `--amounts` argument for programs/solana-escrow/scripts/flows.mjs.
+// The last line holds the `--amounts` and `--quote-expires` arguments for
+// programs/solana-escrow/scripts/flows.mjs.
 import {
   COUNTRIES,
   DEMO_CORRIDOR_PRICING,
@@ -65,6 +66,7 @@ console.log(
       fiatAmount: `${quote.fiatAmount} ${quote.fiatCurrency}`,
       usdcAmount: quote.usdcAmount,
       breakdown: quote.breakdown,
+      expiresAt: quote.expiresAt,
       escrowBaseUnits: Object.fromEntries(
         Object.entries(amounts).map(([k, v]) => [k, v.toString()]),
       ),
@@ -73,4 +75,7 @@ console.log(
     2,
   ),
 );
-console.log(`--amounts ${amounts.recipientAmount},${amounts.reward},${amounts.insurance}`);
+console.log(
+  `--amounts ${amounts.recipientAmount},${amounts.reward},${amounts.insurance} ` +
+    `--quote-expires ${quote.expiresAt}`,
+);
