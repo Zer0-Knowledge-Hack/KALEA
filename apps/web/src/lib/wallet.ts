@@ -18,9 +18,19 @@ export interface WalletState {
 
 const STORAGE_KEY = 'kalea.merchant-session';
 
+type PublicKeyLike = { toString: () => string };
+
+/**
+ * Injected wallet API. Phantom's `connect()` resolves `{ publicKey }` and `signMessage` resolves `{ signature }`;
+ * Solflare exposes `publicKey` on the provider and may resolve a bare signature, so both shapes are accepted.
+ */
 interface SolanaProvider {
-  connect: () => Promise<{ publicKey: { toString: () => string } }>;
-  signMessage: (message: Uint8Array, display?: 'utf8') => Promise<{ signature: Uint8Array }>;
+  publicKey?: PublicKeyLike | null;
+  connect: () => Promise<{ publicKey?: PublicKeyLike } | boolean | void>;
+  signMessage: (
+    message: Uint8Array,
+    display?: 'utf8',
+  ) => Promise<{ signature: Uint8Array } | Uint8Array>;
 }
 
 /** The injected Solana wallet provider (Phantom exposes `window.phantom.solana`, Solflare `window.solflare`). */
@@ -95,12 +105,16 @@ export function useWallet(): WalletState {
       setStatus('connecting');
       const provider = solanaProvider();
       if (!provider) throw new Error('Install a Solana wallet (Phantom or Solflare) to continue');
-      const { publicKey } = await provider.connect();
+      const connected = await provider.connect();
+      const publicKey =
+        (typeof connected === 'object' && connected?.publicKey) || provider.publicKey;
+      if (!publicKey) throw new Error('The wallet did not share a public key');
       const account = publicKey.toString();
 
       setStatus('signing');
       const { message, challenge } = await api.merchant.solanaChallenge(account);
-      const { signature } = await provider.signMessage(new TextEncoder().encode(message), 'utf8');
+      const signed = await provider.signMessage(new TextEncoder().encode(message), 'utf8');
+      const signature = signed instanceof Uint8Array ? signed : signed.signature;
       const next = await api.merchant.solanaToken(challenge, bytesToBase64(signature));
       setSession(next);
       setStatus('ready');

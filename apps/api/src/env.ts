@@ -43,8 +43,21 @@ function coingeckoConfig() {
   return { apiKey, plan } as const;
 }
 
+/** Number of reverse proxies in front of the API (TRUST_PROXY). 0 means X-Forwarded-For is ignored. */
+function trustedProxies(): number {
+  const raw = process.env.TRUST_PROXY?.trim();
+  if (!raw) return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 10)
+    throw new Error(
+      'TRUST_PROXY: expected the number of reverse proxies in front of the API (0-10)',
+    );
+  return n;
+}
+
 export const env = {
   privy,
+  trustedProxies: trustedProxies(),
   port: Number(process.env.PORT ?? 8787),
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
   homeDomain: process.env.HOME_DOMAIN ?? 'localhost',
