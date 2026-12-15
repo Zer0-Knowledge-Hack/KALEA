@@ -6,6 +6,8 @@ import {
   type Integrator,
   type Merchant,
   type Order,
+  type OrderKind,
+  type Quote,
 } from '@kalea/shared';
 
 /** SHA-256 hex digest of an integrator API key. Raw keys are never stored. */
@@ -27,6 +29,15 @@ export interface RewardEntry {
   amountUsdc: number;
   releasedAt: string;
   unlockAt: string;
+}
+
+/** A priced quote waiting for its order. It leaves the store when an order is created from it. */
+export interface StoredQuote extends Quote {
+  id: string;
+  integratorId: string;
+  kind: OrderKind;
+  rateSource: 'coingecko' | 'demo';
+  rateAsOf: string;
 }
 
 export interface StoreSeed {
@@ -51,7 +62,11 @@ export function createStore(seed: Partial<StoreSeed> = {}) {
     pricing: seed.pricing ?? DEMO_CORRIDOR_PRICING,
     integratorKeys: (seed.integratorKeys ?? []).filter((k) => integrators.has(k.integratorId)),
     merchantAccounts: seed.merchantAccounts ?? [],
+    /** Unused quotes by id, oldest first. */
+    quotes: new Map<string, StoredQuote>(),
     orders: new Map<string, Order>(),
+    /** Order created from each used quote, so a repeated request finds the original order. */
+    orderIdByQuote: new Map<string, string>(),
     /** Merchant reward vault (simulation of the Soroban reward vault). */
     rewardVault: [] as RewardEntry[],
     /** Fees debited per integrator on release (fee statement). */

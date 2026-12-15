@@ -148,7 +148,13 @@ export function integratorView(order: Order) {
 
 /** Merchants see exact amounts plus their reward; never the Kalea fee or the integrator's identity. */
 export function merchantView(order: Order) {
-  const { breakdown, integratorId: _integratorId, endUserRef: _endUserRef, ...rest } = order;
+  const {
+    breakdown,
+    quoteId: _quoteId,
+    integratorId: _integratorId,
+    endUserRef: _endUserRef,
+    ...rest
+  } = order;
   return {
     ...rest,
     kind: order.kind ?? 'transfer',

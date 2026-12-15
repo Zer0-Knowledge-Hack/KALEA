@@ -47,6 +47,17 @@ export function setup(overrides: Partial<AppConfig> = {}) {
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
 
+  /** Quotes `input` and creates the order from that quote. Returns the quote's response if quoting fails. */
+  async function placeOrder(
+    { payee, ...input }: { payee?: { qrPayload: string } } & Record<string, unknown>,
+    { key = KEYS.wallet as string, endUserRef = 'user-42' } = {},
+  ) {
+    const quoted = await call('/v1/quotes', { key, body: input });
+    if (quoted.status !== 200) return quoted;
+    const { quote } = await quoted.json();
+    return call('/v1/orders', { key, body: { quoteId: quote.id, endUserRef, payee } });
+  }
+
   async function merchantLogin(kp = merchantKp, signer = kp) {
     const res = await app.request(`/v1/merchants/auth/challenge?account=${kp.publicKey()}`);
     const { transaction, networkPassphrase } = await res.json();
@@ -59,7 +70,7 @@ export function setup(overrides: Partial<AppConfig> = {}) {
     });
   }
 
-  return { app, clock, call, merchantKp, merchantLogin };
+  return { app, clock, call, placeOrder, merchantKp, merchantLogin };
 }
 
 export const buyBo = {

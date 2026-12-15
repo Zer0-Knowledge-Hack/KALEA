@@ -90,6 +90,6 @@ A QR payment is a sell order where the merchant pays a third-party local QR code
 
 ## Rules for every transition
 
-- Amounts are fixed when the order is created and never change afterwards.
+- An order takes its price and amounts from an unexpired quote (valid for five minutes) and they never change afterwards. A quote creates at most one order.
 - Every transition records the actor, timestamp, evidence and, when on-chain, the Stellar transaction hash.
-- Retries are idempotent: repeating a transition returns the same order state.
+- Retries are idempotent: repeating a transition returns the same order state, and repeating an order request with the same quote returns the original order.
