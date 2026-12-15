@@ -178,7 +178,8 @@ export const docsEn = {
     unsupported_country: 'The country has no pricing yet.',
     unsupported_order_kind: '`qr_payment` was requested on a `buy` order.',
     unsupported_rail: 'The rail is not available in that country.',
-    invalid_amount: 'The amount is not a positive, finite number.',
+    invalid_amount:
+      'The amount is not a positive, finite number, or the recipient would get less than 1 USDC.',
     invalid_account: 'The account is not a valid Stellar public key.',
     missing_api_key: 'No API key was sent.',
     invalid_api_key: 'The API key is not recognised.',
@@ -462,6 +463,7 @@ export const docsEn = {
         list: [
           'Bodies are JSON with `Content-Type: application/json`. Amounts are JSON numbers.',
           'USDC amounts use up to 7 decimals. Fiat amounts use the currency’s minor units: 2 decimals, and 0 for CLP.',
+          'The recipient of the USDC must get at least 1 USDC, the minimum of the escrow contracts. On a sell the recipient is the merchant, after the reward and insurance, so the smallest sell is slightly above 1 USDC.',
           'Timestamps are ISO 8601 strings in UTC.',
           'Order ids look like `ord_<uuid>`. Every integrator sees only its own orders.',
           'Lists are not paginated yet.',

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import type { Country, Rail, Side } from '@kalea/shared';
+import { QuoteError, type Country, type Rail, type Side } from '@kalea/shared';
 import type { ComponentChildren } from 'preact';
 import type { Dictionary } from '../../i18n/en';
 import { fill } from '../../i18n/format';
@@ -175,7 +175,15 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
         .catch((e) => {
           if (!cancelled) {
             setQuote(null);
-            setError(e instanceof Error ? e.message : t.unavailable);
+            // Only positive amounts are sent, so here `invalid_amount` means below the order minimum.
+            const code = e instanceof ApiRequestError || e instanceof QuoteError ? e.code : null;
+            setError(
+              code === 'invalid_amount'
+                ? t.tooSmall
+                : e instanceof Error
+                  ? e.message
+                  : t.unavailable,
+            );
           }
         })
         .finally(() => {
