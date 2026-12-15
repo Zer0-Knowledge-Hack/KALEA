@@ -73,6 +73,23 @@ function findMerchantLink(
 }
 
 export function createAuth(store: Store, config: AuthConfig) {
+  // Enforce one linked CAIP-10 account per (merchantId, chain) and unique account ownership.
+  const seenMerchantChains = new Set<string>();
+  const seenAccounts = new Set<AccountRef>();
+  for (const entry of store.merchantAccounts) {
+    const ref = toAccountRef(entry.account, config.defaultChain);
+    const { chain } = parseAccountRef(ref);
+    const merchantChainKey = `${entry.merchantId}:${chain}`;
+    if (seenMerchantChains.has(merchantChainKey)) {
+      throw new Error(`Duplicate merchant account for ${entry.merchantId} on ${chain}`);
+    }
+    if (seenAccounts.has(ref)) {
+      throw new Error(`Duplicate merchant link for account ${ref}`);
+    }
+    seenMerchantChains.add(merchantChainKey);
+    seenAccounts.add(ref);
+  }
+
   function resolveChain(requested?: string): ChainId {
     const chain = requested?.trim() || config.defaultChain;
     if (!isChainId(chain)) throw new ApiError(400, 'unsupported_chain', `Unknown chain: ${chain}`);
@@ -219,5 +236,5 @@ export function createAuth(store: Store, config: AuthConfig) {
       return c.json({ token, account, merchantId: link.merchantId });
     });
 
-  return { requireIntegrator, requireMerchant, requireActor, merchantAuthRoutes };
+  return { requireIntegrator, requireMerchant, requireActor, merchantAuthRoutes, resolveChain };
 }

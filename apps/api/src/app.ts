@@ -11,6 +11,7 @@ import {
   isOrderKindAllowed,
   roundTo,
   selectMerchant,
+  type ChainId,
   type CorridorPricing,
   type Integrator,
   type Order,
@@ -42,12 +43,13 @@ export interface AppConfig
   demoRateLimit: RateLimitConfig;
 }
 
-const corridorsOf = (pricing: CorridorPricing[]) =>
+const corridorsOf = (pricing: CorridorPricing[], chains: ChainId[]) =>
   pricing.map(({ country }) => ({
     country,
     currency: COUNTRY_CATALOG[country].currency,
     fiatDecimals: COUNTRY_CATALOG[country].fiatDecimals,
     rails: COUNTRY_CATALOG[country].rails,
+    chains,
     sides: ['buy', 'sell'],
     orderKinds: { buy: ['transfer'], sell: ['transfer', 'qr_payment'] },
   }));
@@ -56,6 +58,7 @@ const quoteSchema = z.object({
   country: z.enum(COUNTRIES),
   side: z.enum(['buy', 'sell']),
   rail: z.string().min(1),
+  chain: z.string().optional(),
   // Positivity is checked by computeQuote so it surfaces as the shared `invalid_amount` QuoteError.
   amount: z.number(),
   amountIn: z.enum(['fiat', 'usdc']),
@@ -111,6 +114,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     }
     return computeQuote({
       ...input,
+      chain: auth.resolveChain(input.chain),
       pricing,
       integrator,
       rail: input.rail as Rail,
@@ -149,7 +153,9 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   // Fixed demo pricing and a demo integrator so the static web never holds an API key.
   const demo = new Hono<AppEnv>()
     .use('*', rateLimit(config.demoRateLimit, config.now))
-    .get('/corridors', (c) => c.json({ corridors: corridorsOf(DEMO_CORRIDOR_PRICING) }))
+    .get('/corridors', (c) =>
+      c.json({ corridors: corridorsOf(DEMO_CORRIDOR_PRICING, config.chainRegistry.chains()) }),
+    )
     .post('/quote', async (c) => {
       const input = await parseBody(c, quoteSchema);
       // End-user view only: the integrator fee and breakdown stay internal.
@@ -166,7 +172,9 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     .route('/merchants/auth', auth.merchantAuthRoutes)
 
     // ---- Integrator endpoints (API key) ----------------------------------
-    .get('/corridors', requireIntegrator, (c) => c.json({ corridors: corridorsOf(store.pricing) }))
+    .get('/corridors', requireIntegrator, (c) =>
+      c.json({ corridors: corridorsOf(store.pricing, config.chainRegistry.chains()) }),
+    )
     .post('/quotes', requireIntegrator, async (c) => {
       const input = await parseBody(c, quoteSchema);
       const { breakdown, ...q } = quote(integratorOf(c.get('actor')), input);
@@ -187,6 +195,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const merchant = selectMerchant(available, {
         country: q.country,
         rail: q.rail,
+        chain: q.chain,
         usdcAmount: q.breakdown.escrowUsdc,
       });
       if (!merchant)
@@ -211,6 +220,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         integratorId: integrator.id,
         endUserRef,
         merchantId: merchant.id,
+        chain: q.chain,
         side: q.side,
         kind,
         ...(payee ? { payee } : {}),
