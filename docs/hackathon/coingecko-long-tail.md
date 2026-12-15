@@ -31,7 +31,9 @@ The new feature takes the reference rate from CoinGecko for the currencies CoinG
 
 ### In the quote widget
 
-With [#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80) (stacked on [#79](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/79)), the landing page's quote widget shows, under the all-in rate, where the reference rate came from: "Mid-market reference from CoinGecko, updated {time}" with a linked "Powered by CoinGecko", or "Demo reference rate, not live market data" for Bolivia and Peru.
+With [#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80), the landing page's quote widget shows, under the all-in rate, where the reference rate came from: "Mid-market reference from CoinGecko, updated {time}" with a linked "Powered by CoinGecko", or "Demo reference rate, not live market data" for Bolivia and Peru.
+
+The rate is live market data, but the quote is a demo: the API simulates the order lifecycle, the escrow contracts are deployed only on test networks (Solana devnet and Stellar testnet), and no real money moves.
 
 | Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
 | --- | --- | --- |
@@ -102,7 +104,7 @@ cp apps/api/.env.example apps/api/.env
 
 In `apps/api/.env`, set:
 
-- `COINGECKO_API_KEY`: your CoinGecko API key. Never commit it.
+- `COINGECKO_API_KEY`: your CoinGecko API key. `apps/api/.env` is git-ignored: never commit it or paste the key into an issue or PR. Gitleaks scans every PR.
 - `COINGECKO_API_PLAN`: `demo` for a free Demo key, `pro` for a paid or Analyst key.
 
 Then start the API and check the corridors. The API reads `.env` only at startup, so restart it after editing the file.
@@ -114,7 +116,7 @@ curl -s localhost:8787/v1/demo/corridors
 
 BR and MX show `rateSource: coingecko` with CoinGecko's `rateAsOf`; BO and PE show `rateSource: demo`. Without a key, every corridor shows `rateSource: demo` and quotes still return. The demo endpoints need no integrator key; the authenticated `/v1/quotes` and `/v1/orders` need `INTEGRATOR_API_KEYS` (see the [README](../../README.md#local-development)).
 
-Once #79 and #80 are merged, also run `pnpm dev:web` and open http://localhost:3000 to see the labels in the quote widget.
+Once #80 is merged, also run `pnpm dev:web` and open http://localhost:3000 to see the labels in the quote widget.
 
 Tests use a mocked `fetch` and make no network calls:
 
