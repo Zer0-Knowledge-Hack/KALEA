@@ -840,7 +840,7 @@ export const docsPtBr: DocsDictionary = {
       settlementFlow: {
         title: 'Fluxo de liquidação',
         p: [
-          'Hoje a API simula as quatro primeiras etapas. O desenho-alvo mantém a Kalea sem custódia: ela monta as transações, os usuários as assinam e a chain, e não a API, conduz o status.',
+          'Hoje a API simula as quatro primeiras etapas. No desenho-alvo, a Kalea não tem nenhuma chave que possa assinar por um depositante ou um destinatário: ela monta as transações, os usuários as assinam e a chain, e não a API, conduz o status.',
         ],
         steps: [
           {

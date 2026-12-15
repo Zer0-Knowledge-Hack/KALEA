@@ -815,7 +815,7 @@ export const docsEn = {
       settlementFlow: {
         title: 'Settlement flow',
         p: [
-          'Today the API simulates the first four steps. The target design keeps Kalea non-custodial: it builds transactions, users sign them, and the chain, not the API, drives the status.',
+          'Today the API simulates the first four steps. In the target design, Kalea holds no key that can sign for a depositor or recipient: it builds transactions, users sign them, and the chain, not the API, drives the status.',
         ],
         steps: [
           {

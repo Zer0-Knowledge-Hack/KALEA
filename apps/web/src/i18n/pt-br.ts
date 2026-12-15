@@ -13,7 +13,7 @@ export const ptBr: Dictionary = {
     keywords:
       'rampas de stablecoins, on-ramp USDC, API de rampas, pagamentos LATAM, Pix, SPEI, Yape, pagamentos QR, API fiat para USDC',
     description:
-      'Uma única API para rampas de entrada e de saída entre moeda local e stablecoins, e pagamentos via QR na América Latina, com cotações fixas com tudo incluído, trilhos locais e liquidação on-chain. Ao vivo na devnet da Solana e na testnet da Stellar.',
+      'Uma única API para rampas de entrada e de saída entre moeda local e stablecoins, e pagamentos via QR na América Latina, com cotações fixas com tudo incluído, trilhos locais e liquidação on-chain. Contratos de escrow implantados na devnet da Solana e na testnet da Stellar.',
     ogImageAlt: 'Logo da Kalea sobre uma rua em perspectiva',
   },
   nav: {
@@ -226,7 +226,7 @@ export const ptBr: Dictionary = {
     sub: 'Feita para suportar USDC e USDT em blockchains EVM e não EVM.',
     columns: ['País', 'Moeda', 'Trilhos', 'Status'],
     legend:
-      'Ao vivo: corredor de demonstração com preços, liquidado na devnet da Solana e na testnet da Stellar.',
+      'Ao vivo: corredor de demonstração com preços; contratos de escrow na devnet da Solana e na testnet da Stellar.',
     networksLabel: 'Stablecoins e redes',
     live: 'Ao vivo',
     next: 'Em breve',
@@ -292,7 +292,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Quais redes e stablecoins vocês suportam?',
-          a: 'Hoje, USDC na devnet da Solana, onde o programa de escrow está ao vivo, e na testnet da Stellar. A Kalea foi feita para suportar USDC e USDT em redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) e Tron; essas vêm a seguir.',
+          a: 'Hoje, USDC na devnet da Solana, onde o programa de escrow está implantado, e na testnet da Stellar. A Kalea foi feita para suportar USDC e USDT em redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) e Tron; essas vêm a seguir.',
         },
         {
           q: 'Quais países são atendidos?',
@@ -344,7 +344,7 @@ export const ptBr: Dictionary = {
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',
-    status: 'Ao vivo na devnet da Solana e na testnet da Stellar · mais redes em breve',
+    status: 'Escrow na devnet da Solana e na testnet da Stellar · mais redes em breve',
     brand: 'Marca',
     github: 'GitHub',
   },
