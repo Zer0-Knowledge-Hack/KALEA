@@ -52,4 +52,35 @@ Balances from the moment `set_vaults` ran to the end of order 5 (USDC). They rec
 | Reward vault | 0 | 0.06 | 0.03 + 0.015 + 0.015 (orders 0, 1, 3) |
 | Insurance fund | 0 | 0.004 | 0.002 + 0.001 + 0.001 (orders 0, 1, 3) |
 
+## Order priced from a live CoinGecko quote (issue #72)
+
+Date: 2026-12-15 (UTC). The amounts come from `pnpm --filter @kalea/api devnet:quote BR buy 20 fiat` with a CoinGecko key, so the escrow locks USDC priced from the live reference rate:
+
+| Quote field | Value |
+| --- | --- |
+| Corridor | Brazil, buy, 20 BRL in, Pix |
+| Reference rate | USDC/BRL mid 5.78, `rateSource: coingecko`, `rateAsOf` 2026-12-15T18:00:57Z |
+| All-in rate | 5.8956 BRL per USDC |
+| Quote expiry | 2026-12-15T18:06:12Z; `flows.mjs` refuses to lock after it |
+| Escrow amounts (base units) | recipient 3392360, reward 50885, insurance 3392, locked 3446637 |
+
+The end user is a fresh devnet-only test wallet, ALnisLALBdUuCwXRnxN1TuDd6GuNuspPcQH2Eh3DcTqq, with USDC account 2rUQDWLATrUPiyBPvUiCzYqxJ4vVX9gCr9sE5nA49gEZ ([created](https://explorer.solana.com/tx/2u28H1QBuWuDzoW2UM7mLUYvFN6b5dWxcA1PZSkZkwoM7nDnma3185Q3xQAiqQ2i8EXnYjX5cUaHQXm11rzqMUAn?cluster=devnet) with the merchant as fee payer). Every step was simulated before it was sent:
+
+```sh
+node flows.mjs <end-user-keypair.json> buy --amounts 3392360,50885,3392 --quote-expires 2026-12-15T18:06:12.129Z --send
+```
+
+| # | Flow | Order | Transactions |
+| --- | --- | --- | --- |
+| 6 | Buy: merchant locks, end user marks fiat paid, merchant releases | [7qP9r8TG52jetAHjBECDuDa58cKe4irq4ee1rUa59L1u](https://explorer.solana.com/address/7qP9r8TG52jetAHjBECDuDa58cKe4irq4ee1rUa59L1u?cluster=devnet) | [lock](https://explorer.solana.com/tx/5Rg2NGfWun6JwrvLekMDwTNzqAexWAUf1mMxxePCDE91nc2YyXuVuEkDLStewRCV4nA2zJxoYtJFh2BjimA4UEWa?cluster=devnet) · [mark_paid](https://explorer.solana.com/tx/4cotg61LbSUFi1B696odtivCLNf7oTYpXD5WMsjXZ4v2oU1ZfuMVNvamTU4WcwvyFcUjHw2253RXuFwMXu39LS8v?cluster=devnet) · [release](https://explorer.solana.com/tx/55J9vFNJM21b5nGxEvdtCQxveLVLV1fTs7S5cYxmP2gvB16R7ozwY9HVpdciqfKubT6shLkbADRTUpGNUUPd7rz5?cluster=devnet) |
+
+`read.mjs` shows the order as `Released` with the quoted amounts. Balances after it reconcile to the base unit (USDC):
+
+| Account | Before | After | Change |
+| --- | --- | --- | --- |
+| Merchant | 5.95 | 2.503363 | −3.446637 locked |
+| End user (new test wallet) | 0 | 3.39236 | +3.39236 recipient amount |
+| Reward vault | 0.06 | 0.110885 | +0.050885 |
+| Insurance fund | 0.004 | 0.007392 | +0.003392 |
+
 The scripts in [`../scripts`](../scripts) reproduce every step: `initialize.mjs`, `set-vaults.mjs` and `flows.mjs`.
