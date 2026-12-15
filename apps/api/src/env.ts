@@ -1,5 +1,6 @@
 import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk';
-import { hashApiKey } from './auth.js';
+import { importSPKI } from 'jose';
+import { hashApiKey, isSolanaAccount } from './auth.js';
 import type { IntegratorKey, MerchantAccount } from './store.js';
 
 const network = process.env.STELLAR_NETWORK === 'public' ? 'public' : 'testnet';
@@ -22,6 +23,16 @@ function pairs(name: string, check: (value: string) => boolean): [string, string
 
 const MIN_API_KEY_LENGTH = 24;
 
+const privyAppId = process.env.PRIVY_APP_ID?.trim();
+// PEM (SPKI) public key; literal "\n" escapes are allowed so it fits on one .env line. Both values are required together.
+const privyKeyPem = process.env.PRIVY_VERIFICATION_KEY?.replaceAll('\\n', '\n').trim();
+if (Boolean(privyAppId) !== Boolean(privyKeyPem))
+  throw new Error('PRIVY_APP_ID and PRIVY_VERIFICATION_KEY must be set together');
+const privy =
+  privyAppId && privyKeyPem
+    ? { appId: privyAppId, verificationKey: await importSPKI(privyKeyPem, 'ES256') }
+    : undefined;
+
 /** Live USDC reference rates from CoinGecko; null (demo rates only) when no key is set. */
 function coingeckoConfig() {
   const apiKey = process.env.COINGECKO_API_KEY?.trim();
@@ -32,7 +43,42 @@ function coingeckoConfig() {
   return { apiKey, plan } as const;
 }
 
+/** Number of reverse proxies in front of the API (TRUST_PROXY). 0 means X-Forwarded-For is ignored. */
+function trustedProxies(): number {
+  const raw = process.env.TRUST_PROXY?.trim();
+  if (!raw) return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 10)
+    throw new Error(
+      'TRUST_PROXY: expected the number of reverse proxies in front of the API (0-10)',
+    );
+  return n;
+}
+
+const MIN_JWT_SECRET_LENGTH = 32;
+
+/**
+ * Signs merchant sessions and derives the Solana challenge MAC key, so a short secret lets anyone holding one
+ * token guess it offline and forge sessions. A set value must be long; an unset (or blank) one is only allowed
+ * outside production, where it is random per process and sessions end on restart.
+ */
+function jwtSecret(): string {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production')
+      throw new Error(
+        `JWT_SECRET is required in production (at least ${MIN_JWT_SECRET_LENGTH} characters)`,
+      );
+    return crypto.randomUUID() + crypto.randomUUID();
+  }
+  if (secret.length < MIN_JWT_SECRET_LENGTH)
+    throw new Error(`JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters`);
+  return secret;
+}
+
 export const env = {
+  privy,
+  trustedProxies: trustedProxies(),
   port: Number(process.env.PORT ?? 8787),
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
   homeDomain: process.env.HOME_DOMAIN ?? 'localhost',
@@ -42,15 +88,24 @@ export const env = {
   serverKeypair: process.env.SERVER_SIGNING_SECRET
     ? Keypair.fromSecret(process.env.SERVER_SIGNING_SECRET)
     : Keypair.random(),
-  jwtSecret: new TextEncoder().encode(
-    process.env.JWT_SECRET ?? crypto.randomUUID() + crypto.randomUUID(),
-  ),
+  jwtSecret: new TextEncoder().encode(jwtSecret()),
   /** Raw keys are hashed here and never kept in memory. Unset means no integrator can authenticate. */
   integratorKeys: pairs('INTEGRATOR_API_KEYS', (key) => key.length >= MIN_API_KEY_LENGTH).map(
     ([integratorId, key]): IntegratorKey => ({ integratorId, keyHash: hashApiKey(key) }),
   ),
-  merchantAccounts: pairs('MERCHANT_ACCOUNTS', (account) =>
-    StrKey.isValidEd25519PublicKey(account),
-  ).map(([merchantId, account]): MerchantAccount => ({ merchantId, account })),
+  merchantAccounts: pairs('MERCHANT_ACCOUNTS', (account) => StrKey.isValidEd25519PublicKey(account))
+    .map(([merchantId, account]): MerchantAccount => ({ merchantId, account }))
+    // Privy users are linked by their DID (did:privy:...), the stable id inside the verified access token.
+    .concat(
+      pairs('MERCHANT_PRIVY_USERS', (did) => /^did:privy:[A-Za-z0-9]+$/.test(did)).map(
+        ([merchantId, account]): MerchantAccount => ({ merchantId, account }),
+      ),
+    )
+    // Solana wallets (base58 ed25519 public keys) signing in with a message, no third party involved.
+    .concat(
+      pairs('MERCHANT_SOLANA_ACCOUNTS', isSolanaAccount).map(
+        ([merchantId, account]): MerchantAccount => ({ merchantId, account }),
+      ),
+    ),
   coingecko: coingeckoConfig(),
 };

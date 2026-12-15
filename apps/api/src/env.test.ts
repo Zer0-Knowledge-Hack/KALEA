@@ -31,3 +31,25 @@ describe('env.coingecko', () => {
     ).rejects.toThrow('COINGECKO_API_PLAN: expected "demo" or "pro"');
   });
 });
+
+describe('env.jwtSecret', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('rejects a short secret without echoing it', async () => {
+    await expect(loadEnv({ JWT_SECRET: 'hunter2hunter2' })).rejects.toThrow(
+      'JWT_SECRET must be at least 32 characters',
+    );
+  }, 30_000);
+
+  it('accepts a long secret and treats a blank one as unset outside production', async () => {
+    const long = 'x'.repeat(32);
+    expect((await loadEnv({ JWT_SECRET: long })).jwtSecret).toEqual(new TextEncoder().encode(long));
+    expect((await loadEnv({ JWT_SECRET: '   ' })).jwtSecret.length).toBeGreaterThanOrEqual(32);
+  }, 30_000);
+
+  it('is required in production', async () => {
+    await expect(loadEnv({ JWT_SECRET: '', NODE_ENV: 'production' })).rejects.toThrow(
+      'JWT_SECRET is required in production',
+    );
+  }, 30_000);
+});

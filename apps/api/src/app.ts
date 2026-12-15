@@ -43,6 +43,13 @@ export interface AppConfig
   /** Per-IP fixed window shared by the public demo routes. */
   demoRateLimit: RateLimitConfig;
   /**
+   * Reverse proxies in front of the API whose `X-Forwarded-For` entries are trusted (0 = none, use the socket
+   * address). Rate limits key on the client address, so a wrong value lets clients pick their own bucket.
+   */
+  trustedProxies: number;
+  /** Per-IP fixed window for the public merchant sign-in routes. */
+  authRateLimit: RateLimitConfig;
+  /**
    * Mid-market reference rates. The default adapter serves each corridor's configured `midRate` from `pricing`;
    * the public demo routes read their mid rate from the same source.
    */
@@ -93,6 +100,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     ...env,
     now: Date.now,
     demoRateLimit: { limit: 30, windowMs: 60_000 },
+    authRateLimit: { limit: 60, windowMs: 60_000 },
     ...overrides,
   };
   const store = createStore(config);
@@ -176,7 +184,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   // ---- Public demo (no auth, rate limited) ---------------------------------
   // Fixed demo pricing and a demo integrator so the static web never holds an API key.
   const demo = new Hono<AppEnv>()
-    .use('*', rateLimit(config.demoRateLimit, config.now))
+    .use('*', rateLimit(config.demoRateLimit, config.now, config.trustedProxies))
     .get('/corridors', async (c) =>
       c.json({ corridors: await corridorsOf(DEMO_CORRIDOR_PRICING, rates) }),
     )
@@ -194,6 +202,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
 
   const v1 = new Hono<AppEnv>()
     .route('/demo', demo)
+    .use('/merchants/auth/*', rateLimit(config.authRateLimit, config.now, config.trustedProxies))
     .route('/merchants/auth', auth.merchantAuthRoutes)
 
     // ---- Integrator endpoints (API key) ----------------------------------

@@ -21,6 +21,8 @@ export function setup(overrides: Partial<AppConfig> = {}) {
     ],
     merchantAccounts: [{ merchantId: 'mer_andes', account: merchantKp.publicKey() }],
     now: () => clock.now,
+    // Tests send `X-Forwarded-For: <client>, <proxy>`: two proxies in front, so the client is the second from the right.
+    trustedProxies: 2,
     ...overrides,
   });
 
