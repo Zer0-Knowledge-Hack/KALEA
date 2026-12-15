@@ -89,7 +89,7 @@ pnpm dev          # web on :3000, api on :8787
 | `pnpm test` | Runs every package's tests |
 | `pnpm build` | Builds every package |
 
-The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 challenges) and `JWT_SECRET` in `apps/api/.env`. Use testnet keys only.
+The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 challenges) and `JWT_SECRET` (at least 32 random characters, required when `NODE_ENV=production`) in `apps/api/.env`. Use testnet keys only.
 
 Demo credentials use comma-separated `<id>:<value>` pairs:
 

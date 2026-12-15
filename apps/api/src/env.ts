@@ -55,6 +55,27 @@ function trustedProxies(): number {
   return n;
 }
 
+const MIN_JWT_SECRET_LENGTH = 32;
+
+/**
+ * Signs merchant sessions and derives the Solana challenge MAC key, so a short secret lets anyone holding one
+ * token guess it offline and forge sessions. A set value must be long; an unset (or blank) one is only allowed
+ * outside production, where it is random per process and sessions end on restart.
+ */
+function jwtSecret(): string {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production')
+      throw new Error(
+        `JWT_SECRET is required in production (at least ${MIN_JWT_SECRET_LENGTH} characters)`,
+      );
+    return crypto.randomUUID() + crypto.randomUUID();
+  }
+  if (secret.length < MIN_JWT_SECRET_LENGTH)
+    throw new Error(`JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters`);
+  return secret;
+}
+
 export const env = {
   privy,
   trustedProxies: trustedProxies(),
@@ -67,9 +88,7 @@ export const env = {
   serverKeypair: process.env.SERVER_SIGNING_SECRET
     ? Keypair.fromSecret(process.env.SERVER_SIGNING_SECRET)
     : Keypair.random(),
-  jwtSecret: new TextEncoder().encode(
-    process.env.JWT_SECRET ?? crypto.randomUUID() + crypto.randomUUID(),
-  ),
+  jwtSecret: new TextEncoder().encode(jwtSecret()),
   /** Raw keys are hashed here and never kept in memory. Unset means no integrator can authenticate. */
   integratorKeys: pairs('INTEGRATOR_API_KEYS', (key) => key.length >= MIN_API_KEY_LENGTH).map(
     ([integratorId, key]): IntegratorKey => ({ integratorId, keyHash: hashApiKey(key) }),
