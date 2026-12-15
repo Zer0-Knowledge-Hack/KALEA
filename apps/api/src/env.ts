@@ -1,8 +1,12 @@
-import { Keypair, Networks, StrKey } from '@stellar/stellar-sdk';
+import { createStellarAdapter, type StellarChainId } from '@kalea/chain-stellar';
+import { createChainRegistry, type ChainAdapter } from '@kalea/settlement';
+import { isChainId, type ChainId } from '@kalea/shared';
 import { hashApiKey } from './auth.js';
 import type { IntegratorKey, MerchantAccount } from './store.js';
 
 const network = process.env.STELLAR_NETWORK === 'public' ? 'public' : 'testnet';
+const defaultStellarChain: StellarChainId =
+  network === 'public' ? 'stellar:pubnet' : 'stellar:testnet';
 
 /** Parses comma-separated `id:value` pairs, failing fast on malformed entries. */
 function pairs(name: string, check: (value: string) => boolean): [string, string][] {
@@ -20,7 +24,35 @@ function pairs(name: string, check: (value: string) => boolean): [string, string
     });
 }
 
+function parseChains(raw: string | undefined, fallback: ChainId): ChainId[] {
+  if (!raw?.trim()) return [fallback];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      if (!isChainId(entry)) throw new Error(`KALEA_CHAINS: unknown chain "${entry}"`);
+      return entry;
+    });
+}
+
+function buildAdapters(chains: ChainId[], homeDomain: string): ChainAdapter[] {
+  return chains.map((chain) => {
+    if (chain === 'stellar:testnet' || chain === 'stellar:pubnet') {
+      return createStellarAdapter({
+        chain,
+        serverSecret: process.env.SERVER_SIGNING_SECRET,
+        homeDomain,
+      });
+    }
+    throw new Error(`KALEA_CHAINS: no adapter registered for "${chain}"`);
+  });
+}
+
 const MIN_API_KEY_LENGTH = 24;
+const homeDomain = process.env.HOME_DOMAIN ?? 'localhost';
+const enabledChains = parseChains(process.env.KALEA_CHAINS, defaultStellarChain);
+const chainRegistry = createChainRegistry(buildAdapters(enabledChains, homeDomain));
 
 /** Live USDC reference rates from CoinGecko; null (demo rates only) when no key is set. */
 function coingeckoConfig() {
@@ -35,13 +67,11 @@ function coingeckoConfig() {
 export const env = {
   port: Number(process.env.PORT ?? 8787),
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
-  homeDomain: process.env.HOME_DOMAIN ?? 'localhost',
+  homeDomain,
   stellarNetwork: network,
-  networkPassphrase: network === 'public' ? Networks.PUBLIC : Networks.TESTNET,
-  // Dev fallbacks rotate on restart; set both in .env for stable sessions.
-  serverKeypair: process.env.SERVER_SIGNING_SECRET
-    ? Keypair.fromSecret(process.env.SERVER_SIGNING_SECRET)
-    : Keypair.random(),
+  defaultChain: enabledChains[0],
+  chainRegistry,
+  // Dev fallback rotates on restart; set JWT_SECRET in .env for stable sessions.
   jwtSecret: new TextEncoder().encode(
     process.env.JWT_SECRET ?? crypto.randomUUID() + crypto.randomUUID(),
   ),
@@ -50,7 +80,9 @@ export const env = {
     ([integratorId, key]): IntegratorKey => ({ integratorId, keyHash: hashApiKey(key) }),
   ),
   merchantAccounts: pairs('MERCHANT_ACCOUNTS', (account) =>
-    StrKey.isValidEd25519PublicKey(account),
+    chainRegistry
+      .chains()
+      .some((chain) => chainRegistry.get(chain).walletAuth.isValidAccount(account)),
   ).map(([merchantId, account]): MerchantAccount => ({ merchantId, account })),
   coingecko: coingeckoConfig(),
 };

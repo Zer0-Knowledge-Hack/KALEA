@@ -26,12 +26,15 @@ importers:
       '@hono/node-server':
         specifier: ^2.1.6
         version: 2.1.6(hono@4.13.16)
+      '@kalea/chain-stellar':
+        specifier: workspace:*
+        version: link:../../packages/chain-stellar
+      '@kalea/settlement':
+        specifier: workspace:*
+        version: link:../../packages/settlement
       '@kalea/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@stellar/stellar-sdk':
-        specifier: ^17.4.0
-        version: 17.4.0
       hono:
         specifier: ^4.13.16
         version: 4.13.16
@@ -97,6 +100,24 @@ importers:
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
+
+  packages/chain-stellar:
+    dependencies:
+      '@kalea/settlement':
+        specifier: workspace:*
+        version: link:../settlement
+      '@kalea/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@stellar/stellar-sdk':
+        specifier: ^17.4.0
+        version: 17.4.0
+
+  packages/settlement:
+    dependencies:
+      '@kalea/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   packages/shared: {}
 
