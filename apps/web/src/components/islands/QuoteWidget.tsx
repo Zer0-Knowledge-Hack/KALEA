@@ -65,7 +65,6 @@ function rateTime(asOf: string | undefined, intl: string): string | null {
   return at.toLocaleTimeString(intl, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 }
 
-/** Placeholder with the final size of a value, so the card does not shift while a quote loads. */
 /**
  * Shows `children` in the space of the longest of `reserve`. The other strings are laid out invisibly in the
  * same grid cell, so the box keeps its height whichever text is shown (no layout shift while a quote loads).
@@ -93,6 +92,7 @@ const Stack = ({
   </span>
 );
 
+/** Placeholder with the final size of a value, so the card does not shift while a quote loads. */
 const Skeleton = ({ class: c }: { class: string }) => (
   <span
     aria-hidden="true"
