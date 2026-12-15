@@ -1,6 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import type { RateSource } from './rates/port';
+import { createStellarAdapter } from '@kalea/chain-stellar';
+import { createChainRegistry, type WalletAuthPort } from '@kalea/settlement';
+import { DEMO_MERCHANTS, formatAccountRef, type ChainId } from '@kalea/shared';
 import { KEYS, buyBo, sellBo, setup } from './test-helpers';
+
+const SOLANA_DEVNET: ChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
+
+function mockSolanaAuth(): WalletAuthPort {
+  return {
+    chain: SOLANA_DEVNET,
+    isValidAccount: (account) => account.startsWith(`${SOLANA_DEVNET}:`),
+    createChallenge: async (account) => ({
+      chain: SOLANA_DEVNET,
+      account,
+      message: `sign-in:${account}`,
+      expiresAt: '2026-11-08T12:05:00.000Z',
+    }),
+    verifyChallenge: async (signed) =>
+      signed.account ?? formatAccountRef(SOLANA_DEVNET, signed.signedMessage),
+  };
+}
 
 describe('GET /health', () => {
   it('returns ok with the network', async () => {
@@ -44,6 +64,7 @@ describe('GET /v1/corridors', () => {
       currency: 'BOB',
       fiatDecimals: 2,
       rails: ['qr_simple', 'bank_transfer'],
+      chains: ['stellar:testnet'],
       sides: ['buy', 'sell'],
       orderKinds: { buy: ['transfer'], sell: ['transfer', 'qr_payment'] },
       rateSource: 'demo',
@@ -58,6 +79,7 @@ describe('POST /v1/quotes', () => {
     const { quote } = await res.json();
     expect(res.status).toBe(200);
     expect(quote).toEqual({
+      chain: 'stellar:testnet',
       side: 'buy',
       country: 'BO',
       fiatCurrency: 'BOB',
@@ -105,6 +127,34 @@ describe('POST /v1/quotes', () => {
     });
     expect((await malformed.json()).error.code).toBe('invalid_json');
   });
+
+  it('computes quotes in the decimals of the requested chain and rejects disabled chains', async () => {
+    const chainRegistry = createChainRegistry([
+      createStellarAdapter({ chain: 'stellar:testnet', homeDomain: 'localhost' }),
+      { chain: SOLANA_DEVNET, walletAuth: mockSolanaAuth() },
+    ]);
+    const { call } = setup({ chainRegistry });
+
+    const corridorsRes = await call('/v1/corridors', { key: KEYS.wallet });
+    const { corridors } = await corridorsRes.json();
+    expect(corridors[0].chains).toEqual(['stellar:testnet', SOLANA_DEVNET]);
+
+    const solRes = await call('/v1/quotes', {
+      key: KEYS.wallet,
+      body: { ...buyBo, chain: SOLANA_DEVNET, amount: 1000, amountIn: 'fiat' },
+    });
+    expect(solRes.status).toBe(200);
+    const { quote } = await solRes.json();
+    expect(quote.chain).toBe(SOLANA_DEVNET);
+    expect(quote.usdcAmount).toBe(102.124183);
+
+    const bad = await call('/v1/quotes', {
+      key: KEYS.wallet,
+      body: { ...buyBo, chain: 'stellar:pubnet' },
+    });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error.code).toBe('unsupported_chain');
+  });
 });
 
 describe('POST /v1/orders', () => {
@@ -126,6 +176,44 @@ describe('POST /v1/orders', () => {
       await call('/v1/orders', order({ ...buyBo, country: 'BR', rail: 'pix' }))
     ).json();
     expect(br.order.merchantId).toBe('mer_rio');
+    expect(body.order.chain).toBe('stellar:testnet');
+  });
+
+  it('filters merchants by order chain and sets Order.chain at creation', async () => {
+    const chainRegistry = createChainRegistry([
+      createStellarAdapter({ chain: 'stellar:testnet', homeDomain: 'localhost' }),
+      { chain: SOLANA_DEVNET, walletAuth: mockSolanaAuth() },
+    ]);
+    const { call } = setup({
+      chainRegistry,
+      merchants: [
+        ...DEMO_MERCHANTS,
+        {
+          id: 'mer_sol',
+          alias: 'Solana Liquidity',
+          countries: ['BO'],
+          rails: ['qr_simple'],
+          chains: [SOLANA_DEVNET],
+          rating: 4.5,
+          capacityUsdc: 10_000,
+        },
+      ],
+    });
+
+    const solOrder = await call('/v1/orders', order({ ...buyBo, chain: SOLANA_DEVNET }));
+    expect(solOrder.status).toBe(201);
+    expect((await solOrder.json()).order).toMatchObject({
+      chain: SOLANA_DEVNET,
+      merchantId: 'mer_sol',
+    });
+
+    // BR only has mer_rio on stellar:testnet, so Solana should have no merchant capacity.
+    const noCap = await call(
+      '/v1/orders',
+      order({ ...buyBo, country: 'BR', rail: 'pix', chain: SOLANA_DEVNET }),
+    );
+    expect(noCap.status).toBe(409);
+    expect((await noCap.json()).error.code).toBe('no_merchant_capacity');
   });
 
   it('requires a QR payee only for sell qr_payment orders', async () => {
