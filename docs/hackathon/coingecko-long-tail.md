@@ -29,6 +29,14 @@ The new feature takes the reference rate from CoinGecko for the currencies CoinG
 - **Degraded mode:** when BRL or MXN has no accepted rate, a quote or order for that corridor on the authenticated integrator endpoints `/v1/quotes` and `/v1/orders` answers `503 reference_rate_unavailable` instead of pricing on the demo constant, and no order is created. `/v1/corridors` and the public `/v1/demo/*` endpoints keep answering, labelled `rateSource: demo`.
 - **Labelled responses:** every priced response and every corridor carries `rateSource` (`coingecko` or `demo`) and `rateAsOf`, and orders store both, so an integrator can tell which rate an order was priced on.
 
+### In the quote widget
+
+With [#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80) (stacked on [#79](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/79)), the landing page's quote widget shows, under the all-in rate, where the reference rate came from: "Mid-market reference from CoinGecko, updated {time}" with a linked "Powered by CoinGecko", or "Demo reference rate, not live market data" for Bolivia and Peru.
+
+| Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
+| --- | --- | --- |
+| ![Quote widget for Brazil with the CoinGecko reference rate](../screenshots/coingecko-rate/br-coingecko-en.png) | ![Quote widget for Mexico in Spanish with the CoinGecko reference rate](../screenshots/coingecko-rate/mx-coingecko-es.png) | ![Quote widget for Bolivia labelled with a demo reference rate](../screenshots/coingecko-rate/bo-demo-en.png) |
+
 The vendor stays behind a port. `apps/api/src/rates/port.ts` defines `RateSource`; `static.ts` serves the demo constants (the default, so tests stay deterministic); `coingecko.ts` is the CoinGecko adapter; only `apps/api/src/index.ts` chooses it, and only when `COINGECKO_API_KEY` is set. The pricing model itself (`computeQuote`, spreads, reward and insurance) is unchanged; only its `midRate` input is live.
 
 ### Example
@@ -76,7 +84,7 @@ The escrow is not wired into the API yet: the API still runs the order lifecycle
 
 | Area | Work |
 | --- | --- |
-| Reference rates (this feature) | `RateSource` port and static adapter ([#74](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/74)); CoinGecko adapter, `rateSource` and `rateAsOf` fields, and the 503 when degraded ([#75](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/75)) |
+| Reference rates (this feature) | `RateSource` port and static adapter ([#74](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/74)); CoinGecko adapter, `rateSource` and `rateAsOf` fields, and the 503 when degraded ([#75](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/75)); the rate source and CoinGecko attribution in the web quote widget ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)) |
 | Multichain architecture | ADR 0001: settlement through ports and chain adapters ([#50](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/50), [#67](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/67)) |
 | Solana escrow | LiteSVM lifecycle tests ([#54](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/54), [#69](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/69)); IDL and a Codama-generated `@solana/kit` client ([#57](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/57)); a Docker toolchain that reproduces the deployed program ([#58](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/58)) |
 | Security and CI | Issue gate, merge queue and Rust dependency audit ([#59](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/59)); Gitleaks rules for Solana keypairs ([#71](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/71)) |
@@ -105,6 +113,8 @@ curl -s localhost:8787/v1/demo/corridors
 ```
 
 BR and MX show `rateSource: coingecko` with CoinGecko's `rateAsOf`; BO and PE show `rateSource: demo`. Without a key, every corridor shows `rateSource: demo` and quotes still return. The demo endpoints need no integrator key; the authenticated `/v1/quotes` and `/v1/orders` need `INTEGRATOR_API_KEYS` (see the [README](../../README.md#local-development)).
+
+Once #79 and #80 are merged, also run `pnpm dev:web` and open http://localhost:3000 to see the labels in the quote widget.
 
 Tests use a mocked `fetch` and make no network calls:
 
