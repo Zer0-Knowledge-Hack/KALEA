@@ -210,6 +210,7 @@ export const en = {
     none: 'None',
     amountIn: 'Amount in {currency}',
     invalid: 'Enter a valid amount.',
+    tooSmall: 'Amount too small: an order must deliver at least 1 USDC. Enter a larger amount.',
     unavailable: 'Quote unavailable',
     rateLimited: 'Too many quotes in a short time, showing local demo pricing.',
     sourceLive: 'Live quote · testnet demo API',

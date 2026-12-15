@@ -50,8 +50,6 @@ const quote = computeQuote({
   now: Date.now(),
 });
 const amounts = escrowAmounts(quote);
-if (amounts.recipientAmount < 1_000_000n)
-  throw new Error('The escrow minimum is 1 USDC to the recipient: quote a larger amount.');
 
 console.log(
   JSON.stringify(
