@@ -117,7 +117,7 @@ curl -s localhost:8787/v1/demo/corridors
 
 BR and MX show `rateSource: coingecko` with CoinGecko's `rateAsOf`; BO and PE show `rateSource: demo`. Without a key, every corridor shows `rateSource: demo` and quotes still return. The demo endpoints need no integrator key; the authenticated `/v1/quotes` and `/v1/orders` need `INTEGRATOR_API_KEYS` (see the [README](../../README.md#local-development)).
 
-Once #80 is merged, also run `pnpm dev:web` and open http://localhost:3000 to see the labels in the quote widget.
+With the API running, also run `pnpm dev:web` and open http://localhost:3000 to see the labels in the quote widget.
 
 Tests use a mocked `fetch` and make no network calls:
 
