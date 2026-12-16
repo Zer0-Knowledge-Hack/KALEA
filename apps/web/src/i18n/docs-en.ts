@@ -92,6 +92,8 @@ export const docsEn = {
       'Opaque reference to your end user (1 to 128 characters). Kalea never interprets it.',
     payee:
       'Required when `kind` is `qr_payment` and not allowed otherwise. Object with `qrPayload`, the third-party QR to pay (1 to 2048 characters).',
+    'Idempotency-Key':
+      'Opaque key (1 to 255 visible ASCII characters) used to retry `POST /v1/orders` safely. Repeating the same key and body returns the original order; reusing the key with a different body answers 409 `idempotency_key_conflict`. Keys are scoped to your integrator.',
     type: 'The status to move the order to. Allowed values depend on who calls and on the order side; see the lifecycle rules.',
     account: 'Stellar public key (G…) of the merchant that wants to sign in.',
     transaction:
@@ -125,7 +127,7 @@ export const docsEn = {
     createOrder: {
       summary: 'Create an order',
       purpose:
-        'Quotes again with the current rate, picks the best-rated merchant with enough free capacity, checks that your available prefunded balance covers the fee, and creates the order in `created` status. Amounts are fixed from here on.',
+        'Quotes again with the current rate, picks the best-rated merchant with enough free capacity, checks that your available prefunded balance covers the fee, and creates the order in `created` status. Amounts are fixed from here on. Send an optional `Idempotency-Key` header to retry safely: the same key and body returns the original order without creating another, and the same key with a different body answers 409 `idempotency_key_conflict`.',
     },
     listOrders: {
       summary: 'List your orders',
@@ -175,6 +177,8 @@ export const docsEn = {
   errors: {
     invalid_json: 'The body is not valid JSON.',
     invalid_request: 'A field is missing or has the wrong type. The message names the field.',
+    invalid_idempotency_key:
+      'The `Idempotency-Key` header is empty or not 1 to 255 visible ASCII characters.',
     unsupported_country: 'The country has no pricing yet.',
     unsupported_order_kind: '`qr_payment` was requested on a `buy` order.',
     unsupported_rail: 'The rail is not available in that country.',
@@ -193,6 +197,8 @@ export const docsEn = {
     order_not_found: 'The order does not exist or belongs to someone else.',
     not_found: 'The route does not exist.',
     invalid_transition: 'The order cannot move from its current status to the requested one.',
+    idempotency_key_conflict:
+      'The `Idempotency-Key` was already used with a different request body.',
     no_merchant_capacity: 'No merchant serves that country and rail with enough free capacity.',
     rate_limited:
       'Too many requests from this IP. Wait for the number of seconds in the `Retry-After` header.',
@@ -465,7 +471,7 @@ export const docsEn = {
           'Timestamps are ISO 8601 strings in UTC.',
           'Order ids look like `ord_<uuid>`. Every integrator sees only its own orders.',
           'Lists are not paginated yet.',
-          'CORS allows a single configured origin and the headers `Authorization`, `Content-Type` and `X-API-Key`.',
+          'CORS allows a single configured origin and the headers `Authorization`, `Content-Type`, `Idempotency-Key` and `X-API-Key`.',
         ],
       },
       errors: {
@@ -580,7 +586,7 @@ export const docsEn = {
         id: 'integration',
         title: 'Integration considerations',
         list: [
-          'Idempotency: repeating the transition that produced an order’s current status is safe and returns the order unchanged. `POST /v1/orders` has no idempotency key, so a retry after a network failure can create a second order. Before retrying, list your orders and look for your `endUserRef`.',
+          'Idempotency: `POST /v1/orders` accepts an `Idempotency-Key` header. Send the same key and body on a retry to get the original order back without creating another; reusing the key with a different body answers 409 `idempotency_key_conflict`. Lifecycle transitions are also idempotent: repeating the transition that produced an order’s current status returns the order unchanged.',
           'Retries: retry 429 after `Retry-After`, and 503 after a short delay with backoff. Do not retry other 4xx errors without changing the request.',
           'Webhooks: not implemented. Poll `GET /v1/orders/{id}` to follow an order.',
           'Pagination: not implemented. `GET /v1/orders` returns all of your orders.',
@@ -607,7 +613,7 @@ export const docsEn = {
         checklist: [
           'The API key is stored as a secret and never sent to a browser.',
           'Every call handles the error codes listed in the API reference.',
-          'Order creation is protected against duplicates on your side.',
+          'Order retries reuse the same `Idempotency-Key` and request body.',
           'You poll order status and handle every terminal status: released, cancelled and expired.',
           'You show your end users only the all-in price and exact amounts.',
           'You know that settlement is simulated by the API and that contracts are unaudited test deployments.',
@@ -734,7 +740,7 @@ export const docsEn = {
       persistence: {
         title: 'Persistence',
         p: [
-          'There is no database. Integrators, merchants, orders, the fee ledger and the simulated reward vault live in memory and disappear when the process restarts. The rate limiter and the used sign-in nonces are also per process.',
+          'There is no database. Integrators, merchants, orders, the fee ledger and the simulated reward vault live in memory and disappear when the process restarts. The rate limiter, the used sign-in nonces and order idempotency keys are also per process.',
           'On-chain state, once connected, will live in the escrow accounts of each network.',
         ],
       },
@@ -949,7 +955,7 @@ export const docsEn = {
         'The order lifecycle is a simulation: the API does not call the escrow contracts yet and escrow ids are synthetic.',
         'State lives in memory. Restarting the API loses orders, balances and rewards.',
         'There is no balance top-up endpoint; balances come from the demo configuration.',
-        'No webhooks, no SDK, no idempotency key on order creation and no pagination.',
+        'No webhooks, no SDK and no pagination.',
         'Disputes cannot be resolved through the API, and who resolves them is still an open product decision.',
         'Integrator routes are not rate limited and there is no request body size limit.',
         'Contracts are unaudited. The Stellar deployment predates the review fixes.',

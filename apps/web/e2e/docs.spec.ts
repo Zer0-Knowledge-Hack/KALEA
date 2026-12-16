@@ -95,9 +95,14 @@ test.describe('Documentation page', () => {
     await expect(results.locator('a').first()).toContainText('/cancel');
   });
 
-  test('does not document features the API lacks', async ({ page }) => {
+  test('documents the idempotency key and does not document features the API lacks', async ({
+    page,
+  }) => {
     await page.goto('/docs/');
-    expect(await page.locator('main').innerText()).not.toMatch(/Idempotency-Key/i);
+    const createOrder = page.locator('#ep-createOrder');
+    await createOrder.locator('summary').click();
+    await expect(createOrder).toContainText('Idempotency-Key');
+    await expect(createOrder).toContainText('idempotency_key_conflict');
     await expect(page.locator('#api-sdk')).toContainText(
       'Webhooks are planned and not implemented',
     );

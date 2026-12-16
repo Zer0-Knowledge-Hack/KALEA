@@ -90,6 +90,8 @@ export const docsPtBr: DocsDictionary = {
       'Referência opaca ao seu usuário final (1 a 128 caracteres). A Kalea nunca a interpreta.',
     payee:
       'Obrigatório quando `kind` é `qr_payment` e não permitido nos demais casos. Objeto com `qrPayload`, o QR de terceiros a pagar (1 a 2048 caracteres).',
+    'Idempotency-Key':
+      'Chave opaca (1 a 255 caracteres ASCII visíveis) para repetir `POST /v1/orders` com segurança. Repetir a mesma chave e corpo devolve a ordem original; reutilizar a chave com outro corpo responde 409 `idempotency_key_conflict`. As chaves são limitadas ao seu integrador.',
     type: 'O status para o qual a ordem passa. Os valores permitidos dependem de quem chama e do lado da ordem; veja as regras do ciclo de vida.',
     account: 'Chave pública Stellar (G…) do merchant que quer fazer login.',
     transaction:
@@ -124,7 +126,7 @@ export const docsPtBr: DocsDictionary = {
     createOrder: {
       summary: 'Criar uma ordem',
       purpose:
-        'Cota de novo com a taxa atual, escolhe o merchant mais bem avaliado com capacidade livre suficiente, verifica se seu saldo pré-financiado disponível cobre a tarifa e cria a ordem em `created`. Os valores ficam fixos a partir daí.',
+        'Cota de novo com a taxa atual, escolhe o merchant mais bem avaliado com capacidade livre suficiente, verifica se seu saldo pré-financiado disponível cobre a tarifa e cria a ordem em `created`. Os valores ficam fixos a partir daí. Envie um cabeçalho `Idempotency-Key` opcional para repetir com segurança: a mesma chave e corpo devolve a ordem original sem criar outra, e a mesma chave com outro corpo responde 409 `idempotency_key_conflict`.',
     },
     listOrders: {
       summary: 'Listar suas ordens',
@@ -174,6 +176,8 @@ export const docsPtBr: DocsDictionary = {
   errors: {
     invalid_json: 'O corpo não é um JSON válido.',
     invalid_request: 'Falta um campo ou ele tem o tipo errado. A mensagem informa o campo.',
+    invalid_idempotency_key:
+      'O cabeçalho `Idempotency-Key` está vazio ou não tem de 1 a 255 caracteres ASCII visíveis.',
     unsupported_country: 'O país ainda não tem preços.',
     unsupported_order_kind: '`qr_payment` foi pedido em uma ordem `buy`.',
     unsupported_rail: 'O trilho não está disponível nesse país.',
@@ -193,6 +197,8 @@ export const docsPtBr: DocsDictionary = {
     order_not_found: 'A ordem não existe ou pertence a outro integrador.',
     not_found: 'A rota não existe.',
     invalid_transition: 'A ordem não pode passar do status atual para o solicitado.',
+    idempotency_key_conflict:
+      'O `Idempotency-Key` já foi usado com um corpo de requisição diferente.',
     no_merchant_capacity:
       'Nenhum merchant atende esse país e trilho com capacidade livre suficiente.',
     rate_limited:
@@ -479,7 +485,7 @@ export const docsPtBr: DocsDictionary = {
           'Os carimbos de data e hora são strings ISO 8601 em UTC.',
           'Os ids de ordem têm a forma `ord_<uuid>`. Cada integrador vê apenas as próprias ordens.',
           'As listas ainda não são paginadas.',
-          'O CORS permite uma única origem configurada e os cabeçalhos `Authorization`, `Content-Type` e `X-API-Key`.',
+          'O CORS permite uma única origem configurada e os cabeçalhos `Authorization`, `Content-Type`, `Idempotency-Key` e `X-API-Key`.',
         ],
       },
       errors: {
@@ -594,7 +600,7 @@ export const docsPtBr: DocsDictionary = {
         id: 'integration',
         title: 'Considerações de integração',
         list: [
-          'Idempotência: repetir a transição que produziu o status atual de uma ordem é seguro e devolve a ordem sem alteração. `POST /v1/orders` não tem chave de idempotência, então uma nova tentativa após uma falha de rede pode criar uma segunda ordem. Antes de tentar de novo, liste suas ordens e procure seu `endUserRef`.',
+          'Idempotência: `POST /v1/orders` aceita um cabeçalho `Idempotency-Key`. Envie a mesma chave e corpo em uma nova tentativa para receber a ordem original sem criar outra; reutilizar a chave com outro corpo responde 409 `idempotency_key_conflict`. As transições do ciclo de vida também são idempotentes: repetir a transição que produziu o status atual de uma ordem devolve a ordem sem alteração.',
           'Novas tentativas: repita 429 após `Retry-After` e 503 após uma breve espera com backoff. Não repita outros erros 4xx sem alterar a requisição.',
           'Webhooks: não implementados. Consulte `GET /v1/orders/{id}` para acompanhar uma ordem.',
           'Paginação: não implementada. `GET /v1/orders` devolve todas as suas ordens.',
@@ -621,7 +627,7 @@ export const docsPtBr: DocsDictionary = {
         checklist: [
           'A API key é guardada como segredo e nunca enviada a um navegador.',
           'Cada chamada trata os códigos de erro da referência da API.',
-          'A criação de ordens é protegida contra duplicidade do seu lado.',
+          'Novas tentativas de ordem reutilizam o mesmo `Idempotency-Key` e corpo de requisição.',
           'Você consulta o status da ordem e trata cada status terminal: released, cancelled e expired.',
           'Você mostra aos usuários finais apenas o preço all-in e os valores exatos.',
           'Você sabe que a API simula a liquidação e que os contratos são implantações de teste sem auditoria.',
@@ -752,7 +758,7 @@ export const docsPtBr: DocsDictionary = {
       persistence: {
         title: 'Persistência',
         p: [
-          'Não há banco de dados. Integradores, merchants, ordens, o livro de tarifas e o cofre de recompensas simulado vivem em memória e desaparecem quando o processo reinicia. O limitador de taxa e os nonces de login usados também são por processo.',
+          'Não há banco de dados. Integradores, merchants, ordens, o livro de tarifas e o cofre de recompensas simulado vivem em memória e desaparecem quando o processo reinicia. O limitador de taxa, os nonces de login usados e as chaves de idempotência de ordens também são por processo.',
           'O estado on-chain, depois de conectado, viverá nas contas de escrow de cada rede.',
         ],
       },
@@ -978,7 +984,7 @@ export const docsPtBr: DocsDictionary = {
         'O ciclo de vida da ordem é uma simulação: a API ainda não chama os contratos de escrow e os ids de escrow são sintéticos.',
         'O estado fica em memória. Reiniciar a API perde ordens, saldos e recompensas.',
         'Não há endpoint para recarregar saldo; os saldos vêm da configuração demo.',
-        'Não há webhooks, SDK, chave de idempotência na criação de ordens nem paginação.',
+        'Não há webhooks, SDK nem paginação.',
         'Disputas não podem ser resolvidas pela API e quem as resolve ainda é uma decisão de produto em aberto.',
         'As rotas de integradores não têm limite de taxa nem há limite de tamanho do corpo.',
         'Os contratos não foram auditados. A implantação na Stellar é anterior às correções da revisão.',

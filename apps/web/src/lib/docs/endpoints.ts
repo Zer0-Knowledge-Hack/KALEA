@@ -12,6 +12,11 @@ export interface Param {
   type: string;
   required: boolean;
 }
+export interface HeaderParam {
+  name: string;
+  example: string;
+  required: boolean;
+}
 export interface Endpoint {
   id: string;
   group: Group;
@@ -19,6 +24,8 @@ export interface Endpoint {
   path: string;
   auth: Auth;
   rateLimited?: 'demo' | 'auth';
+  /** Additional request headers beyond authentication and Content-Type. */
+  headers?: HeaderParam[];
   pathParams?: Param[];
   query?: Param[];
   body?: Param[];
@@ -142,6 +149,7 @@ export const ENDPOINTS: Endpoint[] = [
       { name: 'endUserRef', type: 'string (1–128)', required: true },
       { name: 'payee', type: '{ qrPayload: string (1–2048) }', required: false },
     ],
+    headers: [{ name: 'Idempotency-Key', example: '<idempotency_key>', required: false }],
     request: { ...quoteRequest, endUserRef: 'user_8841' },
     response: s('createOrder'),
     statuses: [
@@ -151,6 +159,7 @@ export const ENDPOINTS: Endpoint[] = [
         errors: [
           'invalid_json',
           'invalid_request',
+          'invalid_idempotency_key',
           'unsupported_country',
           'unsupported_order_kind',
           'unsupported_rail',
@@ -159,7 +168,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
       { code: 402, errors: ['insufficient_balance'] },
-      { code: 409, errors: ['no_merchant_capacity'] },
+      { code: 409, errors: ['idempotency_key_conflict', 'no_merchant_capacity'] },
       { code: 503, errors: ['reference_rate_unavailable'] },
     ],
   },
@@ -305,6 +314,7 @@ export const ERROR_SAMPLES = {
 export const ERROR_CODES: { code: string; status: number }[] = [
   { code: 'invalid_json', status: 400 },
   { code: 'invalid_request', status: 400 },
+  { code: 'invalid_idempotency_key', status: 400 },
   { code: 'unsupported_country', status: 400 },
   { code: 'unsupported_order_kind', status: 400 },
   { code: 'unsupported_rail', status: 400 },
@@ -322,6 +332,7 @@ export const ERROR_CODES: { code: string; status: number }[] = [
   { code: 'order_not_found', status: 404 },
   { code: 'not_found', status: 404 },
   { code: 'invalid_transition', status: 409 },
+  { code: 'idempotency_key_conflict', status: 409 },
   { code: 'no_merchant_capacity', status: 409 },
   { code: 'rate_limited', status: 429 },
   { code: 'internal_error', status: 500 },
