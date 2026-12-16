@@ -43,7 +43,7 @@ cargo build-sbf
 solana program deploy target/deploy/kalea_escrow.so --program-id ~/.config/solana/kalea-program.json
 ```
 
-Keypair files stay outside the repo. `.gitignore` here excludes `target/`, `node_modules/` and every JSON file except the npm manifests, `package-lock.json`, `client/tsconfig.json` and the IDL.
+Keypair files stay outside the repo. The root `.gitignore` ignores common keypair paths repo-wide (`id.json`, `*keypair*.json`, `keypairs/`, `**/.config/solana/`), and Gitleaks detects keypair JSON arrays anywhere with the `solana-keypair-json` rule in `.gitleaks.toml`. This folder only ignores `target/` and `node_modules/`.
 
 ## IDL and client
 
