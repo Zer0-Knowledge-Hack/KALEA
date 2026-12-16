@@ -1,10 +1,26 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 async function loadEnv(vars: Record<string, string | undefined>) {
   vi.resetModules();
   for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value);
   return (await import('./env.js')).env;
 }
+
+// `env.ts` imports the Stellar SDK, jose and auth at module scope. The first dynamic import in
+// this file pays Vite's cold transform cost (seconds on Windows) inside the first test's default
+// 5 s timeout; later imports reuse the transform cache. Warm it once with its own budget.
+beforeAll(async () => {
+  for (const name of [
+    'PRIVY_APP_ID',
+    'PRIVY_VERIFICATION_KEY',
+    'JWT_SECRET',
+    'COINGECKO_API_KEY',
+    'COINGECKO_API_PLAN',
+  ])
+    vi.stubEnv(name, '');
+  await import('./env.js');
+  vi.unstubAllEnvs();
+}, 30_000);
 
 describe('env.coingecko', () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -14,7 +30,7 @@ describe('env.coingecko', () => {
       (await loadEnv({ COINGECKO_API_KEY: '', COINGECKO_API_PLAN: 'pro' })).coingecko,
     ).toBeNull();
     expect((await loadEnv({ COINGECKO_API_KEY: '   ' })).coingecko).toBeNull();
-  });
+  }, 30_000);
 
   it('defaults an empty plan to demo and normalizes case and spaces', async () => {
     expect(
