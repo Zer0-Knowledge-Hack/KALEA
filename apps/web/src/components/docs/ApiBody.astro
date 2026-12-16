@@ -55,6 +55,12 @@ const headersFor = (e: Endpoint) => {
   if (e.auth === 'merchant')
     rows.push(['`Authorization`', '`Bearer <merchant_token>`', d.authLabels.merchant]);
   if (e.request !== undefined) rows.push(['`Content-Type`', '`application/json`', ui.required]);
+  for (const h of e.headers ?? [])
+    rows.push([
+      `\`${h.name}\``,
+      `\`${h.example}\``,
+      `${h.required ? '' : `${ui.optional}. `}${d.params[h.name as keyof typeof d.params] ?? ''}`,
+    ]);
   return rows;
 };
 const statusRows = (e: Endpoint) =>

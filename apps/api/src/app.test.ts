@@ -177,6 +177,126 @@ describe('POST /v1/orders', () => {
   });
 });
 
+describe('POST /v1/orders idempotency', () => {
+  const withKey = (key: string, body: object = buyBo, apiKey: string = KEYS.wallet) => ({
+    key: apiKey,
+    body: { endUserRef: 'user-42', ...body },
+    headers: { 'Idempotency-Key': key },
+  });
+
+  it('returns the original order for the same key and body without pricing or creating again', async () => {
+    let rateCalls = 0;
+    const rates: RateSource = {
+      get: async () => ({
+        midRate: rateCalls++ === 0 ? 10 : 11,
+        source: 'coingecko',
+        asOf: '2026-11-08T12:00:00.000Z',
+        degraded: false,
+      }),
+    };
+    const { call } = setup({ rates });
+    const first = await call('/v1/orders', withKey('order-1'));
+    expect(first.status).toBe(201);
+    const original = await first.json();
+    const replay = await call('/v1/orders', withKey('order-1'));
+    expect(replay.status).toBe(201);
+    expect(await replay.json()).toEqual(original);
+    expect(rateCalls).toBe(1);
+    const { orders } = await (await call('/v1/orders', { key: KEYS.wallet })).json();
+    expect(orders).toHaveLength(1);
+    expect(orders[0].id).toBe(original.order.id);
+  });
+
+  it('rejects the same key with a different body and creates no second order', async () => {
+    const { call } = setup();
+    const first = await call('/v1/orders', withKey('order-body'));
+    const created = (await first.json()).order;
+    const conflict = await call('/v1/orders', withKey('order-body', { ...buyBo, amount: 101 }));
+    expect(conflict.status).toBe(409);
+    expect((await conflict.json()).error.code).toBe('idempotency_key_conflict');
+    const { orders } = await (await call('/v1/orders', { key: KEYS.wallet })).json();
+    expect(orders.map((o: { id: string }) => o.id)).toEqual([created.id]);
+  });
+
+  it('scopes keys to the integrator', async () => {
+    const { call } = setup();
+    const wallet = await call('/v1/orders', withKey('shared-key', buyBo, KEYS.wallet));
+    const payments = await call('/v1/orders', withKey('shared-key', buyBo, KEYS.payments));
+    expect(wallet.status).toBe(201);
+    expect(payments.status).toBe(201);
+    const walletOrder = (await wallet.json()).order;
+    const paymentsOrder = (await payments.json()).order;
+    expect(walletOrder.id).not.toBe(paymentsOrder.id);
+    const replay = await call('/v1/orders', withKey('shared-key', buyBo, KEYS.wallet));
+    expect((await replay.json()).order.id).toBe(walletOrder.id);
+  });
+
+  it('creates a single order for concurrent requests with the same key', async () => {
+    let rateCalls = 0;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const rates: RateSource = {
+      get: async () => {
+        rateCalls++;
+        markStarted();
+        await gate;
+        return {
+          midRate: 10,
+          source: 'coingecko',
+          asOf: '2026-11-08T12:00:00.000Z',
+          degraded: false,
+        };
+      },
+    };
+    const { call } = setup({ rates });
+    const request = () => call('/v1/orders', withKey('concurrent-key'));
+    const first = request();
+    const second = request();
+    await started;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    const [r1, r2] = await Promise.all([first, second]);
+    expect([r1.status, r2.status]).toEqual([201, 201]);
+    const [o1, o2] = [(await r1.json()).order, (await r2.json()).order];
+    expect(o1.id).toBe(o2.id);
+    expect(rateCalls).toBe(1);
+    const { orders } = await (await call('/v1/orders', { key: KEYS.wallet })).json();
+    expect(orders).toHaveLength(1);
+  });
+
+  it('rejects an invalid key and does not consume it when creation fails', async () => {
+    const { call } = setup();
+    const invalid = await call('/v1/orders', {
+      ...withKey('bad-key'),
+      headers: { 'Idempotency-Key': '' },
+    });
+    expect(invalid.status).toBe(400);
+    expect((await invalid.json()).error.code).toBe('invalid_idempotency_key');
+
+    let degraded = true;
+    const rates: RateSource = {
+      get: async () => ({
+        midRate: 10,
+        source: 'demo',
+        asOf: '2026-11-08T12:00:00.000Z',
+        degraded,
+      }),
+    };
+    const failing = setup({ rates });
+    const failed = await failing.call('/v1/orders', withKey('retry-key'));
+    expect(failed.status).toBe(503);
+    degraded = false;
+    const retried = await failing.call('/v1/orders', withKey('retry-key'));
+    expect(retried.status).toBe(201);
+  });
+});
+
 describe('integrator scoping', () => {
   it("lists and reads only the caller's orders", async () => {
     const { call } = setup();

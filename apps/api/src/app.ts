@@ -95,6 +95,25 @@ const orderSchema = quoteSchema
 
 const eventSchema = z.object({ type: z.enum(EVENT_TYPES) });
 
+const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
+
+/** Stable JSON for comparing request bodies regardless of object key order. */
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+type IdempotencyRecord =
+  | { fingerprint: string; state: 'pending'; promise: Promise<Order> }
+  | { fingerprint: string; state: 'done'; orderId: string };
+
 export function createApp(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...env,
@@ -107,6 +126,8 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   const rates = config.rates ?? createStaticRates(store.pricing, config.now);
   const auth = createAuth(store, config);
   const { requireIntegrator, requireMerchant, requireActor } = auth;
+  /** Order creation idempotency records, keyed by `integratorId\0Idempotency-Key`. */
+  const idempotency = new Map<string, IdempotencyRecord>();
 
   const integratorOf = (actor: Actor): Integrator => {
     if (actor.kind !== 'integrator') throw new ApiError(401, 'invalid_api_key', 'Invalid API key');
@@ -218,59 +239,113 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     })
     .post('/orders', requireIntegrator, async (c) => {
       const integrator = integratorOf(c.get('actor'));
-      const { endUserRef, payee, kind, ...input } = await parseBody(c, orderSchema);
-      const q = await quote(integrator, { ...input, kind });
+      const parsed = await parseBody(c, orderSchema);
+      const { endUserRef, payee, kind, ...input } = parsed;
 
-      // Merchants commit their escrow amount to each open order; only free capacity counts.
-      const available = store.merchants.map((m) => ({
-        ...m,
-        capacityUsdc: m.capacityUsdc - committedUsdc(store, m.id),
-      }));
-      const merchant = selectMerchant(available, {
-        country: q.country,
-        rail: q.rail,
-        usdcAmount: q.breakdown.escrowUsdc,
-      });
-      if (!merchant)
+      const headerKey = c.req.header('idempotency-key');
+      if (headerKey !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(headerKey)) {
         throw new ApiError(
-          409,
-          'no_merchant_capacity',
-          'No merchant can take this order right now',
-        );
-
-      // 402: the prefunded balance (minus fees reserved by open orders) must cover this order's fee.
-      if (balanceOf(integrator).availableUsdc < q.breakdown.integratorFeeUsdc) {
-        throw new ApiError(
-          402,
-          'insufficient_balance',
-          'Prefunded USDC balance does not cover the order fee',
+          400,
+          'invalid_idempotency_key',
+          'Idempotency-Key must be 1-255 visible ASCII characters',
         );
       }
+      const idempotencyKey =
+        headerKey === undefined ? undefined : `${integrator.id}\u0000${headerKey}`;
+      const fingerprint = headerKey === undefined ? '' : stableStringify(parsed);
 
-      const at = new Date(config.now()).toISOString();
-      const order: Order = {
-        id: `ord_${crypto.randomUUID()}`,
-        integratorId: integrator.id,
-        endUserRef,
-        merchantId: merchant.id,
-        side: q.side,
-        kind,
-        ...(payee ? { payee } : {}),
-        country: q.country,
-        fiatCurrency: q.fiatCurrency,
-        rail: q.rail,
-        fiatAmount: q.fiatAmount,
-        usdcAmount: q.usdcAmount,
-        rate: q.rate,
-        rateSource: q.rateSource,
-        rateAsOf: q.rateAsOf,
-        breakdown: q.breakdown,
-        escrowId: null,
-        status: 'created',
-        createdAt: at,
-        updatedAt: at,
+      if (idempotencyKey) {
+        const prior = idempotency.get(idempotencyKey);
+        if (prior) {
+          if (prior.fingerprint !== fingerprint)
+            throw new ApiError(
+              409,
+              'idempotency_key_conflict',
+              'Idempotency-Key was already used with a different request body',
+            );
+          const order =
+            prior.state === 'done' ? store.orders.get(prior.orderId)! : await prior.promise;
+          return c.json({ order: integratorView(order) }, 201);
+        }
+      }
+
+      const createOrder = async (): Promise<Order> => {
+        const q = await quote(integrator, { ...input, kind });
+
+        // Merchants commit their escrow amount to each open order; only free capacity counts.
+        const available = store.merchants.map((m) => ({
+          ...m,
+          capacityUsdc: m.capacityUsdc - committedUsdc(store, m.id),
+        }));
+        const merchant = selectMerchant(available, {
+          country: q.country,
+          rail: q.rail,
+          usdcAmount: q.breakdown.escrowUsdc,
+        });
+        if (!merchant)
+          throw new ApiError(
+            409,
+            'no_merchant_capacity',
+            'No merchant can take this order right now',
+          );
+
+        // 402: the prefunded balance (minus fees reserved by open orders) must cover this order's fee.
+        if (balanceOf(integrator).availableUsdc < q.breakdown.integratorFeeUsdc) {
+          throw new ApiError(
+            402,
+            'insufficient_balance',
+            'Prefunded USDC balance does not cover the order fee',
+          );
+        }
+
+        const at = new Date(config.now()).toISOString();
+        const order: Order = {
+          id: `ord_${crypto.randomUUID()}`,
+          integratorId: integrator.id,
+          endUserRef,
+          merchantId: merchant.id,
+          side: q.side,
+          kind,
+          ...(payee ? { payee } : {}),
+          country: q.country,
+          fiatCurrency: q.fiatCurrency,
+          rail: q.rail,
+          fiatAmount: q.fiatAmount,
+          usdcAmount: q.usdcAmount,
+          rate: q.rate,
+          rateSource: q.rateSource,
+          rateAsOf: q.rateAsOf,
+          breakdown: q.breakdown,
+          escrowId: null,
+          status: 'created',
+          createdAt: at,
+          updatedAt: at,
+        };
+        store.orders.set(order.id, order);
+        return order;
       };
-      store.orders.set(order.id, order);
+
+      if (!idempotencyKey) {
+        const order = await createOrder();
+        return c.json({ order: integratorView(order) }, 201);
+      }
+
+      const tracked = createOrder().then(
+        (order) => {
+          idempotency.set(idempotencyKey, {
+            fingerprint,
+            state: 'done',
+            orderId: order.id,
+          });
+          return order;
+        },
+        (error) => {
+          idempotency.delete(idempotencyKey);
+          throw error;
+        },
+      );
+      idempotency.set(idempotencyKey, { fingerprint, state: 'pending', promise: tracked });
+      const order = await tracked;
       return c.json({ order: integratorView(order) }, 201);
     })
     .get('/orders', requireIntegrator, (c) => {
@@ -340,7 +415,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       '*',
       cors({
         origin: config.webOrigin,
-        allowHeaders: ['Authorization', 'Content-Type', 'X-API-Key'],
+        allowHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-API-Key'],
       }),
     )
     .get('/health', (c) => c.json({ ok: true, network: config.stellarNetwork }))
