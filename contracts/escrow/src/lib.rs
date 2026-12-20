@@ -16,7 +16,13 @@
 //!   Marks the fiat as sent.
 //! - **merchant**: whichever of the two is the liquidity provider; earns the reward.
 //! - **operator**: Kalea's API key, acting for integrators (it can cancel before fiat is sent).
-//! - **arbiter**: resolves disputes. **admin**: configuration only, never moves order funds.
+//! - **arbiter**: resolves disputes. **admin**: configuration and time-locked code upgrades; it cannot redirect
+//!   the funds of a locked order.
+//!
+//! The arbiter, reward vault and insurance fund are fixed in each order at lock. The depositor names them in
+//! `LockParams` and the lock fails if they differ from the config, so the signature covers them and a later
+//! config change only applies to new orders. The trade-off: if a pinned vault or fund cannot receive USDC, or a
+//! pinned arbiter key is lost, the admin cannot repoint that order.
 //!
 //! Amounts are fixed at lock: `recipient_amount + reward + insurance`. On release they go to the recipient, the
 //! merchant reward vault and the insurance fund. Kalea's fee is never taken from the escrow: it is debited from
@@ -28,12 +34,17 @@
 //! - Once fiat is marked sent, the escrow is never refunded automatically: it can only be released or disputed.
 //! - State is written before token transfers (checks-effects-interactions).
 //! - Reward and insurance are capped relative to the recipient amount, so a bad quote cannot drain a lock.
-//! - Pausing only blocks new locks; every exit path keeps working, so funds are never stuck.
+//! - Pausing only blocks new locks; every exit path keeps working while the token accepts the transfers.
 //! - Single token fixed in the constructor (no front-runnable `init`); external reference unique per depositor,
 //!   so nobody can squat another party's reference; minimum order size; checked arithmetic (overflow checks are
 //!   also on in release); two-step admin transfer.
-//! - Code upgrades are time-locked: the admin proposes a wasm hash, and it can only be applied after
-//!   `UPGRADE_DELAY_SECS`, so counterparties see it coming. Every role or config change emits an event.
+//! - Code upgrades are time-locked and wait for open orders: the admin proposes a wasm hash, no new order can be
+//!   locked while the proposal is pending, and it can only be applied after `UPGRADE_DELAY_SECS` and once no order
+//!   is open (every locked order has been released, cancelled or expired). A proposal not applied within
+//!   `UPGRADE_WINDOW_SECS` of becoming ready goes stale and stops blocking locks. An order that never settles (a
+//!   party that never releases or concedes, an arbiter that never decides, a party that cannot receive USDC) holds
+//!   upgrades back for as long as it is open: such a change then ships as a new deployment. Every role or config
+//!   change emits an event.
 //!
 //! Trust assumptions: the arbiter decides disputed orders, and the admin (meant to be a multisig) can change the
 //! code after the upgrade delay. If the recipient cannot receive the token (no trustline, frozen by the issuer),
@@ -57,8 +68,11 @@ pub const MIN_TIMEOUT_SECS: u64 = 60;
 pub const MAX_TIMEOUT_SECS: u64 = 7 * 24 * 60 * 60;
 /// Minimum recipient amount: 1 USDC (7 decimals). Blocks dust orders.
 pub const MIN_RECIPIENT_AMOUNT: i128 = 10_000_000;
-/// Delay between proposing and applying a code upgrade.
+/// Minimum delay between proposing and applying a code upgrade. The upgrade also waits until no order is open.
 pub const UPGRADE_DELAY_SECS: u64 = 3 * 24 * 60 * 60;
+/// Time after `ready_at` during which a proposed upgrade can be applied; after that it is stale. Long enough for an
+/// order locked just before the proposal to run both maximum timeouts and get a dispute decided.
+pub const UPGRADE_WINDOW_SECS: u64 = 2 * MAX_TIMEOUT_SECS + 24 * 60 * 60;
 
 const DAY_LEDGERS: u32 = 17_280; // ~5 s per ledger
 const INSTANCE_BUMP: u32 = 30 * DAY_LEDGERS;
@@ -85,6 +99,12 @@ pub enum Error {
     NotAllowed = 13,
     NoPendingUpgrade = 14,
     UpgradeNotReady = 15,
+    // 16 is reserved for the reward vault checks (PR #42).
+    UpgradePending = 17,
+    UpgradeExpired = 18,
+    ArbiterIsParty = 19,
+    OrdersOpen = 20,
+    ConfigChanged = 21,
 }
 
 #[contracttype]
@@ -115,6 +135,10 @@ pub struct Order {
     pub evidence: BytesN<32>,
     pub status: Status,
     pub external_ref: BytesN<32>,
+    /// Arbiter, reward vault and insurance fund copied from the config at lock.
+    pub arbiter: Address,
+    pub reward_vault: Address,
+    pub insurance_fund: Address,
 }
 
 impl Order {
@@ -150,6 +174,10 @@ pub struct LockParams {
     pub payment_timeout: u64,
     pub confirmation_timeout: u64,
     pub external_ref: BytesN<32>,
+    /// The current config values, named by the depositor so the signature covers them.
+    pub arbiter: Address,
+    pub reward_vault: Address,
+    pub insurance_fund: Address,
 }
 
 #[contracttype]
@@ -160,6 +188,8 @@ enum Key {
     Order(u64),
     Ref(Address, BytesN<32>),
     PendingUpgrade,
+    /// Orders not yet released, cancelled or expired.
+    OpenOrders,
 }
 
 #[contracttype]
@@ -178,6 +208,13 @@ pub struct Locked {
     pub depositor: Address,
     pub recipient: Address,
     pub merchant: Address,
+    pub external_ref: BytesN<32>,
+    pub arbiter: Address,
+    pub reward_vault: Address,
+    pub insurance_fund: Address,
+    pub recipient_amount: i128,
+    pub reward: i128,
+    pub insurance: i128,
     pub total: i128,
     pub payment_deadline: u64,
 }
@@ -206,6 +243,14 @@ pub struct Refunded {
     pub id: u64,
     pub status: Status,
     pub amount: i128,
+}
+
+#[contractevent]
+pub struct Resolved {
+    #[topic]
+    pub id: u64,
+    pub arbiter: Address,
+    pub fiat_was_paid: bool,
 }
 
 #[contractevent]
@@ -281,7 +326,21 @@ fn load(env: &Env, id: u64) -> Result<Order, Error> {
     env.storage()
         .persistent()
         .extend_ttl(&key, ORDER_THRESHOLD, ORDER_BUMP);
+    // exits must keep the contract alive too, not only new locks
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
     Ok(o)
+}
+
+/// The config as it applies to one order: the payout addresses and the arbiter fixed at lock.
+fn order_config(c: Config, o: &Order) -> Config {
+    Config {
+        arbiter: o.arbiter.clone(),
+        reward_vault: o.reward_vault.clone(),
+        insurance_fund: o.insurance_fund.clone(),
+        ..c
+    }
 }
 
 fn save(env: &Env, id: u64, o: &Order) {
@@ -290,6 +349,23 @@ fn save(env: &Env, id: u64, o: &Order) {
     env.storage()
         .persistent()
         .extend_ttl(&key, ORDER_THRESHOLD, ORDER_BUMP);
+}
+
+fn open_orders(env: &Env) -> u64 {
+    env.storage().instance().get(&Key::OpenOrders).unwrap_or(0)
+}
+
+/// Counts an order leaving the open set (released, cancelled, expired or resolved).
+fn close_order(env: &Env) -> Result<(), Error> {
+    let n = open_orders(env).checked_sub(1).ok_or(Error::Overflow)?;
+    env.storage().instance().set(&Key::OpenOrders, &n);
+    Ok(())
+}
+
+/// A proposal blocks locks until it is applied, cancelled or stale.
+fn upgrade_pending(env: &Env) -> bool {
+    let p: Option<PendingUpgrade> = env.storage().instance().get(&Key::PendingUpgrade);
+    p.is_some_and(|p| env.ledger().timestamp() < p.ready_at.saturating_add(UPGRADE_WINDOW_SECS))
 }
 
 /// `part <= base * cap_bps / 10_000`, with checked arithmetic.
@@ -382,8 +458,20 @@ impl KaleaEscrow {
         if c.paused {
             return Err(Error::Paused);
         }
+        if upgrade_pending(&env) {
+            return Err(Error::UpgradePending);
+        }
+        if p.arbiter != c.arbiter
+            || p.reward_vault != c.reward_vault
+            || p.insurance_fund != c.insurance_fund
+        {
+            return Err(Error::ConfigChanged);
+        }
         if p.depositor == p.recipient {
             return Err(Error::SameParties);
+        }
+        if p.depositor == c.arbiter || p.recipient == c.arbiter {
+            return Err(Error::ArbiterIsParty);
         }
         if p.merchant != p.depositor && p.merchant != p.recipient {
             return Err(Error::InvalidMerchant);
@@ -409,6 +497,7 @@ impl KaleaEscrow {
             .ok_or(Error::Overflow)?;
         let id: u64 = env.storage().instance().get(&Key::NextId).unwrap_or(0);
         let next = id.checked_add(1).ok_or(Error::Overflow)?;
+        let open = open_orders(&env).checked_add(1).ok_or(Error::Overflow)?;
         let o = Order {
             depositor: p.depositor.clone(),
             recipient: p.recipient.clone(),
@@ -421,12 +510,16 @@ impl KaleaEscrow {
             confirmation_deadline: 0,
             evidence: BytesN::from_array(&env, &[0; 32]),
             status: Status::EscrowLocked,
-            external_ref: p.external_ref,
+            external_ref: p.external_ref.clone(),
+            arbiter: p.arbiter.clone(),
+            reward_vault: p.reward_vault.clone(),
+            insurance_fund: p.insurance_fund.clone(),
         };
         let total = o.total()?;
 
         // effects before the token interaction
         env.storage().instance().set(&Key::NextId, &next);
+        env.storage().instance().set(&Key::OpenOrders, &open);
         env.storage()
             .instance()
             .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
@@ -446,6 +539,13 @@ impl KaleaEscrow {
             depositor: p.depositor,
             recipient: p.recipient,
             merchant: p.merchant,
+            external_ref: p.external_ref,
+            arbiter: p.arbiter,
+            reward_vault: p.reward_vault,
+            insurance_fund: p.insurance_fund,
+            recipient_amount: p.recipient_amount,
+            reward: p.reward,
+            insurance: p.insurance,
             total,
             payment_deadline,
         }
@@ -490,7 +590,8 @@ impl KaleaEscrow {
         }
         o.status = Status::Released;
         save(&env, id, &o);
-        pay_release(&env, &config(&env), id, &o);
+        close_order(&env)?;
+        pay_release(&env, &order_config(config(&env), &o), id, &o);
         Ok(())
     }
 
@@ -508,6 +609,7 @@ impl KaleaEscrow {
         }
         o.status = Status::Cancelled;
         save(&env, id, &o);
+        close_order(&env)?;
         pay_refund(&env, &c, id, &o)
     }
 
@@ -523,6 +625,7 @@ impl KaleaEscrow {
         }
         o.status = Status::Expired;
         save(&env, id, &o);
+        close_order(&env)?;
         pay_refund(&env, &config(&env), id, &o)
     }
 
@@ -544,14 +647,21 @@ impl KaleaEscrow {
         Ok(())
     }
 
-    /// `disputed -> released | cancelled`, decided by the arbiter.
+    /// `disputed -> released | cancelled`, decided by the order's arbiter (the one set when it was locked).
     pub fn resolve(env: Env, id: u64, fiat_was_paid: bool) -> Result<(), Error> {
-        let c = config(&env);
-        c.arbiter.require_auth();
         let mut o = load(&env, id)?;
+        o.arbiter.require_auth();
+        let c = order_config(config(&env), &o);
         if o.status != Status::Disputed {
             return Err(Error::InvalidState);
         }
+        Resolved {
+            id,
+            arbiter: o.arbiter.clone(),
+            fiat_was_paid,
+        }
+        .publish(&env);
+        close_order(&env)?;
         if fiat_was_paid {
             o.status = Status::Released;
             save(&env, id, &o);
@@ -624,6 +734,7 @@ impl KaleaEscrow {
     }
 
     /// Step 1 of an upgrade (admin only): announces the new code. It can be applied after `UPGRADE_DELAY_SECS`.
+    /// A new proposal replaces a pending one and restarts the delay.
     pub fn propose_upgrade(env: Env, wasm_hash: BytesN<32>) -> Result<(), Error> {
         config(&env).admin.require_auth();
         let ready_at = env
@@ -638,6 +749,9 @@ impl KaleaEscrow {
                 ready_at,
             },
         );
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
         UpgradeProposed {
             wasm_hash,
             ready_at,
@@ -662,16 +776,23 @@ impl KaleaEscrow {
         Ok(())
     }
 
-    /// Step 2: applies the announced code once the delay has passed. Anyone can trigger it, because the code was
-    /// already chosen and announced by the admin. Storage and funds are kept.
+    /// Step 2: applies the announced code once the delay has passed, before the proposal goes stale, and only when no
+    /// order is open. Anyone can trigger it, because the code was already chosen and announced by the admin.
     pub fn upgrade(env: Env) -> Result<(), Error> {
         let p: PendingUpgrade = env
             .storage()
             .instance()
             .get(&Key::PendingUpgrade)
             .ok_or(Error::NoPendingUpgrade)?;
-        if env.ledger().timestamp() < p.ready_at {
+        let now = env.ledger().timestamp();
+        if now < p.ready_at {
             return Err(Error::UpgradeNotReady);
+        }
+        if now >= p.ready_at.saturating_add(UPGRADE_WINDOW_SECS) {
+            return Err(Error::UpgradeExpired);
+        }
+        if open_orders(&env) > 0 {
+            return Err(Error::OrdersOpen);
         }
         env.storage().instance().remove(&Key::PendingUpgrade);
         Upgraded {
