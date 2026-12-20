@@ -80,6 +80,7 @@
         "expiresAt": "2026-11-08T12:05:00.000Z",
         "rateSource": "demo",
         "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "rateCheckedBy": null,
         "kind": "transfer"
       }
     }
@@ -157,6 +158,7 @@
         "expiresAt": "2026-11-08T12:05:00.000Z",
         "rateSource": "demo",
         "rateAsOf": "2026-11-08T12:00:00.000Z",
+        "rateCheckedBy": null,
         "kind": "transfer",
         "integratorFeeUsdc": 0.5446623
       }
