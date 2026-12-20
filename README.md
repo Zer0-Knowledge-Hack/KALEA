@@ -52,7 +52,7 @@ A Solana port of the escrow runs on devnet with the same lifecycle, signer rules
 | Config PDA | `J7bXJ1WMfY4MUMtGzEBHaTCWyLnfGdEXdJ8hBSC2gs6g` |
 | USDC mint (devnet) | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` |
 
-Buy, sell, cancel, expiry and both dispute outcomes are verified on devnet with transaction signatures in [programs/solana-escrow/deployments/devnet.md](programs/solana-escrow/deployments/devnet.md). Build, deploy and script instructions: [programs/solana-escrow/README.md](programs/solana-escrow/README.md).
+Buy, sell, cancel, expiry and both dispute outcomes are verified on devnet with transaction signatures in [contracts/solana/escrow/deployments/devnet.md](contracts/solana/escrow/deployments/devnet.md). Build, deploy and script instructions: [contracts/solana/escrow/README.md](contracts/solana/escrow/README.md).
 
 ## Live reference rates (CoinGecko)
 
@@ -70,7 +70,7 @@ The quote widget on the landing page shows where each reference rate came from: 
 
 ### How Solana is used
 
-The quote fixes the USDC amounts, and the Solana escrow program on devnet ([details](#solana-devnet)) locks and settles them. A Brazil buy order for 20 BRL, priced from the live CoinGecko USDC/BRL rate, was locked, marked paid and released on devnet: 3.446637 USDC locked, then 3.39236 to the end user, 0.050885 to the merchant reward vault and 0.003392 to the insurance fund in one release ([order 7qP9r8TG…](https://explorer.solana.com/address/7qP9r8TG52jetAHjBECDuDa58cKe4irq4ee1rUa59L1u?cluster=devnet), signatures in [#78](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/78)). `pnpm --filter @kalea/api devnet:quote` prints the amounts for a live quote, and `programs/solana-escrow/scripts/flows.mjs` simulates the lock, or sends it with `--send`.
+The quote fixes the USDC amounts, and the Solana escrow program on devnet ([details](#solana-devnet)) locks and settles them. A Brazil buy order for 20 BRL, priced from the live CoinGecko USDC/BRL rate, was locked, marked paid and released on devnet: 3.446637 USDC locked, then 3.39236 to the end user, 0.050885 to the merchant reward vault and 0.003392 to the insurance fund in one release ([order 7qP9r8TG…](https://explorer.solana.com/address/7qP9r8TG52jetAHjBECDuDa58cKe4irq4ee1rUa59L1u?cluster=devnet), signatures in [#78](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/78)). `pnpm --filter @kalea/api devnet:quote` prints the amounts for a live quote, and `contracts/solana/escrow/scripts/flows.mjs` simulates the lock, or sends it with `--send`.
 
 ### Built since 1 December 2026
 
@@ -89,8 +89,9 @@ KALEA/
 │   └── api/        # Hono API: quotes, orders, SEP-10 auth
 ├── packages/
 │   └── shared/     # Shared domain types and demo data
-├── contracts/      # Soroban escrow v1 (reward vault, insurance pending)
-├── programs/       # Solana escrow program (Anchor) and devnet scripts
+├── contracts/
+│   ├── stellar/    # Soroban escrow v1 (reward vault, insurance pending)
+│   └── solana/     # Solana escrow program (Anchor) and devnet scripts
 ├── legacy/         # Frozen historical prototype
 ├── brand/          # Logo and visual identity explorations
 └── docs/           # Product and technical documentation
@@ -137,7 +138,7 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 | Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle (demo data) | Persistent storage |
 | API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock | Real Soroban escrow, webhooks, integrator SDK |
 | Web | English B2B landing, corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
-| Escrow | Soroban escrow v1 with the review fixes in code; the testnet deployment is an earlier, pre-review build ([deployments](contracts/deployments/testnet.md)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | Testnet redeploy of the reviewed build, API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
+| Escrow | Soroban escrow v1 with the review fixes in code; the testnet deployment is an earlier, pre-review build ([deployments](contracts/stellar/deployments/testnet.md)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | Testnet redeploy of the reviewed build, API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
 | Regulation | Out of MVP scope | Licensing requirements will be assessed per country |
 

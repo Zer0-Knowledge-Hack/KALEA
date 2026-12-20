@@ -4,7 +4,7 @@ Anchor 1.2.x and the Agave CLI support Linux and macOS only. To keep everyone on
 
 | Tool | Version | Why this version |
 | --- | --- | --- |
-| Solana CLI (Agave) | 4.4.2 | Built the program deployed on devnet ([`deployments/devnet.md`](../programs/solana-escrow/deployments/devnet.md)) |
+| Solana CLI (Agave) | 4.4.2 | Built the program deployed on devnet ([`deployments/devnet.md`](../contracts/solana/escrow/deployments/devnet.md)) |
 | Rust | 1.98.1 | Host toolchain for Cargo and the LiteSVM tests (they need 1.97.1 or newer) |
 | Anchor CLI | 1.2.2 | Only for `anchor idl build`; the program is built with `cargo build-sbf` |
 | Node.js / pnpm | 24 / pinned in `package.json` | Devnet scripts and the generated client |
@@ -31,7 +31,7 @@ docker compose run --rm solana bash         # interactive shell with every tool
 Inside the container:
 
 ```sh
-cd programs/solana-escrow
+cd contracts/solana/escrow
 cargo build-sbf                             # compiles the program to target/deploy/kalea_escrow.so
 sha256sum target/deploy/kalea_escrow.so     # compare with the hash in README.md
 ```
@@ -44,8 +44,8 @@ Named volumes keep build output, caches and keys between runs:
 
 | Volume | Path in container | Holds |
 | --- | --- | --- |
-| `escrow-target` | `/workspace/programs/solana-escrow/target` | Program build output, including `target/deploy/` |
-| `escrow-tests-target` | `/workspace/programs/solana-escrow/tests-litesvm/target` | LiteSVM test build output |
+| `escrow-target` | `/workspace/contracts/solana/escrow/target` | Program build output, including `target/deploy/` |
+| `escrow-tests-target` | `/workspace/contracts/solana/escrow/tests-litesvm/target` | LiteSVM test build output |
 | `cargo-registry` | `~/.cargo/registry` | Downloaded crates |
 | `solana-cache` | `~/.cache/solana` | Platform tools for `cargo build-sbf` |
 | `solana-config` | `~/.config/solana` | CLI config and your local keypair (`id.json`) |

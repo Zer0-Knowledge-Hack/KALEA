@@ -660,7 +660,7 @@ export const docsEn = {
           },
           {
             title: 'Settlement',
-            items: ['`contracts/escrow`: Soroban', '`programs/solana-escrow`: Anchor'],
+            items: ['`contracts/stellar/escrow`: Soroban', '`contracts/solana/escrow`: Anchor'],
           },
         ],
       },

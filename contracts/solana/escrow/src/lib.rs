@@ -1,6 +1,6 @@
 //! Kalea per-order USDC escrow (Solana, Anchor 1.2), v1.
 //!
-//! Solana port of `contracts/escrow` (Soroban). It implements the on-chain part of the canonical lifecycle in
+//! Solana port of `contracts/stellar/escrow` (Soroban). It implements the on-chain part of the canonical lifecycle in
 //! `docs/order-lifecycle.md`. The `created` status lives in the API; an order exists on-chain from the moment
 //! the USDC provider locks funds.
 //!

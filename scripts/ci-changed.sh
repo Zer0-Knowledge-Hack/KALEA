@@ -16,7 +16,7 @@ case "$1" in
     ;;
   code)
     # Paths the Node suite does not depend on.
-    ignored='^(docs/|contracts/|programs/|[^/]+\.md$|\.github/)'
+    ignored='^(docs/|contracts/|[^/]+\.md$|\.github/)'
     always='^\.github/workflows/ci\.yml$'
     if grep -qE "$always" <<<"$files" || grep -qvE "$ignored" <<<"$files"; then
       echo true
