@@ -87,6 +87,9 @@ fn params(
         payment_timeout: PAY,
         confirmation_timeout: CONF,
         external_ref: rf(&s.env, n),
+        arbiter: s.esc.get_config().arbiter,
+        reward_vault: s.esc.get_config().reward_vault,
+        insurance_fund: s.esc.get_config().insurance_fund,
     }
 }
 
@@ -913,17 +916,44 @@ fn data_keys(s: &S) -> std::vec::Vec<std::string::String> {
 }
 
 #[test]
-fn upgrade_delay_outlasts_the_longest_order() {
-    // an order locked just before a proposal reaches its last deadline before the new code can land
+fn upgrade_waits_until_no_order_is_open() {
     let s = setup();
-    let mut p = params(&s, &s.merchant, &s.user, &s.merchant, 1);
-    p.payment_timeout = MAX_TIMEOUT_SECS;
-    p.confirmation_timeout = MAX_TIMEOUT_SECS;
-    let id = s.esc.lock(&p);
+    let a = buy(&s, 1);
+    let b = buy(&s, 2);
+    s.esc.mark_paid(&b, &ev(&s));
+    s.esc.dispute(&b, &s.user);
     s.esc.propose_upgrade(&BytesN::from_array(&s.env, &[1; 32]));
-    advance(&s, MAX_TIMEOUT_SECS);
-    s.esc.expire(&id);
-    assert_eq!(s.esc.try_upgrade(), Err(Ok(Error::UpgradeNotReady)));
+    advance(&s, UPGRADE_DELAY_SECS);
+    assert_eq!(s.esc.try_upgrade(), Err(Ok(Error::OrdersOpen)));
+    s.esc.expire(&a);
+    // a dispute with no decision still holds the upgrade back
+    assert_eq!(s.esc.try_upgrade(), Err(Ok(Error::OrdersOpen)));
+    s.esc.resolve(&b, &true);
+    // no order is open: the call gets past every check and only fails because the test wasm hash is not uploaded
+    assert!(!matches!(s.esc.try_upgrade(), Err(Ok(_))));
+}
+
+#[test]
+fn stale_proposal_stops_blocking_locks() {
+    let s = setup();
+    s.esc.propose_upgrade(&BytesN::from_array(&s.env, &[1; 32]));
+    advance(&s, UPGRADE_DELAY_SECS + UPGRADE_WINDOW_SECS);
+    buy(&s, 1);
+}
+
+#[test]
+fn lock_must_name_the_current_settings() {
+    let s = setup();
+    let other = Address::generate(&s.env);
+    for f in 0..3 {
+        let mut p = params(&s, &s.merchant, &s.user, &s.merchant, 1);
+        match f {
+            0 => p.arbiter = other.clone(),
+            1 => p.reward_vault = other.clone(),
+            _ => p.insurance_fund = other.clone(),
+        }
+        assert_eq!(s.esc.try_lock(&p), Err(Ok(Error::ConfigChanged)));
+    }
 }
 
 #[test]
@@ -1037,7 +1067,15 @@ fn events_carry_what_reconciliation_needs() {
     let s = setup();
     let id = buy(&s, 1);
     let keys = data_keys(&s);
-    for k in ["external_ref", "recipient_amount", "reward", "insurance"] {
+    for k in [
+        "external_ref",
+        "recipient_amount",
+        "reward",
+        "insurance",
+        "arbiter",
+        "reward_vault",
+        "insurance_fund",
+    ] {
         assert!(keys.iter().any(|x| x == k), "Locked lacks {k}: {keys:?}");
     }
     s.esc.mark_paid(&id, &ev(&s));
@@ -1045,12 +1083,21 @@ fn events_carry_what_reconciliation_needs() {
     s.esc.resolve(&id, &false);
     // the arbiter's decision comes right before the payout event
     use soroban_sdk::testutils::Events as _;
-    let n = s
+    use soroban_sdk::xdr::{ContractEventBody, ScVal};
+    let names: std::vec::Vec<std::string::String> = s
         .env
         .events()
         .all()
         .filter_by_contract(&s.esc.address)
         .events()
-        .len();
-    assert_eq!(n, 2, "resolve emits Resolved then Refunded");
+        .iter()
+        .map(|e| {
+            let ContractEventBody::V0(b) = &e.body;
+            match b.topics.first() {
+                Some(ScVal::Symbol(n)) => n.to_utf8_string_lossy(),
+                _ => std::string::String::new(),
+            }
+        })
+        .collect();
+    assert_eq!(names, ["resolved", "refunded"]);
 }
