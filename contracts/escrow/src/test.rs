@@ -934,6 +934,55 @@ fn upgrade_waits_until_no_order_is_open() {
 }
 
 #[test]
+fn every_exit_closes_its_order() {
+    let s = setup();
+    let released = buy(&s, 1);
+    let cancelled = buy(&s, 2);
+    let refunded = buy(&s, 3);
+    s.esc.mark_paid(&released, &ev(&s));
+    s.esc.mark_paid(&refunded, &ev(&s));
+    s.esc.dispute(&refunded, &s.user);
+    s.esc.propose_upgrade(&BytesN::from_array(&s.env, &[1; 32]));
+    advance(&s, UPGRADE_DELAY_SECS);
+    s.esc.release(&released);
+    s.esc.cancel(&cancelled, &s.user);
+    assert_eq!(s.esc.try_upgrade(), Err(Ok(Error::OrdersOpen)));
+    s.esc.resolve(&refunded, &false);
+    assert!(!matches!(s.esc.try_upgrade(), Err(Ok(_))));
+}
+
+#[test]
+fn a_new_proposal_restarts_the_delay() {
+    let s = setup();
+    s.esc.propose_upgrade(&BytesN::from_array(&s.env, &[1; 32]));
+    advance(&s, UPGRADE_DELAY_SECS - 1);
+    s.esc.propose_upgrade(&BytesN::from_array(&s.env, &[2; 32]));
+    advance(&s, 1);
+    assert_eq!(s.esc.try_upgrade(), Err(Ok(Error::UpgradeNotReady)));
+    assert_eq!(
+        s.esc.pending_upgrade().unwrap().wasm_hash,
+        BytesN::from_array(&s.env, &[2; 32])
+    );
+}
+
+#[test]
+fn proposing_an_upgrade_extends_the_instance_ttl() {
+    use soroban_sdk::testutils::storage::Instance as _;
+    let s = setup();
+    let ttl = |s: &S| {
+        s.env
+            .as_contract(&s.esc.address, || s.env.storage().instance().get_ttl())
+    };
+    buy(&s, 1);
+    let fresh = ttl(&s);
+    s.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 2 * DAY_LEDGERS);
+    s.esc.propose_upgrade(&BytesN::from_array(&s.env, &[1; 32]));
+    assert_eq!(ttl(&s), fresh);
+}
+
+#[test]
 fn stale_proposal_stops_blocking_locks() {
     let s = setup();
     s.esc.propose_upgrade(&BytesN::from_array(&s.env, &[1; 32]));

@@ -355,7 +355,7 @@ fn open_orders(env: &Env) -> u64 {
     env.storage().instance().get(&Key::OpenOrders).unwrap_or(0)
 }
 
-/// Counts an order leaving the open set (released, cancelled or expired).
+/// Counts an order leaving the open set (released, cancelled, expired or resolved).
 fn close_order(env: &Env) -> Result<(), Error> {
     let n = open_orders(env).checked_sub(1).ok_or(Error::Overflow)?;
     env.storage().instance().set(&Key::OpenOrders, &n);
@@ -734,6 +734,7 @@ impl KaleaEscrow {
     }
 
     /// Step 1 of an upgrade (admin only): announces the new code. It can be applied after `UPGRADE_DELAY_SECS`.
+    /// A new proposal replaces a pending one and restarts the delay.
     pub fn propose_upgrade(env: Env, wasm_hash: BytesN<32>) -> Result<(), Error> {
         config(&env).admin.require_auth();
         let ready_at = env
@@ -748,6 +749,9 @@ impl KaleaEscrow {
                 ready_at,
             },
         );
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
         UpgradeProposed {
             wasm_hash,
             ready_at,
