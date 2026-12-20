@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { ChainId } from '@kalea/shared';
+import type { AccountRef, ChainId } from '@kalea/shared';
 import { createChainRegistry, type ChainAdapter, type WalletAuthPort } from './index';
 
 const walletAuth = (chain: ChainId): WalletAuthPort => ({
   chain,
   isValidAccount: () => true,
   createChallenge: async (account) => ({ chain, account, message: 'm', expiresAt: '' }),
-  verifyChallenge: async (signed) => signed.account,
+  verifyChallenge: async (signed) => signed.account ?? (`${chain}:stub` as AccountRef),
 });
 const adapter = (chain: ChainId): ChainAdapter => ({ chain, walletAuth: walletAuth(chain) });
 
