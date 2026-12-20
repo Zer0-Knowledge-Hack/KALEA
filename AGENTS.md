@@ -41,7 +41,7 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure for Latin America**.
 | `packages/settlement/` | Chain-agnostic settlement ports and `ChainRegistry` (ADR 0001) | Pure TypeScript | Vitest (Unit) |
 | `apps/api/` | Integrator `/v1` API, merchant SEP-10 challenge/login, demo endpoints | Hono, Node.js, Zod | Vitest (Unit & Integration) |
 | `apps/web/` | B2B integrator landing (en, es, pt-br), interactive quote demo, brand guidelines | Astro 7 (`^7.4.7`), Preact islands, Tailwind 4 | Playwright (E2E) |
-| `contracts/stellar/` | Soroban smart contracts (`kalea-escrow` v1) | Rust (`#![no_std]`), Soroban SDK 28 | `cargo test` (Host unit tests) |
+| `contracts/stellar/` | Soroban smart contracts (`kalea-escrow` v1) | Rust (`#![no_std]`), Soroban SDK 30 | `cargo test` (Host unit tests) |
 | `contracts/solana/` | Solana escrow program (Anchor) and its LiteSVM tests | Rust, Anchor 1.2 | LiteSVM crate (`tests-litesvm`) |
 | `docs/` | Architectural rationale, business model, order lifecycle specs | Markdown | Review |
 

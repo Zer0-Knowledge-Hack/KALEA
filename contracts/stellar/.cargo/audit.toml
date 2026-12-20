@@ -1,0 +1,15 @@
+# cargo-audit configuration (the Contracts audit workflow runs `cargo audit --deny warnings` here).
+#
+# Every ignored advisory below comes from `soroban-env-host`, the host that `soroban-sdk` links
+# only for native test builds (feature `testutils`). None of these crates is in the dependency
+# tree of the `wasm32v1-none` build that is deployed:
+#   cargo tree --target wasm32v1-none -e normal,build -i <crate>   # "nothing to print"
+# They have no patched release that `soroban-sdk` 30.1.0 (the latest) accepts. Remove each entry
+# when a newer `soroban-sdk` pulls the patched crate, and re-run `cargo audit --deny warnings`.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0387", # crypto-bigint 0.5.5: timing variability. Via k256 -> soroban-env-host. Patched in >=0.7.6.
+  "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3: AVX-512 backend bug. Via ed25519-dalek -> soroban-env-host. Patched in >=5.1.0.
+  "RUSTSEC-2026-0543", # chrono: unmaintained. Dev/test dependency only. No fixed release.
+  "RUSTSEC-2024-0436", # paste: unmaintained. Via ark-ff -> soroban-env-host. No fixed release.
+]

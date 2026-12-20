@@ -76,7 +76,7 @@ A TypeScript consumer needs `allowImportingTsExtensions` (plus `rewriteRelativeI
 
 Each rejection asserts the exact error code, so a test cannot pass because a transaction failed for another reason.
 
-It is a separate crate with its own `Cargo.lock`, so its dependencies never change the crates the program resolves to, and `cargo build-sbf` keeps reproducing the deployed binary (sha256 `ca0eca7669094e16e3294c93a98ad3cf7fef5e35facea3bf0af95ad1b6623bc1` with Agave 4.4.2 and platform-tools v1.57, the same as `solana program dump` of the devnet program). It pins Rust 1.98.1 (`rust-toolchain.toml`), which the LiteSVM dependencies need.
+It is a separate crate with its own `Cargo.lock`, so its dependencies never change the crates the program resolves to, and `cargo build-sbf` keeps reproducing the same binary (sha256 `0fe8fb7c2f4b6f5b3e368e0b2d2a5fb572008ea045ded975f65565021750d04d` with Agave 4.4.2 and platform-tools v1.57). The devnet program of 2026-11-29 was built from the previous lockfile (sha256 `ca0eca7669094e16e3294c93a98ad3cf7fef5e35facea3bf0af95ad1b6623bc1`, the same as `solana program dump`); the lockfile has since moved to patched versions of `sha2`, `pin-project-lite` and `serde`, so a redeploy is needed for the devnet binary to match this hash. It pins Rust 1.98.1 (`rust-toolchain.toml`), which the LiteSVM dependencies need.
 
 ```sh
 cd contracts/solana/escrow

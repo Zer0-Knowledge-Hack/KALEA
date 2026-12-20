@@ -81,6 +81,6 @@ The detailed lifecycle these contracts enforce is documented in [docs/order-life
 
 1. The merchant reward vault (7-day cycles) and the insurance fund are plain accounts on testnet; their contracts are not implemented.
 2. Default `payment_timeout` and `confirmation_timeout` values, and who holds the `arbiter` and `operator` roles, are open decisions for `docs/escrow-spec.md` ([#63](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/63)); the roles described here are not final.
-3. The testnet deployment predates the review fixes above and must be redeployed.
+3. The testnet deployment predates the review fixes above and must be redeployed. The contract now builds with `soroban-sdk` 30 (protocol v30) and needs `stellar-cli` 30 or later, so the redeploy needs a network running protocol 30 or later (#101).
 4. Static analyzers (Scout, OpenZeppelin detectors), GitHub build attestation and an external audit are not done yet.
 5. The reward vault and insurance fund should be contracts: a plain account without a USDC trustline would make every release fail.
