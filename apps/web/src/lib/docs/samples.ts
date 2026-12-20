@@ -18,15 +18,18 @@ export function clientSamples(e: Endpoint): Tab[] {
   const url = `${BASE}${e.path}${e.query ? `?${e.query.map((q) => `${q.name}=<${q.name}>`).join('&')}` : ''}`;
   const hasBody = e.request !== undefined;
   const json = hasBody ? JSON.stringify(e.request) : '';
+  const extra = e.headers ?? [];
 
   const curl = [
     `curl${e.method === 'GET' ? '' : ` -X ${e.method}`} ${url}`,
     ...(key ? [`  -H '${key[0]}: ${key[1]}'`] : []),
+    ...extra.map((h) => `  -H '${h.name}: ${h.example}'`),
     ...(hasBody ? [`  -H 'Content-Type: application/json'`, `  -d '${json}'`] : []),
   ].join(' \\\n');
 
   const headers = [
     ...(key ? [`'${key[0]}': '${key[1]}'`] : []),
+    ...extra.map((h) => `'${h.name}': '${h.example}'`),
     ...(hasBody ? [`'Content-Type': 'application/json'`] : []),
   ];
   const js = [
@@ -40,7 +43,10 @@ export function clientSamples(e: Endpoint): Tab[] {
     `const data = await res.json();`,
   ].join('\n');
 
-  const pyHeaders = [...(key ? [`"${key[0]}": "${key[1]}"`] : [])];
+  const pyHeaders = [
+    ...(key ? [`"${key[0]}": "${key[1]}"`] : []),
+    ...extra.map((h) => `"${h.name}": "${h.example}"`),
+  ];
   const py = [
     `import requests`,
     ``,
