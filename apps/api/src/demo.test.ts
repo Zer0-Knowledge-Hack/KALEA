@@ -41,6 +41,7 @@ describe('POST /v1/demo/quote', () => {
         expiresAt: '2026-11-08T12:05:00.000Z',
         rateSource: 'demo',
         rateAsOf: '2026-11-08T12:00:00.000Z',
+        rateCheckedBy: null,
       },
     });
   });

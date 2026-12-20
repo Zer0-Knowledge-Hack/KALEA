@@ -32,6 +32,39 @@ describe('env.coingecko', () => {
   });
 });
 
+describe('env.reflector', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is null unless REFLECTOR_NETWORK is set', async () => {
+    expect((await loadEnv({ REFLECTOR_NETWORK: '' })).reflector).toBeNull();
+  });
+
+  it('uses the testnet oracles with a 2% default bound and an optional RPC override', async () => {
+    expect((await loadEnv({ REFLECTOR_NETWORK: ' Testnet ' })).reflector).toEqual({
+      rpcUrl: 'https://soroban-testnet.stellar.org',
+      maxDivergence: 0.02,
+    });
+    expect(
+      (
+        await loadEnv({
+          REFLECTOR_NETWORK: 'testnet',
+          REFLECTOR_RPC_URL: 'https://rpc.example',
+          REFLECTOR_MAX_DIVERGENCE: '0.05',
+        })
+      ).reflector,
+    ).toEqual({ rpcUrl: 'https://rpc.example', maxDivergence: 0.05 });
+  });
+
+  it('fails fast on an unknown network or a bound outside (0, 1)', async () => {
+    await expect(loadEnv({ REFLECTOR_NETWORK: 'pubnet' })).rejects.toThrow(
+      'REFLECTOR_NETWORK: expected "testnet"',
+    );
+    await expect(
+      loadEnv({ REFLECTOR_NETWORK: 'testnet', REFLECTOR_MAX_DIVERGENCE: '2' }),
+    ).rejects.toThrow('REFLECTOR_MAX_DIVERGENCE');
+  });
+});
+
 describe('env.jwtSecret', () => {
   afterEach(() => vi.unstubAllEnvs());
 
