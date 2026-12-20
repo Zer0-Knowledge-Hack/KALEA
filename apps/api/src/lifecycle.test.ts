@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { STELLAR_NETWORK_PASSPHRASE, createStellarAdapter, createStellarKeypair } from '@kalea/chain-stellar';
+import {
+  STELLAR_NETWORK_PASSPHRASE,
+  createStellarAdapter,
+  createStellarKeypair,
+} from '@kalea/chain-stellar';
 import { createChainRegistry, type WalletAuthPort } from '@kalea/settlement';
 import { formatAccountRef, type ChainId } from '@kalea/shared';
 import { SignJWT, decodeJwt } from 'jose';
@@ -143,6 +147,39 @@ describe('merchant SEP-10 auth', () => {
         ],
       }),
     ).toThrow(/Duplicate merchant account/);
+  });
+
+  it('starts with a Stellar, a Solana and a Privy entry for the same merchant', async () => {
+    const stellarKp = createStellarKeypair();
+    const ctx = setup({
+      merchantAccounts: [
+        { merchantId: 'mer_andes', account: stellarKp.publicKey },
+        { merchantId: 'mer_andes', account: 'So11111111111111111111111111111111111111112' },
+        { merchantId: 'mer_andes', account: 'did:privy:abc123' },
+      ],
+    });
+    const res = await ctx.merchantLogin(stellarKp);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ merchantId: 'mer_andes' });
+  });
+
+  it('still rejects two raw Stellar accounts, or one Privy id linked twice', () => {
+    expect(() =>
+      setup({
+        merchantAccounts: [
+          { merchantId: 'mer_andes', account: createStellarKeypair().publicKey },
+          { merchantId: 'mer_andes', account: createStellarKeypair().publicKey },
+        ],
+      }),
+    ).toThrow(/Duplicate merchant account/);
+    expect(() =>
+      setup({
+        merchantAccounts: [
+          { merchantId: 'mer_andes', account: 'did:privy:abc123' },
+          { merchantId: 'mer_other', account: 'did:privy:abc123' },
+        ],
+      }),
+    ).toThrow(/Duplicate merchant link/);
   });
 });
 

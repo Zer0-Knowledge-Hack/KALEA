@@ -112,6 +112,26 @@ function toAccountRef(account: string, chain: ChainId): AccountRef {
   return parsed ? formatAccountRef(parsed.chain, parsed.address) : formatAccountRef(chain, account);
 }
 
+const PRIVY_DID_PREFIX = 'did:privy:';
+/** Raw Solana wallets (#51) are matched by exact address and live outside the Stellar default chain. */
+const RAW_SOLANA_CHAIN = 'solana:raw';
+
+/** The chain an entry of `store.merchantAccounts` belongs to; undefined for Privy ids, which have none. */
+function chainOfEntry(account: string, defaultChain: ChainId): string | undefined {
+  if (account.startsWith(PRIVY_DID_PREFIX)) return undefined;
+  const parsed = tryParseAccountRef(account);
+  if (parsed) return parsed.chain;
+  if (isSolanaAccount(account)) return RAW_SOLANA_CHAIN;
+  return defaultChain;
+}
+
+/** Normalizes legacy raw Stellar entries to their CAIP-10 form; every other kind is compared verbatim. */
+function accountOwnershipKey(account: string, defaultChain: ChainId): string {
+  return chainOfEntry(account, defaultChain) === defaultChain
+    ? toAccountRef(account, defaultChain)
+    : account;
+}
+
 /**
  * Matches a JWT subject or verified account against `store.merchantAccounts`, accepting both
  * CAIP-10 (`<chain>:<address>`) and legacy raw address entries during migration.
@@ -136,21 +156,24 @@ function findMerchantLink(
 }
 
 export function createAuth(store: Store, config: AuthConfig) {
-  // Enforce one linked CAIP-10 account per (merchantId, chain) and unique account ownership.
+  // Enforce one linked account per (merchantId, chain) and unique account ownership. The kind of entry is
+  // detected first: Privy DIDs are not on any chain and raw Solana wallets are not on the default chain, so
+  // neither may be turned into a default-chain ref.
   const seenMerchantChains = new Set<string>();
-  const seenAccounts = new Set<AccountRef>();
+  const seenAccounts = new Set<string>();
   for (const entry of store.merchantAccounts) {
-    const ref = toAccountRef(entry.account, config.defaultChain);
-    const { chain } = parseAccountRef(ref);
+    const key = accountOwnershipKey(entry.account, config.defaultChain);
+    if (seenAccounts.has(key)) {
+      throw new Error(`Duplicate merchant link for account ${entry.account}`);
+    }
+    seenAccounts.add(key);
+    const chain = chainOfEntry(entry.account, config.defaultChain);
+    if (!chain) continue; // Privy ids sit outside the one-account-per-chain rule.
     const merchantChainKey = `${entry.merchantId}:${chain}`;
     if (seenMerchantChains.has(merchantChainKey)) {
       throw new Error(`Duplicate merchant account for ${entry.merchantId} on ${chain}`);
     }
-    if (seenAccounts.has(ref)) {
-      throw new Error(`Duplicate merchant link for account ${ref}`);
-    }
     seenMerchantChains.add(merchantChainKey);
-    seenAccounts.add(ref);
   }
 
   function resolveChain(requested?: string): ChainId {
