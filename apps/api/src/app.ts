@@ -11,6 +11,7 @@ import {
   isOrderKindAllowed,
   roundTo,
   selectMerchant,
+  type ChainId,
   type CorridorPricing,
   type Integrator,
   type Order,
@@ -56,7 +57,7 @@ export interface AppConfig
   rates?: RateSource;
 }
 
-const corridorsOf = (pricing: readonly CorridorPricing[], rates: RateSource) =>
+const corridorsOf = (pricing: readonly CorridorPricing[], rates: RateSource, chains: ChainId[]) =>
   Promise.all(
     pricing.map(async ({ country }) => {
       const rate = await rates.get(country);
@@ -65,6 +66,7 @@ const corridorsOf = (pricing: readonly CorridorPricing[], rates: RateSource) =>
         currency: COUNTRY_CATALOG[country].currency,
         fiatDecimals: COUNTRY_CATALOG[country].fiatDecimals,
         rails: COUNTRY_CATALOG[country].rails,
+        chains,
         sides: ['buy', 'sell'],
         orderKinds: { buy: ['transfer'], sell: ['transfer', 'qr_payment'] },
         rateSource: rate.source,
@@ -77,6 +79,7 @@ const quoteSchema = z.object({
   country: z.enum(COUNTRIES),
   side: z.enum(['buy', 'sell']),
   rail: z.string().min(1),
+  chain: z.string().optional(),
   // Positivity is checked by computeQuote so it surfaces as the shared `invalid_amount` QuoteError.
   amount: z.number(),
   amountIn: z.enum(['fiat', 'usdc']),
@@ -146,6 +149,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       );
     const q = computeQuote({
       ...input,
+      chain: auth.resolveChain(input.chain),
       pricing: { ...pricing, midRate: reference.midRate },
       integrator,
       rail: input.rail as Rail,
@@ -186,7 +190,9 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   const demo = new Hono<AppEnv>()
     .use('*', rateLimit(config.demoRateLimit, config.now, config.trustedProxies))
     .get('/corridors', async (c) =>
-      c.json({ corridors: await corridorsOf(DEMO_CORRIDOR_PRICING, rates) }),
+      c.json({
+        corridors: await corridorsOf(DEMO_CORRIDOR_PRICING, rates, config.chainRegistry.chains()),
+      }),
     )
     .post('/quote', async (c) => {
       const input = await parseBody(c, quoteSchema);
@@ -207,7 +213,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
 
     // ---- Integrator endpoints (API key) ----------------------------------
     .get('/corridors', requireIntegrator, async (c) =>
-      c.json({ corridors: await corridorsOf(store.pricing, rates) }),
+      c.json({ corridors: await corridorsOf(store.pricing, rates, config.chainRegistry.chains()) }),
     )
     .post('/quotes', requireIntegrator, async (c) => {
       const input = await parseBody(c, quoteSchema);
@@ -229,6 +235,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const merchant = selectMerchant(available, {
         country: q.country,
         rail: q.rail,
+        chain: q.chain,
         usdcAmount: q.breakdown.escrowUsdc,
       });
       if (!merchant)
@@ -253,6 +260,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         integratorId: integrator.id,
         endUserRef,
         merchantId: merchant.id,
+        chain: q.chain,
         side: q.side,
         kind,
         ...(payee ? { payee } : {}),
