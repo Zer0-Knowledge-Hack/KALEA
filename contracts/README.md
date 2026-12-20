@@ -1,6 +1,6 @@
 # Soroban contracts: kalea-escrow
 
-> **Status:** `escrow/` v1 implements the canonical lifecycle below, with 53 tests, and is deployed on testnet ([deployments/testnet.md](deployments/testnet.md)). The reward vault and insurance fund contracts are still pending; see [Remaining gaps](#4-remaining-gaps).
+> **Status:** `escrow/` v1 implements the canonical lifecycle below, with 54 tests, and is deployed on testnet ([deployments/testnet.md](deployments/testnet.md)). The reward vault and insurance fund contracts are still pending; see [Remaining gaps](#4-remaining-gaps).
 
 ---
 
@@ -43,17 +43,17 @@ Per-order USDC escrow following [docs/order-lifecycle.md](../docs/order-lifecycl
 ### Security & Trust assumptions
 
 - **Security:** `require_auth` per role, terminal states, state saved before transfers, reward capped at 3% and insurance at 0.5% of the recipient amount, minimum order of 1 USDC, timeouts between 60 s and 7 days, pause blocks only new locks, single token set in the constructor, external reference unique per depositor (nobody can squat another party's reference), checked arithmetic, two-step admin transfer, events for every role and config change. The Kalea fee is not in the escrow: it is debited from the integrator's prefunded balance.
-- **Time-locked upgrades:** `propose_upgrade` (admin) announces a wasm hash, `upgrade` applies it only after 3 days and only when no order is open, and `cancel_upgrade` withdraws it. While a proposal is pending, `lock` is refused, so the new code never lands on an order that is still locked. A proposal not applied within 7 days of becoming ready goes stale and stops blocking locks. Operationally, an upgrade means at least 3 days without new orders; a disputed order holds it back until the arbiter decides.
+- **Time-locked upgrades:** `propose_upgrade` (admin) announces a wasm hash, `upgrade` applies it only after 3 days and only when no order is open, and `cancel_upgrade` withdraws it. While a proposal is pending, `lock` is refused, so the new code never lands on an order that is still locked. A proposal not applied within 15 days of becoming ready (both 7-day timeouts plus a day for the arbiter) goes stale and stops blocking locks, so the longest order still settles inside the window. Operationally, an upgrade means at least 3 days without new orders, and any open order holds it back: an unreleased `fiat_sent` order until someone disputes it and the arbiter decides, an order whose party cannot receive USDC or whose arbiter key is lost for as long as it stays open. A change that cannot wait ships as a new deployment; a stale proposal must be proposed again.
 - **Per-order settings:** the depositor names the current arbiter, reward vault and insurance fund in `lock`, which fails with `ConfigChanged` if they differ from the config. They are stored in the order, so its signature covers them and later config changes only affect new orders: the admin cannot redirect the reward or insurance of a locked order, nor pick who decides its dispute. The arbiter cannot be the depositor or the recipient of an order.
 - **Trust assumptions:**
   - The arbiter decides disputed orders.
   - The admin, meant to be a multisig, can change the code after the upgrade delay, once no order is open.
-  - Per-order settings cannot be repointed. If the reward vault or insurance fund of a locked order cannot receive USDC, its `release` fails and the arbiter can only refund the depositor. If the order's arbiter key is lost, its dispute stays open unless the depositor releases.
+  - Per-order settings cannot be repointed. If the reward vault or insurance fund of a locked order cannot receive USDC, its `release` fails and the arbiter can only refund the depositor. If the order's arbiter key is lost, its dispute stays open unless the depositor releases, and it holds every upgrade back while it is open.
   - If the recipient cannot receive USDC (no trustline, or frozen by the issuer), `release` fails. The order can then be disputed and the arbiter refunds the depositor. The API must check the recipient's trustline before `lock`.
 
 ### Verification
 
-Tests: 53, including buy and sell flows, every deadline edge, calls with no signatures and with the wrong signer, a frozen recipient, reference squatting, the upgrade time lock, its stale window and its wait for open orders, locks refused during a pending upgrade, per-order arbiter and payout addresses named in the lock, the instance TTL kept alive by exits, event fields and order, and a fund-conservation invariant over mixed orders. Mutation check: removing each of the 25 original security controls made the suite fail, and reverting each hardening fix fails at least one test.
+Tests: 54, including buy and sell flows, every deadline edge, calls with no signatures and with the wrong signer, a frozen recipient, reference squatting, the upgrade time lock, its stale window and its wait for open orders, locks refused during a pending upgrade, per-order arbiter and payout addresses named in the lock, the instance TTL kept alive by exits, event fields and order, and a fund-conservation invariant over mixed orders. Mutation check: removing each of the 25 original security controls made the suite fail, and reverting each hardening fix fails at least one test.
 
 The review followed the security checklist of the official Stellar skill ([stellar/stellar-dev-skill](https://github.com/stellar/stellar-dev-skill)). CI builds the wasm with `source_repo` metadata (SEP-55).
 

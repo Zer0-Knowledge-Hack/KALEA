@@ -1101,3 +1101,22 @@ fn events_carry_what_reconciliation_needs() {
         .collect();
     assert_eq!(names, ["resolved", "refunded"]);
 }
+
+#[test]
+fn longest_order_settles_inside_the_upgrade_window() {
+    // locked just before the proposal, marked paid at the last second, disputed by a stranger once confirmation
+    // times out and resolved: the upgrade is still applicable afterwards
+    let s = setup();
+    let mut p = params(&s, &s.merchant, &s.user, &s.merchant, 1);
+    p.payment_timeout = MAX_TIMEOUT_SECS;
+    p.confirmation_timeout = MAX_TIMEOUT_SECS;
+    let id = s.esc.lock(&p);
+    s.esc.propose_upgrade(&BytesN::from_array(&s.env, &[1; 32]));
+    advance(&s, MAX_TIMEOUT_SECS - 1);
+    s.esc.mark_paid(&id, &ev(&s));
+    advance(&s, MAX_TIMEOUT_SECS);
+    s.esc.dispute(&id, &Address::generate(&s.env));
+    advance(&s, 12 * 60 * 60); // arbiter response time
+    s.esc.resolve(&id, &true);
+    assert!(!matches!(s.esc.try_upgrade(), Err(Ok(_))));
+}

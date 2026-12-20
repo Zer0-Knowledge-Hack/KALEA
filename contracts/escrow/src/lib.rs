@@ -41,8 +41,10 @@
 //! - Code upgrades are time-locked and wait for open orders: the admin proposes a wasm hash, no new order can be
 //!   locked while the proposal is pending, and it can only be applied after `UPGRADE_DELAY_SECS` and once no order
 //!   is open (every locked order has been released, cancelled or expired). A proposal not applied within
-//!   `UPGRADE_WINDOW_SECS` of becoming ready goes stale and stops blocking locks. Every role or config change
-//!   emits an event.
+//!   `UPGRADE_WINDOW_SECS` of becoming ready goes stale and stops blocking locks. An order that never settles (a
+//!   party that never releases or concedes, an arbiter that never decides, a party that cannot receive USDC) holds
+//!   upgrades back for as long as it is open: such a change then ships as a new deployment. Every role or config
+//!   change emits an event.
 //!
 //! Trust assumptions: the arbiter decides disputed orders, and the admin (meant to be a multisig) can change the
 //! code after the upgrade delay. If the recipient cannot receive the token (no trustline, frozen by the issuer),
@@ -68,8 +70,9 @@ pub const MAX_TIMEOUT_SECS: u64 = 7 * 24 * 60 * 60;
 pub const MIN_RECIPIENT_AMOUNT: i128 = 10_000_000;
 /// Minimum delay between proposing and applying a code upgrade. The upgrade also waits until no order is open.
 pub const UPGRADE_DELAY_SECS: u64 = 3 * 24 * 60 * 60;
-/// Time after `ready_at` during which a proposed upgrade can be applied; after that it is stale.
-pub const UPGRADE_WINDOW_SECS: u64 = 7 * 24 * 60 * 60;
+/// Time after `ready_at` during which a proposed upgrade can be applied; after that it is stale. Long enough for an
+/// order locked just before the proposal to run both maximum timeouts and get a dispute decided.
+pub const UPGRADE_WINDOW_SECS: u64 = 2 * MAX_TIMEOUT_SECS + 24 * 60 * 60;
 
 const DAY_LEDGERS: u32 = 17_280; // ~5 s per ledger
 const INSTANCE_BUMP: u32 = 30 * DAY_LEDGERS;
