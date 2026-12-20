@@ -8,12 +8,21 @@ import {
 } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
-import { StrKey, WebAuth, type Keypair } from '@stellar/stellar-sdk';
 import { SignJWT, jwtVerify, type CryptoKey, type KeyObject } from 'jose';
 import { z } from 'zod';
-import type { Integrator, Merchant } from '@kalea/shared';
+import { STELLAR_NETWORK_PASSPHRASE } from '@kalea/chain-stellar';
+import type { ChainRegistry } from '@kalea/settlement';
+import {
+  formatAccountRef,
+  isChainId,
+  parseAccountRef,
+  type AccountRef,
+  type ChainId,
+  type Integrator,
+  type Merchant,
+} from '@kalea/shared';
 import { ApiError, parseBody } from './errors.js';
-import type { Store } from './store.js';
+import type { MerchantAccount, Store } from './store.js';
 
 export type Actor =
   | { kind: 'integrator'; integrator: Integrator }
@@ -34,8 +43,8 @@ export interface AuthConfig {
   /** Epoch milliseconds; injectable so tests control challenge expiry. */
   now?: () => number;
   privy?: PrivyConfig;
-  serverKeypair: Keypair;
-  networkPassphrase: string;
+  chainRegistry: ChainRegistry;
+  defaultChain: ChainId;
   homeDomain: string;
   jwtSecret: Uint8Array;
 }
@@ -90,8 +99,93 @@ const SOLANA_CHALLENGE_TTL_MS = 5 * 60_000;
 const SOLANA_CHALLENGE_PATTERN =
   /^([1-9A-HJ-NP-Za-km-z]{32,44})\.(\d{10,15})\.([0-9a-f]{32})\.([0-9a-f]{64})$/;
 
+function tryParseAccountRef(value: string): { chain: ChainId; address: string } | null {
+  try {
+    return parseAccountRef(value);
+  } catch {
+    return null;
+  }
+}
+
+function toAccountRef(account: string, chain: ChainId): AccountRef {
+  const parsed = tryParseAccountRef(account);
+  return parsed ? formatAccountRef(parsed.chain, parsed.address) : formatAccountRef(chain, account);
+}
+
+const PRIVY_DID_PREFIX = 'did:privy:';
+/** Raw Solana wallets (#51) are matched by exact address and live outside the Stellar default chain. */
+const RAW_SOLANA_CHAIN = 'solana:raw';
+
+/** The chain an entry of `store.merchantAccounts` belongs to; undefined for Privy ids, which have none. */
+function chainOfEntry(account: string, defaultChain: ChainId): string | undefined {
+  if (account.startsWith(PRIVY_DID_PREFIX)) return undefined;
+  const parsed = tryParseAccountRef(account);
+  if (parsed) return parsed.chain;
+  if (isSolanaAccount(account)) return RAW_SOLANA_CHAIN;
+  return defaultChain;
+}
+
+/** Normalizes legacy raw Stellar entries to their CAIP-10 form; every other kind is compared verbatim. */
+function accountOwnershipKey(account: string, defaultChain: ChainId): string {
+  return chainOfEntry(account, defaultChain) === defaultChain
+    ? toAccountRef(account, defaultChain)
+    : account;
+}
+
+/**
+ * Matches a JWT subject or verified account against `store.merchantAccounts`, accepting both
+ * CAIP-10 (`<chain>:<address>`) and legacy raw address entries during migration.
+ */
+function findMerchantLink(
+  accounts: readonly MerchantAccount[],
+  subject: string,
+  defaultChain: ChainId,
+): MerchantAccount | undefined {
+  const subParsed = tryParseAccountRef(subject);
+  return accounts.find((m) => {
+    if (m.account === subject) return true;
+    const entryParsed = tryParseAccountRef(m.account);
+    if (subParsed && !entryParsed) {
+      return subParsed.address === m.account && subParsed.chain === defaultChain;
+    }
+    if (!subParsed && entryParsed) {
+      return entryParsed.address === subject && entryParsed.chain === defaultChain;
+    }
+    return false;
+  });
+}
+
 export function createAuth(store: Store, config: AuthConfig) {
-  const serverAccount = config.serverKeypair.publicKey();
+  // Enforce one linked account per (merchantId, chain) and unique account ownership. The kind of entry is
+  // detected first: Privy DIDs are not on any chain and raw Solana wallets are not on the default chain, so
+  // neither may be turned into a default-chain ref.
+  const seenMerchantChains = new Set<string>();
+  const seenAccounts = new Set<string>();
+  for (const entry of store.merchantAccounts) {
+    const key = accountOwnershipKey(entry.account, config.defaultChain);
+    if (seenAccounts.has(key)) {
+      throw new Error(`Duplicate merchant link for account ${entry.account}`);
+    }
+    seenAccounts.add(key);
+    const chain = chainOfEntry(entry.account, config.defaultChain);
+    if (!chain) continue; // Privy ids sit outside the one-account-per-chain rule.
+    const merchantChainKey = `${entry.merchantId}:${chain}`;
+    if (seenMerchantChains.has(merchantChainKey)) {
+      throw new Error(`Duplicate merchant account for ${entry.merchantId} on ${chain}`);
+    }
+    seenMerchantChains.add(merchantChainKey);
+  }
+
+  function resolveChain(requested?: string): ChainId {
+    const chain = requested?.trim() || config.defaultChain;
+    if (!isChainId(chain)) throw new ApiError(400, 'unsupported_chain', `Unknown chain: ${chain}`);
+    try {
+      config.chainRegistry.get(chain);
+      return chain;
+    } catch {
+      throw new ApiError(400, 'unsupported_chain', `Chain not enabled: ${chain}`);
+    }
+  }
 
   /**
    * Compares the key's SHA-256 digest against every stored hash with timingSafeEqual and no early
@@ -111,10 +205,11 @@ export function createAuth(store: Store, config: AuthConfig) {
   async function merchantForToken(token: string): Promise<Extract<Actor, { kind: 'merchant' }>> {
     try {
       const { payload } = await jwtVerify(token, config.jwtSecret, { issuer: config.homeDomain });
-      const link = store.merchantAccounts.find((m) => m.account === payload.sub);
-      const merchant = store.merchants.find((m) => m.id === link?.merchantId);
-      if (payload.role === MERCHANT_ROLE && link && merchant)
-        return { kind: 'merchant', merchant, account: link.account };
+      if (payload.role === MERCHANT_ROLE && typeof payload.sub === 'string') {
+        const link = findMerchantLink(store.merchantAccounts, payload.sub, config.defaultChain);
+        const merchant = store.merchants.find((m) => m.id === link?.merchantId);
+        if (link && merchant) return { kind: 'merchant', merchant, account: payload.sub };
+      }
     } catch {
       // Fall through to the uniform 401 below.
     }
@@ -228,50 +323,60 @@ export function createAuth(store: Store, config: AuthConfig) {
 
   // SEP-10 style: the server issues a challenge tx, the merchant's wallet signs it, the server returns a JWT.
   const merchantAuthRoutes = new Hono<AppEnv>()
-    .get('/challenge', (c) => {
+    .get('/challenge', async (c) => {
       const account = c.req.query('account') ?? '';
-      if (!StrKey.isValidEd25519PublicKey(account))
-        throw new ApiError(400, 'invalid_account', 'Invalid Stellar account');
-      const transaction = WebAuth.buildChallengeTx(
-        config.serverKeypair,
-        account,
-        config.homeDomain,
-        300,
-        config.networkPassphrase,
-        config.homeDomain,
-      );
-      return c.json({ transaction, networkPassphrase: config.networkPassphrase });
+      const parsed = tryParseAccountRef(account);
+      const requestedChain = c.req.query('chain');
+      if (parsed && requestedChain && parsed.chain !== requestedChain) {
+        throw new ApiError(400, 'invalid_account', 'Account chain does not match chain parameter');
+      }
+      const chain = resolveChain(requestedChain ?? parsed?.chain);
+      const { walletAuth } = config.chainRegistry.get(chain);
+      if (!walletAuth.isValidAccount(account))
+        throw new ApiError(400, 'invalid_account', 'Invalid account');
+      const challenge = await walletAuth.createChallenge(toAccountRef(account, chain));
+      // Freighter signs on whatever network the wallet is set to unless it is told the API's passphrase.
+      const networkPassphrase =
+        chain in STELLAR_NETWORK_PASSPHRASE
+          ? STELLAR_NETWORK_PASSPHRASE[chain as keyof typeof STELLAR_NETWORK_PASSPHRASE]
+          : undefined;
+      return c.json({
+        transaction: challenge.message,
+        ...(networkPassphrase ? { networkPassphrase } : {}),
+        chain: challenge.chain,
+        account: challenge.account,
+        expiresAt: challenge.expiresAt,
+      });
     })
     .post('/token', async (c) => {
-      const { transaction } = await parseBody(c, z.object({ transaction: z.string().min(1) }));
-      let account: string;
+      const {
+        transaction,
+        chain: requestedChain,
+        account: requestedAccount,
+      } = await parseBody(
+        c,
+        z.object({
+          transaction: z.string().min(1),
+          chain: z.string().optional(),
+          account: z.string().optional(),
+        }),
+      );
+      const chain = resolveChain(requestedChain);
+      const { walletAuth } = config.chainRegistry.get(chain);
+      let account: AccountRef;
       try {
-        account = WebAuth.readChallengeTx(
-          transaction,
-          serverAccount,
-          config.networkPassphrase,
-          config.homeDomain,
-          config.homeDomain,
-        ).clientAccountID;
-        WebAuth.verifyChallengeTxSigners(
-          transaction,
-          serverAccount,
-          config.networkPassphrase,
-          [account],
-          config.homeDomain,
-          config.homeDomain,
-        );
+        account = await walletAuth.verifyChallenge({
+          chain,
+          signedMessage: transaction,
+          ...(requestedAccount ? { account: toAccountRef(requestedAccount, chain) } : {}),
+        });
       } catch {
         throw new ApiError(401, 'invalid_signature', 'Invalid or unsigned challenge');
       }
       // Checked only after the signature proves account ownership, so registration is not probeable.
-      const link = store.merchantAccounts.find((m) => m.account === account);
+      const link = findMerchantLink(store.merchantAccounts, account, config.defaultChain);
       if (!link)
-        throw new ApiError(
-          403,
-          'unknown_merchant',
-          'This Stellar account is not a registered merchant',
-        );
+        throw new ApiError(403, 'unknown_merchant', 'This account is not a registered merchant');
       const token = await issueMerchantToken(account);
       return c.json({ token, account, merchantId: link.merchantId });
     })
@@ -344,5 +449,5 @@ export function createAuth(store: Store, config: AuthConfig) {
       return c.json({ token, account, merchantId: link.merchantId });
     });
 
-  return { requireIntegrator, requireMerchant, requireActor, merchantAuthRoutes };
+  return { requireIntegrator, requireMerchant, requireActor, merchantAuthRoutes, resolveChain };
 }

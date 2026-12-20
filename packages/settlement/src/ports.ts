@@ -95,7 +95,8 @@ export interface Challenge {
 
 export interface SignedChallenge {
   chain: ChainId;
-  account: AccountRef;
+  /** Optional when the signed message itself carries the account (e.g. SEP-10 XDR). */
+  account?: AccountRef;
   /** Adapter-encoded signed message. */
   signedMessage: string;
 }
