@@ -155,7 +155,12 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       rail: input.rail as Rail,
       now: config.now(),
     });
-    return { ...q, rateSource: reference.source, rateAsOf: reference.asOf };
+    return {
+      ...q,
+      rateSource: reference.source,
+      rateAsOf: reference.asOf,
+      rateCheckedBy: reference.checkedBy ?? null,
+    };
   }
 
   function findOrder(id: string, actor: Actor): Order {

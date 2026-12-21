@@ -64,6 +64,8 @@ Quotes are priced over a mid-market reference rate. For BRL and MXN the API take
 
 The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. No API is hosted yet, so the public site falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
 
+With `REFLECTOR_NETWORK=testnet`, each live rate is also cross-checked against the [Reflector](https://reflector.network) price oracles on Stellar, whichever network the order settles on. Quotes carry `rateCheckedBy`: `reflector`, or `null` when no fresh oracle price was available. A difference above `REFLECTOR_MAX_DIVERGENCE` (default 2%) degrades the corridor, which answers the same `503 reference_rate_unavailable`.
+
 | Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
 | --- | --- | --- |
 | ![Quote widget for Brazil with the CoinGecko reference rate](docs/screenshots/coingecko-rate/br-coingecko-en.png) | ![Quote widget for Mexico in Spanish with the CoinGecko reference rate](docs/screenshots/coingecko-rate/mx-coingecko-es.png) | ![Quote widget for Bolivia labelled with a demo reference rate](docs/screenshots/coingecko-rate/bo-demo-en.png) |

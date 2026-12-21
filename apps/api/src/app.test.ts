@@ -92,6 +92,7 @@ describe('POST /v1/quotes', () => {
       expiresAt: '2026-11-08T12:05:00.000Z',
       rateSource: 'demo',
       rateAsOf: '2026-11-08T12:00:00.000Z',
+      rateCheckedBy: null,
     });
   });
 
@@ -378,5 +379,30 @@ describe('reference rates', () => {
     });
     expect((await kind.json()).error.code).toBe('unsupported_order_kind');
     expect(calls).toBe(0);
+  });
+});
+
+describe('reference rate cross-check', () => {
+  const rate = (checkedBy?: 'reflector'): RateSource => ({
+    get: async () => ({
+      midRate: 10,
+      source: 'coingecko',
+      asOf: '2026-11-08T12:00:00.000Z',
+      degraded: false,
+      ...(checkedBy ? { checkedBy } : {}),
+    }),
+  });
+
+  it('says on quotes whether the rate was cross-checked', async () => {
+    const checked = await setup({ rates: rate('reflector') }).call('/v1/quotes', {
+      key: KEYS.wallet,
+      body: buyBo,
+    });
+    expect((await checked.json()).quote.rateCheckedBy).toBe('reflector');
+    const plain = await setup({ rates: rate() }).call('/v1/quotes', {
+      key: KEYS.wallet,
+      body: buyBo,
+    });
+    expect((await plain.json()).quote.rateCheckedBy).toBeNull();
   });
 });

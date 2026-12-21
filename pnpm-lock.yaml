@@ -29,6 +29,9 @@ importers:
       '@kalea/chain-stellar':
         specifier: workspace:*
         version: link:../../packages/chain-stellar
+      '@kalea/rates-reflector':
+        specifier: workspace:*
+        version: link:../../packages/rates-reflector
       '@kalea/settlement':
         specifier: workspace:*
         version: link:../../packages/settlement
@@ -109,6 +112,12 @@ importers:
       '@kalea/shared':
         specifier: workspace:*
         version: link:../shared
+      '@stellar/stellar-sdk':
+        specifier: ^17.4.0
+        version: 17.4.0
+
+  packages/rates-reflector:
+    dependencies:
       '@stellar/stellar-sdk':
         specifier: ^17.4.0
         version: 17.4.0
@@ -1013,6 +1022,7 @@ packages:
 
   '@stellar/freighter-api@6.0.1':
     resolution: {integrity: sha512-eqwakEqSg+zoLuPpSbKyrX0pG8DQFzL/J5GtbfuMCmJI+h+oiC9pQ5C6QLc80xopZQKdGt8dUAFCmDMNdAG95w==}
+    deprecated: '@stellar/freighter-api is deprecated. Use @stellar/varial-sdk for new features. Bug fixes continue for now.'
 
   '@stellar/js-xdr@5.0.0':
     resolution: {integrity: sha512-HBDNKnxr+ecdaEmbZ0mcKkirOF8tXXEbWSw34P3wT40Tn3g+u+cCH17xAWZymzscq8cojHB8340pR8QNVaD32w==}

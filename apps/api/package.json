@@ -16,6 +16,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.6",
     "@kalea/chain-stellar": "workspace:*",
+    "@kalea/rates-reflector": "workspace:*",
     "@kalea/settlement": "workspace:*",
     "@kalea/shared": "workspace:*",
     "hono": "^4.13.16",

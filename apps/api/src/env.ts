@@ -75,6 +75,21 @@ function coingeckoConfig() {
   return { apiKey, plan } as const;
 }
 
+/** Reflector cross-check of live reference rates; null (no cross-check) unless REFLECTOR_NETWORK is set. */
+function reflectorConfig() {
+  const network = (process.env.REFLECTOR_NETWORK ?? '').trim().toLowerCase();
+  if (!network) return null;
+  if (network !== 'testnet') throw new Error('REFLECTOR_NETWORK: expected "testnet"');
+  const rpcUrl = process.env.REFLECTOR_RPC_URL?.trim() || 'https://soroban-testnet.stellar.org';
+  const raw = process.env.REFLECTOR_MAX_DIVERGENCE?.trim();
+  const maxDivergence = raw ? Number(raw) : 0.02;
+  if (!(maxDivergence > 0 && maxDivergence < 1))
+    throw new Error(
+      'REFLECTOR_MAX_DIVERGENCE: expected a number between 0 and 1, for example 0.02',
+    );
+  return { rpcUrl, maxDivergence };
+}
+
 /** Number of reverse proxies in front of the API (TRUST_PROXY). 0 means X-Forwarded-For is ignored. */
 function trustedProxies(): number {
   const raw = process.env.TRUST_PROXY?.trim();
@@ -142,4 +157,5 @@ export const env = {
       ),
     ),
   coingecko: coingeckoConfig(),
+  reflector: reflectorConfig(),
 };
