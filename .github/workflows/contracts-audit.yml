@@ -9,9 +9,7 @@ on:
     branches: [main]
     paths: &paths
       - 'contracts/**/Cargo.toml'
-      - 'contracts/Cargo.lock'
-      - 'programs/**/Cargo.toml'
-      - 'programs/**/Cargo.lock'
+      - 'contracts/**/Cargo.lock'
   pull_request:
     branches: [main]
     paths: *paths
@@ -28,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workspace: [contracts, programs/solana-escrow]
+        workspace: [contracts/stellar, contracts/solana/escrow]
     defaults:
       run:
         working-directory: ${{ matrix.workspace }}

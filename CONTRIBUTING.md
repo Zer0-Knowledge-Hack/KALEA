@@ -37,7 +37,7 @@ pnpm dev                                 # API on :8787, web on :3000
 
 The web runs on port 3000 because the API only accepts browser requests from `WEB_ORIGIN` (default `http://localhost:3000`).
 
-The Solana program (`programs/solana-escrow`) needs Anchor and the Agave CLI, which run on Linux, macOS or WSL2 only. On Windows, use WSL2. A Docker toolchain is proposed in #58 (not merged yet).
+The Solana program (`contracts/solana/escrow`) needs Anchor and the Agave CLI, which run on Linux, macOS or WSL2 only. On Windows, use WSL2. A Docker toolchain is proposed in #58 (not merged yet).
 
 ## Where things live
 
@@ -47,7 +47,8 @@ The Solana program (`programs/solana-escrow`) needs Anchor and the Agave CLI, wh
 | `packages/settlement` | Chain-agnostic settlement ports and chain registry | `vitest`, `tsc` |
 | `apps/api` | Hono API on Node.js: integrator `/v1`, merchant SEP-10, public demo endpoints | `vitest`, `tsc` |
 | `apps/web` | Astro static site with Preact islands | `astro check`, `astro build`, `playwright` (E2E) |
-| `contracts` | Soroban smart contracts (`kalea-escrow` v1) | `cargo test`, `stellar contract build` |
+| `contracts/stellar` | Soroban smart contracts (`kalea-escrow` v1) | `cargo test`, `stellar contract build` |
+| `contracts/solana` | Solana escrow program (Anchor) | LiteSVM tests in `tests-litesvm` |
 | `docs` | Business model, architecture, order lifecycle | Review |
 | `legacy` | Frozen consumer prototype, reference only | Do not edit |
 | `.github/workflows` | CI checks (`ci.yml`), secret detection (`secrets.yml`), issue gate (`issue-gate.yml`), Rust dependency audit (`contracts-audit.yml`) and website deployment on every web change merged to `main` (`deploy-web.yml`) | Actions |
@@ -61,7 +62,7 @@ The Solana program (`programs/solana-escrow`) needs Anchor and the Agave CLI, wh
 We practice tests-first development across three testing tiers:
 
 1. **Unit tests (`pnpm test:unit` & `cargo test`):**
-   - Pure functions, calculations, corridor catalogs, domain models (`packages/shared`), isolated API handlers (`apps/api`), and host smart contract logic (`contracts/escrow`).
+   - Pure functions, calculations, corridor catalogs, domain models (`packages/shared`), isolated API handlers (`apps/api`), and host smart contract logic (`contracts/stellar/escrow`).
    - Run frequently during development. Fast and deterministic.
 2. **Integration tests (`pnpm test:integration`):**
    - Multi-step simulations of the full order escrow lifecycle in `apps/api/src/lifecycle.test.ts` (quotes, order matching, simulated escrow funding, payment transitions, balance debits, disputes).

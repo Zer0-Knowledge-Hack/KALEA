@@ -14,8 +14,8 @@ services:
     volumes:
       - .:/workspace
       # Build output lives in Linux volumes: Cargo on a Windows bind mount is very slow.
-      - escrow-target:/workspace/programs/solana-escrow/target
-      - escrow-tests-target:/workspace/programs/solana-escrow/tests-litesvm/target
+      - escrow-target:/workspace/contracts/solana/escrow/target
+      - escrow-tests-target:/workspace/contracts/solana/escrow/tests-litesvm/target
       - cargo-registry:/home/ubuntu/.cargo/registry
       - solana-cache:/home/ubuntu/.cache/solana
       - solana-config:/home/ubuntu/.config/solana

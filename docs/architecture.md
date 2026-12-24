@@ -30,7 +30,7 @@ flowchart LR
 | --- | --- | --- |
 | Integrator API / SDK | Quotes, orders, balance, webhooks. Scoped per integrator | Planned (`/v1`) |
 | Matching and pricing engine | Picks a merchant for each order. Prices per country and side over a reference rate: buy = mid + markup, sell = mid - discount | Planned |
-| Soroban order escrow (`kalea-escrow`) | One escrow per order in Stellar USDC. Fixed amounts, configurable timeouts, fee/reward/insurance split on release, refund on timeout | Deployed on Stellar testnet ([contracts](../contracts/README.md)) and ported to Solana devnet ([program](../programs/solana-escrow/README.md)); not wired into the API |
+| Soroban order escrow (`kalea-escrow`) | One escrow per order in Stellar USDC. Fixed amounts, configurable timeouts, fee/reward/insurance split on release, refund on timeout | Deployed on Stellar testnet ([contracts](../contracts/README.md)) and ported to Solana devnet ([program](../contracts/solana/escrow/README.md)); not wired into the API |
 | Merchant reward vault | Holds rewards in 7-day cycles before merchants can withdraw | Planned |
 | Insurance fund | Receives ~0.1% per order; covers losses from resolved disputes | Planned |
 | Disputes | Freezes the escrow, collects evidence, resolves to release or refund | Planned |

@@ -674,7 +674,7 @@ export const docsPtBr: DocsDictionary = {
           },
           {
             title: 'Liquidação',
-            items: ['`contracts/escrow`: Soroban', '`programs/solana-escrow`: Anchor'],
+            items: ['`contracts/stellar/escrow`: Soroban', '`contracts/solana/escrow`: Anchor'],
           },
         ],
       },

@@ -1,6 +1,6 @@
 # Kalea escrow (Solana)
 
-Per-order USDC escrow for Solana, written with Anchor 1.2. It is a port of the Soroban `kalea-escrow` v1 in [`contracts/escrow`](../../contracts/escrow) with the same lifecycle, signer rules and release split. The Soroban contracts stay as they are.
+Per-order USDC escrow for Solana, written with Anchor 1.2. It is a port of the Soroban `kalea-escrow` v1 in [`contracts/stellar/escrow`](../../stellar/escrow) with the same lifecycle, signer rules and release split. The Soroban contracts stay as they are.
 
 Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://explorer.solana.com/address/EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu?cluster=devnet). Addresses and the on-chain runs of every flow: [deployments/devnet.md](deployments/devnet.md).
 
@@ -32,7 +32,7 @@ Admin instructions (`set_paused`, `set_roles`, `set_vaults`, `propose_admin`, `a
 Requirements: Rust and the Solana CLI (Agave 4.x), on Linux, macOS or WSL2. The Anchor CLI is not needed to build.
 
 ```sh
-cd programs/solana-escrow
+cd contracts/solana/escrow
 solana config set --url devnet
 solana-keygen new -o ~/.config/solana/deployer.json             # fund it with devnet SOL
 solana config set --keypair ~/.config/solana/deployer.json
@@ -51,7 +51,7 @@ Keypair files stay outside the repo. The root `.gitignore` ignores common keypai
 
 ```sh
 pnpm install         # at the repo root: the IDL is formatted with the repo's Prettier config
-cd programs/solana-escrow
+cd contracts/solana/escrow
 npm ci
 npm run regen        # `npm run idl` (needs anchor-cli 1.2.2) then `npm run generate`
 npm run typecheck
@@ -76,10 +76,10 @@ A TypeScript consumer needs `allowImportingTsExtensions` (plus `rewriteRelativeI
 
 Each rejection asserts the exact error code, so a test cannot pass because a transaction failed for another reason.
 
-It is a separate crate with its own `Cargo.lock`, so its dependencies never change the crates the program resolves to, and `cargo build-sbf` keeps reproducing the deployed binary (sha256 `ca0eca7669094e16e3294c93a98ad3cf7fef5e35facea3bf0af95ad1b6623bc1` with Agave 4.4.2 and platform-tools v1.57, the same as `solana program dump` of the devnet program). It pins Rust 1.98.1 (`rust-toolchain.toml`), which the LiteSVM dependencies need.
+It is a separate crate with its own `Cargo.lock`, so its dependencies never change the crates the program resolves to, and `cargo build-sbf` keeps reproducing the same binary (sha256 `0fe8fb7c2f4b6f5b3e368e0b2d2a5fb572008ea045ded975f65565021750d04d` with Agave 4.4.2 and platform-tools v1.57). The devnet program of 2026-11-29 was built from the previous lockfile (sha256 `ca0eca7669094e16e3294c93a98ad3cf7fef5e35facea3bf0af95ad1b6623bc1`, the same as `solana program dump`); the lockfile has since moved to patched versions of `sha2`, `pin-project-lite` and `serde`, so a redeploy is needed for the devnet binary to match this hash. It pins Rust 1.98.1 (`rust-toolchain.toml`), which the LiteSVM dependencies need.
 
 ```sh
-cd programs/solana-escrow
+cd contracts/solana/escrow
 cargo build-sbf                  # the tests refuse to run against a missing or stale .so
 cd tests-litesvm && cargo test
 ```
@@ -89,7 +89,7 @@ cd tests-litesvm && cargo test
 `scripts/` uses the generated client and `@solana/kit`. Each script that writes simulates its transaction before sending it, and signs with `~/.config/solana/deployer.json`. The addresses at the top of each script are the devnet ones above.
 
 ```sh
-cd programs/solana-escrow
+cd contracts/solana/escrow
 npm ci                         # one install for client/ and scripts/
 cd scripts
 node read.mjs [order...]       # read-only: decodes the config and the given orders

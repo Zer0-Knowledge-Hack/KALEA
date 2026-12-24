@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 # Its own workspace and lockfile, so the test dependencies never change the crates the program resolves to
-# (programs/solana-escrow/Cargo.lock), and `cargo build-sbf` keeps reproducing the deployed binary.
+# (contracts/solana/escrow/Cargo.lock), and `cargo build-sbf` keeps reproducing the deployed binary.
 [workspace]
 
 [dependencies]

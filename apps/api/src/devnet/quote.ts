@@ -2,7 +2,7 @@
 // Usage: pnpm --filter @kalea/api devnet:quote <country> <buy|sell> <amount> <fiat|usdc> [rail]
 // Example: pnpm --filter @kalea/api devnet:quote BR buy 20 fiat
 // The last line holds the `--amounts` and `--quote-expires` arguments for
-// programs/solana-escrow/scripts/flows.mjs.
+// contracts/solana/escrow/scripts/flows.mjs.
 import {
   COUNTRIES,
   DEMO_CORRIDOR_PRICING,

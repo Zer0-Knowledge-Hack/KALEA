@@ -4,7 +4,7 @@ Research on Solana tooling (issue #43), originally for the Dev3pack Solana Unive
 
 #43 framed this as a migration from Stellar to Solana. [ADR 0001](adr/0001-multichain-settlement.md) supersedes that plan: Solana is added in parallel to Stellar. This note is reference material for the Solana adapter (#65), and the ADR wins wherever they differ.
 
-> **Dated snapshot.** This note records what was known on 2026-11-28, before the hackathon deadline. Versions change quickly, and some recommendations here were later refined. The versions that built the deployed program are in [`programs/solana-escrow/deployments/devnet.md`](../programs/solana-escrow/deployments/devnet.md) (Agave 4.4.2, Anchor 1.2.2), and a pinned Docker toolchain is proposed in #58 (not merged yet).
+> **Dated snapshot.** This note records what was known on 2026-11-28, before the hackathon deadline. Versions change quickly, and some recommendations here were later refined. The versions that built the deployed program are in [`contracts/solana/escrow/deployments/devnet.md`](../contracts/solana/escrow/deployments/devnet.md) (Agave 4.4.2, Anchor 1.2.2), and a pinned Docker toolchain is proposed in #58 (not merged yet).
 
 ## Summary of decisions
 
@@ -106,7 +106,7 @@ Source: <https://github.com/phantom/sign-in-with-solana>.
 - Circle devnet USDC mint: `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`. Circle's guidance is to look up addresses per chain rather than hardcode them, so keep the mint in configuration.
 - Test USDC comes from <https://faucet.circle.com>: 20 USDC per address every 2 hours, with no account needed.
 - Test SOL comes from <https://faucet.solana.com>.
-- Use Anchor's `token_interface` accounts so the program works with either SPL Token or Token-2022 mints. The devnet USDC mint is an SPL Token mint, as recorded in [`devnet.md`](../programs/solana-escrow/deployments/devnet.md).
+- Use Anchor's `token_interface` accounts so the program works with either SPL Token or Token-2022 mints. The devnet USDC mint is an SPL Token mint, as recorded in [`devnet.md`](../contracts/solana/escrow/deployments/devnet.md).
 
 Source: <https://developers.circle.com/stablecoins/usdc-contract-addresses>.
 

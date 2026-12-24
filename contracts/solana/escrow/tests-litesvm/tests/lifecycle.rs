@@ -1,4 +1,4 @@
-//! LiteSVM lifecycle tests for the Kalea Solana escrow program (`programs/solana-escrow`).
+//! LiteSVM lifecycle tests for the Kalea Solana escrow program (`contracts/solana/escrow`).
 //!
 //! The tests load the SBF artifact built by `cargo build-sbf`, so they run the same binary shape as devnet,
 //! and drive it with raw instructions. Every rejection asserts the exact error code, so a test cannot pass
@@ -161,13 +161,13 @@ fn program_bytes() -> Vec<u8> {
         .metadata()
         .and_then(|m| m.modified())
         .unwrap_or_else(|_| {
-            panic!("{PROGRAM_SO} not found: run `cargo build-sbf` in programs/solana-escrow first")
+            panic!("{PROGRAM_SO} not found: run `cargo build-sbf` in contracts/solana/escrow first")
         });
     for input in PROGRAM_INPUTS {
         let changed = Path::new(input).metadata().unwrap().modified().unwrap();
         assert!(
             built >= changed,
-            "{PROGRAM_SO} is older than {input}: run `cargo build-sbf` in programs/solana-escrow again"
+            "{PROGRAM_SO} is older than {input}: run `cargo build-sbf` in contracts/solana/escrow again"
         );
     }
     std::fs::read(so).unwrap()
