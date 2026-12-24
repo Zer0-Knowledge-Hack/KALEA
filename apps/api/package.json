@@ -19,7 +19,7 @@
     "@kalea/rates-reflector": "workspace:*",
     "@kalea/settlement": "workspace:*",
     "@kalea/shared": "workspace:*",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "jose": "^6.2.15",
     "zod": "^4.6.7"
   },
