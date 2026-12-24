@@ -194,7 +194,7 @@ export const docsEs: DocsDictionary = {
     unknown_merchant: 'La cuenta firmante no es un merchant registrado.',
     order_not_found: 'La orden no existe o pertenece a otro integrador.',
     quote_not_found:
-      'La cotización no existe, pertenece a otro integrador o venció hace más de un día.',
+      'La cotización no existe, pertenece a otro integrador o venció hace más de una hora.',
     quote_expired:
       'La cotización venció. Pide una nueva y muestra el nuevo precio a tu usuario final.',
     quote_already_used:

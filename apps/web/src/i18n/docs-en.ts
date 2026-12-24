@@ -195,7 +195,7 @@ export const docsEn = {
     unknown_merchant: 'The signed account is not a registered merchant.',
     order_not_found: 'The order does not exist or belongs to someone else.',
     quote_not_found:
-      'The quote does not exist, belongs to someone else or expired more than a day ago.',
+      'The quote does not exist, belongs to someone else or expired more than an hour ago.',
     quote_expired: 'The quote expired. Request a new one and show the new price to your end user.',
     quote_already_used:
       'The quote already created an order with a different `endUserRef` or `payee`. Request a new quote.',

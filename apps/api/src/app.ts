@@ -94,7 +94,7 @@ const orderSchema = z.strictObject({
 });
 
 /** How long an expired quote still answers `quote_expired`; after that it is forgotten. */
-const EXPIRED_QUOTE_RETENTION_MS = 24 * 60 * 60_000;
+const EXPIRED_QUOTE_RETENTION_MS = 60 * 60_000;
 
 const eventSchema = z.object({ type: z.enum(EVENT_TYPES) });
 

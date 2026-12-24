@@ -195,7 +195,7 @@ export const docsPtBr: DocsDictionary = {
     unknown_merchant: 'A conta que assinou não é um merchant cadastrado.',
     order_not_found: 'A ordem não existe ou pertence a outro integrador.',
     quote_not_found:
-      'A cotação não existe, pertence a outro integrador ou expirou há mais de um dia.',
+      'A cotação não existe, pertence a outro integrador ou expirou há mais de uma hora.',
     quote_expired: 'A cotação expirou. Peça uma nova e mostre o novo preço ao seu usuário final.',
     quote_already_used:
       'A cotação já criou uma ordem com outro `endUserRef` ou `payee`. Peça uma nova cotação.',

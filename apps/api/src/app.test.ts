@@ -365,10 +365,10 @@ describe('POST /v1/orders', () => {
     expect(await codeOf(await placeOrder(buyBo))).toEqual([402, 'insufficient_balance']);
   });
 
-  it('forgets quotes one day after they expire', async () => {
+  it('forgets quotes one hour after they expire', async () => {
     const { order, call, clock, quote } = await setupQuoted();
     const requote = () => call('/v1/quotes', { key: KEYS.wallet, body: buyBo });
-    clock.now = Date.parse(quote.expiresAt) + 24 * 60 * 60_000 - 1;
+    clock.now = Date.parse(quote.expiresAt) + 60 * 60_000 - 1;
     await requote();
     expect(await codeOf(await order())).toEqual([409, 'quote_expired']);
     clock.now += 1;
