@@ -39,8 +39,6 @@ const field =
       data-invalid={copy.invalid}
       data-failed={copy.failed}
       data-success={copy.success}
-      method="post"
-      action="/api/waitlist"
       novalidate
       class="mx-auto mt-8 max-w-2xl text-left"
     >
@@ -67,8 +65,10 @@ const field =
             <option value="OTHER">{copy.other}</option>
           </select>
         </label>
+        <!-- Enabled by the script: without it the form has nothing to send the data with. -->
         <button
           type="submit"
+          disabled
           class:list={[btnPrimary, 'h-12 justify-center whitespace-nowrap disabled:opacity-60']}
         >
           {copy.submit} <RoadArrow kind="straight" class="size-4 rotate-90" />

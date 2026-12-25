@@ -235,6 +235,7 @@ const waitlistStatus = document.querySelector<HTMLElement>('[data-waitlist-statu
 if (waitlist && waitlistStatus) {
   const button = waitlist.querySelector<HTMLButtonElement>('button[type="submit"]')!;
   const say = (text = '') => (waitlistStatus.textContent = text);
+  button.disabled = false;
   waitlist.addEventListener('submit', async (event) => {
     event.preventDefault();
     const invalid = waitlist.querySelector<HTMLElement>('input:invalid, select:invalid');
@@ -246,7 +247,7 @@ if (waitlist && waitlistStatus) {
     say();
     button.disabled = true;
     try {
-      const res = await fetch(waitlist.action, {
+      const res = await fetch('/api/waitlist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -88,3 +88,5 @@ jobs:
           npx --yes wrangler@4.158.0 pages deploy --branch main --commit-hash "$GITHUB_SHA"
       - name: Check that the site responds
         run: curl --fail --silent --show-error --output /dev/null --retry 5 --retry-all-errors https://getkalea.pages.dev/
+      - name: Check that the waitlist can reach its database
+        run: curl --fail --silent --show-error --output /dev/null --retry 5 --retry-all-errors https://getkalea.pages.dev/api/waitlist

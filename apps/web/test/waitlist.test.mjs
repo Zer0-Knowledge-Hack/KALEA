@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { onRequestPost } from '../functions/api/waitlist.ts';
+import { onRequestGet, onRequestPost } from '../functions/api/waitlist.ts';
 
 const SITE = 'https://getkalea.pages.dev';
 const valid = { email: 'ana@example.com', country: 'BO', locale: 'es' };
@@ -28,7 +28,7 @@ function setup() {
       .prepare('SELECT * FROM waitlist')
       .all()
       .map((r) => ({ ...r }));
-  return { post, rows };
+  return { DB, post, rows };
 }
 
 test('stores a normalized email with its country, language and time', async () => {
@@ -58,6 +58,10 @@ test('rejects invalid input without storing it', async () => {
     { ...valid, email: 'ana@example' },
     { ...valid, email: 'a b@example.com' },
     { ...valid, email: `${'a'.repeat(250)}@example.com` },
+    { ...valid, email: { toString: 1, valueOf: 1 } },
+    { ...valid, email: ['ana@example.com'] },
+    { ...valid, email: 'ana\u0000@example.com' },
+    { ...valid, country: ['BO'] },
     { ...valid, country: 'XX' },
     { ...valid, country: 'toString' },
     { ...valid, locale: 'fr' },
@@ -92,4 +96,29 @@ test('reports a database failure instead of losing the email silently', async (t
     },
   };
   assert.equal((await post(valid, { env: { DB } })).status, 503);
+});
+
+test('rejects a body that declares more than the limit without reading it', async () => {
+  const { DB } = setup();
+  const request = new Request(`${SITE}/api/waitlist`, {
+    method: 'POST',
+    headers: { origin: SITE, 'content-length': '5000000' },
+    body: '{}',
+  });
+  assert.equal((await onRequestPost({ env: { DB }, request })).status, 400);
+  assert.equal(request.bodyUsed, false);
+});
+
+test('tells the deployment whether the table is reachable, and nothing else', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { DB, post } = setup();
+  await post(valid);
+  const ok = await onRequestGet({ env: { DB } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { ok: true });
+  const empty = new DatabaseSync(':memory:');
+  const missing = {
+    prepare: (sql) => ({ bind: (...v) => ({ run: async () => empty.prepare(sql).run(...v) }) }),
+  };
+  assert.equal((await onRequestGet({ env: { DB: missing } })).status, 503);
 });
