@@ -98,3 +98,13 @@ export async function priceEscrowOrder(
     amounts: escrowBaseUnits(chain, quote.breakdown),
   };
 }
+
+/**
+ * The arguments to paste into the chain's flow script. A Stellar quote names its chain, which flows.sh requires,
+ * so 6-decimal amounts of another chain cannot be locked as 7-decimal ones.
+ */
+export function escrowArgs({ chain, amounts, quote }: EscrowOrderPrice): string {
+  const prefix = chain.startsWith('stellar:') ? `--chain ${chain} ` : '';
+  const { recipientAmount, reward, insurance } = amounts;
+  return `${prefix}--amounts ${recipientAmount},${reward},${insurance} --quote-expires ${quote.expiresAt}`;
+}

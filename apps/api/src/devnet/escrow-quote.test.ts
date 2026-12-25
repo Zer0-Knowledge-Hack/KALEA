@@ -2,7 +2,7 @@ import { DEMO_CORRIDOR_PRICING, DEMO_INTEGRATORS, computeQuote, type ChainId } f
 import { describe, expect, it } from 'vitest';
 import type { RateSource } from '../rates/port.js';
 import { escrowAmounts } from './amounts.js';
-import { escrowBaseUnits, priceEscrowOrder } from './escrow-quote.js';
+import { escrowArgs, escrowBaseUnits, priceEscrowOrder } from './escrow-quote.js';
 
 const STELLAR: ChainId = 'stellar:testnet';
 const SOLANA: ChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
@@ -116,5 +116,17 @@ describe('priceEscrowOrder', () => {
     ];
     for (const [over, message] of bad)
       await expect(priceEscrowOrder({ ...request, ...over }, rates(), 0)).rejects.toThrow(message);
+  });
+
+  it('rejects a non-numeric, zero or negative amount', async () => {
+    for (const amount of ['abc', '', '0', '-5'])
+      await expect(priceEscrowOrder({ ...request, amount }, rates(), 0)).rejects.toThrow(/amount/i);
+  });
+
+  it('names the chain in the arguments of a Stellar quote only', async () => {
+    const stellar = await priceEscrowOrder(request, rates(), 0);
+    expect(escrowArgs(stellar)).toMatch(/^--chain stellar:testnet --amounts \d+,\d+,\d+ /);
+    const solana = await priceEscrowOrder({ ...request, chain: SOLANA }, rates(), 0);
+    expect(escrowArgs(solana)).toMatch(/^--amounts \d+,\d+,\d+ --quote-expires /);
   });
 });

@@ -1,12 +1,12 @@
 // Prices one order from the live reference rate and prints the escrow amounts in the chain's base units.
 // Usage: pnpm --filter @kalea/api escrow:quote <chain> <country> <buy|sell> <amount> <fiat|usdc> [rail]
 // Example: pnpm --filter @kalea/api escrow:quote stellar:testnet BR buy 20 fiat
-// The last line holds the `--amounts` and `--quote-expires` arguments for the escrow flow scripts
+// The last line holds the arguments for the escrow flow scripts (with `--chain` for Stellar)
 // (contracts/stellar/scripts/flows.sh and contracts/solana/escrow/scripts/flows.mjs).
 import { DEMO_CORRIDOR_PRICING } from '@kalea/shared';
 import { env } from '../env.js';
 import { createCoinGeckoRates } from '../rates/coingecko.js';
-import { priceEscrowOrder } from './escrow-quote.js';
+import { escrowArgs, priceEscrowOrder } from './escrow-quote.js';
 
 const usage = 'Usage: escrow:quote <chain> <country> <buy|sell> <amount> <fiat|usdc> [rail]';
 const args = process.argv.slice(2);
@@ -53,7 +53,4 @@ console.log(
     2,
   ),
 );
-console.log(
-  `--amounts ${amounts.recipientAmount},${amounts.reward},${amounts.insurance} ` +
-    `--quote-expires ${quote.expiresAt}`,
-);
+console.log(escrowArgs(order));

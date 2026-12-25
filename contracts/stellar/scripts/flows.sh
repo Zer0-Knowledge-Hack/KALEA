@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Testnet lifecycle flows for kalea-escrow (contracts/stellar/escrow), using the Stellar CLI.
-# Usage: flows.sh --amounts <recipient>,<reward>,<insurance> --quote-expires <iso-time> [--send] <flow...>
+# Usage: flows.sh --chain stellar:testnet --amounts <recipient>,<reward>,<insurance> --quote-expires <iso-time> [--send] <flow...>
 # Flows: buy, sell, cancel, expire, dispute-release, dispute-refund, dispute (both dispute flows)
 # Without --send, the lock of each flow is simulated and nothing is sent. See README.md.
 set -euo pipefail
@@ -17,12 +17,18 @@ die() {
 # ----- arguments -----
 
 SEND=0
+CHAIN=''
 AMOUNTS=''
 QUOTE_EXPIRES=''
 FLOWS=()
 while (($#)); do
   case "$1" in
     --send) SEND=1 ;;
+    --chain)
+      [[ $# -ge 2 && -z $CHAIN ]] || die '--chain needs one value, given once'
+      CHAIN="$2"
+      shift
+      ;;
     --amounts)
       [[ $# -ge 2 && -z $AMOUNTS ]] || die '--amounts needs one value, given once'
       AMOUNTS="$2"
@@ -41,6 +47,9 @@ while (($#)); do
   shift
 done
 ((${#FLOWS[@]})) || die 'name at least one flow'
+# Base units depend on the chain: 6-decimal amounts read as 7-decimal ones would lock a tenth.
+[[ $CHAIN == stellar:testnet ]] ||
+  die '--chain must be stellar:testnet: take the arguments from an escrow:quote run for that chain'
 [[ -n $AMOUNTS && -n $QUOTE_EXPIRES ]] ||
   die '--amounts and --quote-expires are required: take both from one escrow:quote run'
 
