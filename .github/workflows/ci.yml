@@ -25,6 +25,8 @@ jobs:
         run: bash scripts/verify-commit-policy.sh "$BASE_SHA" "$HEAD_SHA"
       - name: Verify the contracts layout (ADR 0001)
         run: bash scripts/check-layout.sh
+      - name: Test the Stellar testnet flow script
+        run: bash contracts/stellar/scripts/flows.test.sh
       - name: Detect changes
         id: changes
         shell: bash
