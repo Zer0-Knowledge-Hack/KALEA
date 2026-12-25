@@ -77,6 +77,19 @@ The amounts come from live quotes for Brazil. In the buy order, 3.048 USDC were 
 
 Every transaction, the WASM hash and the final balances are in [contracts/stellar/deployments/testnet.md](contracts/stellar/deployments/testnet.md).
 
+### Check an order
+
+This reads the buy order above from testnet. It is a simulation, so it needs no keys and sends nothing. The result shows the amounts in base units (7 decimals) and `"status":"Released"`.
+
+```sh
+stellar contract invoke \
+  --id CBPQB6FNP3MB7ISLCXNOVBRVPWHSLEDZPDTCE7ON377KEPPJ2MVQNPZP \
+  --source-account GB4SR75Q5Q6BPW6ZBOFWPCMCHUDN3FY2L2KPV3ANUZ5SD63FIVPFPMVR \
+  --rpc-url https://soroban-testnet.stellar.org \
+  --network-passphrase "Test SDF Network ; September 2015" \
+  --send=no -- get_order --id 0
+```
+
 ### Run the flows
 
 Requires `stellar-cli` 30 or later, `COINGECKO_API_KEY` in `apps/api/.env`, and the addresses and key aliases listed in the [scripts guide](contracts/stellar/scripts/README.md).
