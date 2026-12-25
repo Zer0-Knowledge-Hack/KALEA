@@ -7,12 +7,12 @@ import type { Dictionary } from './en';
  */
 export const es: Dictionary = {
   meta: {
-    title: 'Kalea: infraestructura de rampas de stablecoins y pagos locales para empresas en LATAM',
+    title: 'Kalea: API de rampas USDC para empresas en LATAM',
     keywords:
       'rampas de stablecoins, rampa de entrada USDC, API de rampas, pagos LATAM, Pix, SPEI, Yape, pagos QR, API fiat a USDC',
     description:
-      'Una sola API para rampas de entrada y de salida entre moneda local y stablecoins, y pagos QR en América Latina, con cotizaciones fijas con todo incluido, rieles locales y liquidación on-chain. Contratos de escrow desplegados en la devnet de Solana y la testnet de Stellar.',
-    ogImageAlt: 'Logo de Kalea sobre una calle en perspectiva',
+      'Suma rampas USDC y pagos QR a tu producto con una sola API: Pix, SPEI, Yape y QR Simple. Hoy en testnet.',
+    ogImageAlt: 'Kalea: rampas USDC para empresas en LATAM',
   },
   nav: {
     product: 'Producto',
@@ -229,9 +229,9 @@ export const es: Dictionary = {
     sub: 'Diseñado para soportar USDC y USDT en blockchains EVM y no EVM.',
     columns: ['País', 'Moneda', 'Rieles', 'Estado'],
     legend:
-      'En vivo: corredor demo con precios; contratos de escrow en la devnet de Solana y la testnet de Stellar.',
+      'Testnet: corredor demo con precios; contratos de escrow en la devnet de Solana y la testnet de Stellar.',
     networksLabel: 'Stablecoins y redes',
-    live: 'En vivo',
+    live: 'Testnet',
     next: 'Próximo',
     liveAsset: 'USDC en Solana y Stellar',
     liveNote: 'Hoy, en testnet.',

@@ -37,7 +37,7 @@ const current = LOCALE_META[locale];
 // Absolute when `site` is configured in astro.config, otherwise root-relative.
 // `site` is not set yet, so hreflang links are root-relative until the production domain exists.
 const url = (path: string) => (Astro.site ? new URL(path, Astro.site).href : path);
-const ogImage = url('/og.png');
+const ogImage = url(`/og/${locale}.png`);
 const canonical = url(localizedPath(locale, path));
 const isHome = path === '/';
 // Structured data mirrors what the page shows: no ratings, prices or company facts are invented.
