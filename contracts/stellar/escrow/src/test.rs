@@ -1169,3 +1169,6 @@ fn longest_order_settles_inside_the_upgrade_window() {
     s.esc.resolve(&id, &true);
     assert!(!matches!(s.esc.try_upgrade(), Err(Ok(_))));
 }
+
+#[path = "vectors.rs"]
+mod vectors;

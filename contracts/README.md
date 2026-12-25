@@ -8,3 +8,5 @@ All on-chain code lives in `contracts/<network>/`, one directory per network ([A
 | [`solana/`](solana/) | Solana | Rust, Anchor | LiteSVM crate in `contracts/solana/escrow/tests-litesvm` |
 
 New contracts go in `contracts/stellar/<name>/` or `contracts/solana/<name>/`. The network changes the implementation, never the business rules in [docs/business-model.md](../docs/business-model.md).
+
+Every contract implements [docs/escrow-spec.md](../docs/escrow-spec.md) and runs the shared vectors in [docs/escrow-test-vectors.json](../docs/escrow-test-vectors.json).
