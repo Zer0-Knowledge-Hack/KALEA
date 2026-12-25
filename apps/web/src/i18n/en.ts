@@ -9,12 +9,12 @@ import { COUNTRY_NAMES, RAIL_NAMES } from '../lib/catalog';
  */
 export const en = {
   meta: {
-    title: 'Kalea: stablecoin ramp and local payments infrastructure for LATAM businesses',
+    title: 'Kalea: USDC ramp API for LATAM businesses',
     keywords:
       'stablecoin ramps, USDC on-ramp, off-ramp API, LATAM payments, Pix, SPEI, Yape, QR payments, fiat to USDC API',
     description:
-      'One API for fiat <-> stablecoin on-ramps, off-ramps and QR payments across Latin America, with fixed all-in quotes, local rails and on-chain settlement. Escrow contracts deployed on Solana devnet and Stellar testnet.',
-    ogImageAlt: 'Kalea logo over a street in perspective',
+      'Add USDC on-ramps, off-ramps and QR payments to your product with one API: Pix, SPEI, Yape and QR Simple. Now on testnet.',
+    ogImageAlt: 'Kalea: USDC ramps for LATAM businesses',
   },
   nav: {
     product: 'Product',
@@ -225,9 +225,9 @@ export const en = {
     headline: 'Local rails, one integration.',
     sub: 'Built to support USDC and USDT across EVM and non-EVM chains.',
     columns: ['Country', 'Currency', 'Rails', 'Status'],
-    legend: 'Live: priced demo corridor; escrow contracts on Solana devnet and Stellar testnet.',
+    legend: 'Testnet: priced demo corridor; escrow contracts on Solana devnet and Stellar testnet.',
     networksLabel: 'Stablecoins & networks',
-    live: 'Live',
+    live: 'Testnet',
     next: 'Next',
     liveAsset: 'USDC on Solana and Stellar',
     liveNote: 'Testnet today.',
