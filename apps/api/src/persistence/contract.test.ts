@@ -1,0 +1,220 @@
+import { PGlite } from '@electric-sql/pglite';
+import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
+import pg from 'pg';
+import { afterAll, describe, expect, it } from 'vitest';
+import { buyBo, KEYS, setup } from '../test-helpers.js';
+import { seedOf } from '../app.js';
+import { hashApiKey } from '../auth.js';
+import { createPgDatabase, type Database, type Sql } from './database.js';
+import { createMemoryPersistence } from './memory.js';
+import type { Persistence, Seed } from './port.js';
+import { createPostgresPersistence } from './postgres.js';
+
+const seed: Seed = {
+  integrators: DEMO_INTEGRATORS,
+  merchants: DEMO_MERCHANTS,
+  integratorKeys: [{ integratorId: 'int_wallet', keyHash: hashApiKey(KEYS.wallet) }],
+  merchantAccounts: [{ merchantId: 'mer_andes', account: 'account-1' }],
+};
+
+/** An in-process PostgreSQL. It has one connection, so real concurrency is covered by the server run. */
+function pgliteDatabase(db: PGlite): Database {
+  const sql = (client: Pick<PGlite, 'query'>): Sql => ({
+    query: (text, params) => client.query<any>(text, params),
+  });
+  return {
+    ...sql(db),
+    transaction: (work) => db.transaction((tx) => work(sql(tx as unknown as PGlite))) as any,
+    close: async () => undefined,
+  };
+}
+
+const cleanups: (() => Promise<unknown>)[] = [];
+afterAll(async () => {
+  for (const cleanup of cleanups.reverse()) await cleanup();
+});
+
+/** A durable backend: `open` connects a new adapter to the same stored state, as a restart does. */
+type Backend = { open: () => Promise<Persistence> };
+
+async function pglite(): Promise<Backend> {
+  const db = new PGlite();
+  cleanups.push(() => db.close());
+  return { open: () => createPostgresPersistence(pgliteDatabase(db)) };
+}
+
+async function server(url: string): Promise<Backend> {
+  const schema = `test_${crypto.randomUUID().replaceAll('-', '')}`;
+  const admin = new pg.Client({ connectionString: url });
+  await admin.connect();
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  cleanups.push(async () => {
+    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.end();
+  });
+  return {
+    async open() {
+      const persistence = await createPostgresPersistence(
+        createPgDatabase({ connectionString: url, options: `-c search_path=${schema}` }),
+      );
+      cleanups.push(() => persistence.close());
+      return persistence;
+    },
+  };
+}
+
+const serverUrl = process.env.TEST_DATABASE_URL;
+const durable: [string, () => Promise<Backend>][] = [
+  ['pglite', pglite],
+  ...(serverUrl ? [['postgres', () => server(serverUrl)] as [string, () => Promise<Backend>]] : []),
+];
+const adapters: [string, () => Promise<Persistence>][] = [
+  ['memory', async () => createMemoryPersistence()],
+  ...durable.map(
+    ([name, backend]) =>
+      [name, async () => (await backend()).open()] as [string, () => Promise<Persistence>],
+  ),
+];
+
+const order = (id: string, status: Order['status']) =>
+  ({
+    id,
+    integratorId: 'int_wallet',
+    merchantId: 'mer_andes',
+    chain: 'stellar:testnet',
+    status,
+    breakdown: { escrowUsdc: 0.1000002, integratorFeeUsdc: 0.2000001 },
+  }) as Order;
+
+describe.each(adapters)('%s persistence', (_name, create) => {
+  const seeded = async () => {
+    const persistence = await create();
+    await persistence.seed(seed);
+    return persistence;
+  };
+
+  it('keeps balances on reseed and replaces keys and account links', async () => {
+    const p = await seeded();
+    await p.integrators.setBalance('int_wallet', 1.0000001);
+    await p.seed({ ...seed, integratorKeys: [], merchantAccounts: [] });
+    expect((await p.integrators.get('int_wallet'))?.prefundedBalanceUsdc).toBe(1.0000001);
+    expect(await p.integrators.keys()).toEqual([]);
+    expect(await p.merchants.accounts()).toEqual([]);
+    expect(await p.merchants.list()).toEqual(DEMO_MERCHANTS);
+  });
+
+  it('sums only open orders, exactly', async () => {
+    const p = await seeded();
+    await p.orders.save(order('a', 'created'));
+    await p.orders.save(order('b', 'escrow_locked'));
+    await p.orders.save(order('c', 'released'));
+    expect(await p.orders.reservedFeesUsdc('int_wallet')).toBe(0.4000002);
+    expect(await p.orders.committedUsdc('mer_andes')).toBe(0.2000004);
+    await p.orders.save(order('a', 'cancelled'));
+    expect(await p.orders.committedUsdc('mer_andes')).toBe(0.1000002);
+    expect((await p.orders.byIntegrator('int_wallet')).map((o) => o.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('stores quotes and idempotency keys', async () => {
+    const p = await seeded();
+    const quote = { id: 'q1', integratorId: 'int_wallet', rate: 9.792 } as any;
+    await p.quotes.save(quote);
+    expect(await p.quotes.get('q1')).toEqual(quote);
+    await p.quotes.delete('q1');
+    expect(await p.quotes.get('q1')).toBeUndefined();
+    const record = { integratorId: 'int_wallet', key: 'k', fingerprint: 'f', orderId: 'a' };
+    await p.idempotencyKeys.insert(record);
+    expect(await p.idempotencyKeys.get('int_wallet', 'k')).toEqual(record);
+    expect(await p.idempotencyKeys.get('int_payments', 'k')).toBeUndefined();
+    await expect(p.idempotencyKeys.insert(record)).rejects.toThrow();
+  });
+
+  it('applies an event key once and keeps one cursor per chain', async () => {
+    const p = await seeded();
+    const key = { chain: 'stellar:testnet', txHash: 'h', eventIndex: 0 } as const;
+    expect(await p.chainEvents.markApplied(key)).toBe(true);
+    expect(await p.chainEvents.markApplied(key)).toBe(false);
+    expect(await p.chainEvents.isApplied(key)).toBe(true);
+    expect(await p.chainEvents.isApplied({ ...key, eventIndex: 1 })).toBe(false);
+    await p.chainEvents.setCursor('stellar:testnet', '1');
+    await p.chainEvents.setCursor('stellar:testnet', '2');
+    expect(await p.chainEvents.cursor('stellar:testnet')).toBe('2');
+    expect(await p.chainEvents.cursor('stellar:pubnet')).toBeUndefined();
+  });
+
+  it('rolls a unit of work back when it throws', async () => {
+    const p = await seeded();
+    await expect(
+      p.transaction(async (repos) => {
+        await repos.orders.save(order('a', 'created'));
+        await repos.integrators.setBalance('int_wallet', 0);
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(await p.orders.get('a')).toBeUndefined();
+    expect((await p.integrators.get('int_wallet'))?.prefundedBalanceUsdc).toBe(
+      DEMO_INTEGRATORS[0].prefundedBalanceUsdc,
+    );
+  });
+
+  async function apiWith(overrides: Partial<Seed>) {
+    const persistence = await create();
+    const config = { ...seed, ...overrides };
+    await persistence.seed(seedOf(config));
+    return setup({ persistence });
+  }
+
+  const race = async (ctx: Awaited<ReturnType<typeof apiWith>>) =>
+    (
+      await Promise.all(
+        Array.from({ length: 5 }, () =>
+          ctx.call('/v1/orders', { key: KEYS.wallet, body: { ...buyBo, endUserRef: 'u' } }),
+        ),
+      )
+    )
+      .map((r) => r.status)
+      .sort();
+
+  it('does not over-commit merchant capacity under concurrent orders', async () => {
+    const [merchant] = DEMO_MERCHANTS;
+    const ctx = await apiWith({ merchants: [{ ...merchant, capacityUsdc: 150 }] });
+    expect(await race(ctx)).toEqual([201, 409, 409, 409, 409]);
+  });
+
+  it('does not over-reserve the integrator balance under concurrent orders', async () => {
+    const [integrator] = DEMO_INTEGRATORS;
+    const ctx = await apiWith({
+      integrators: [{ ...integrator, prefundedBalanceUsdc: integrator.feeBps * 0.015 }],
+    });
+    expect(await race(ctx)).toEqual([201, 402, 402, 402, 402]);
+  });
+});
+
+describe.each(durable)('%s restart', (_name, backend) => {
+  it('keeps orders, balances, the ledger and chain progress', async () => {
+    const { open } = await backend();
+    const first = await open();
+    await first.seed(seed);
+    await first.orders.save(order('a', 'created'));
+    await first.integrators.setBalance('int_wallet', 5);
+    await first.ledger.addFee({ integratorId: 'int_wallet', orderId: 'a', amountUsdc: 1, at: 't' });
+    await first.ledger.addInsurance('a', 0.1);
+    await first.chainEvents.setCursor('stellar:testnet', '7');
+    const quote = { id: 'q1', integratorId: 'int_wallet' } as any;
+    const record = { integratorId: 'int_wallet', key: 'k', fingerprint: 'f', orderId: 'a' };
+    await first.quotes.save(quote);
+    await first.idempotencyKeys.insert(record);
+
+    const second = await open();
+    await second.seed(seed);
+    expect(await second.orders.get('a')).toEqual(order('a', 'created'));
+    expect((await second.integrators.get('int_wallet'))?.prefundedBalanceUsdc).toBe(5);
+    expect(await second.ledger.fees('int_wallet')).toHaveLength(1);
+    expect(await second.ledger.insuranceUsdc()).toBe(0.1);
+    expect(await second.chainEvents.cursor('stellar:testnet')).toBe('7');
+    expect(await second.quotes.get('q1')).toEqual(quote);
+    expect(await second.idempotencyKeys.get('int_wallet', 'k')).toEqual(record);
+    expect(await second.merchants.list()).toEqual(DEMO_MERCHANTS);
+    expect(await second.integrators.keys()).toEqual(seed.integratorKeys);
+  });
+});

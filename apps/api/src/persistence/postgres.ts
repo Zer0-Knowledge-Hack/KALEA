@@ -1,0 +1,220 @@
+import { ORDER_STATUSES, isTerminalStatus } from '@kalea/shared';
+import type { Database, Sql } from './database.js';
+import { WRITE_LOCK, migrate } from './migrations.js';
+import type { Persistence, Repositories } from './port.js';
+
+const CLOSED = ORDER_STATUSES.filter(isTerminalStatus);
+
+function repositoriesOf(sql: Sql): Repositories {
+  const rows = async (text: string, params?: unknown[]) => (await sql.query(text, params)).rows;
+  const data = async (text: string, params?: unknown[]) =>
+    (await rows(text, params)).map((r) => r.data);
+  const total = async (text: string, params?: unknown[]) =>
+    Number((await rows(text, params))[0].total);
+  const openSum = (column: 'fee_usdc' | 'escrow_usdc', owner: string, id: string) =>
+    total(
+      `SELECT COALESCE(SUM(${column}), 0) AS total FROM orders
+       WHERE ${owner} = $1 AND NOT (status = ANY($2))`,
+      [id, CLOSED],
+    );
+
+  return {
+    integrators: {
+      get: async (id) => {
+        const [r] = await rows('SELECT * FROM integrators WHERE id = $1', [id]);
+        return (
+          r && {
+            id: r.id,
+            name: r.name,
+            feeBps: r.fee_bps,
+            prefundedBalanceUsdc: Number(r.prefunded_balance_usdc),
+          }
+        );
+      },
+      setBalance: async (id, balanceUsdc) => {
+        await rows('UPDATE integrators SET prefunded_balance_usdc = $2 WHERE id = $1', [
+          id,
+          balanceUsdc,
+        ]);
+      },
+      keys: async () =>
+        (await rows('SELECT * FROM integrator_keys')).map((r) => ({
+          integratorId: r.integrator_id,
+          keyHash: r.key_hash,
+        })),
+    },
+    merchants: {
+      list: () => data('SELECT data FROM merchants ORDER BY position'),
+      accounts: async () =>
+        (await rows('SELECT * FROM merchant_accounts')).map((r) => ({
+          merchantId: r.merchant_id,
+          account: r.account,
+        })),
+    },
+    orders: {
+      get: async (id) => (await data('SELECT data FROM orders WHERE id = $1', [id]))[0],
+      save: async (o) => {
+        await rows(
+          `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, data = EXCLUDED.data`,
+          [
+            o.id,
+            o.integratorId,
+            o.merchantId,
+            o.status,
+            o.breakdown.escrowUsdc,
+            o.breakdown.integratorFeeUsdc,
+            JSON.stringify(o),
+          ],
+        );
+      },
+      byIntegrator: (id) =>
+        data('SELECT data FROM orders WHERE integrator_id = $1 ORDER BY position', [id]),
+      byMerchant: (id) =>
+        data('SELECT data FROM orders WHERE merchant_id = $1 ORDER BY position', [id]),
+      reservedFeesUsdc: (id) => openSum('fee_usdc', 'integrator_id', id),
+      committedUsdc: (id) => openSum('escrow_usdc', 'merchant_id', id),
+    },
+    quotes: {
+      get: async (id) => (await data('SELECT data FROM quotes WHERE id = $1', [id]))[0],
+      save: async (quote) => {
+        await rows(
+          `INSERT INTO quotes (id, data) VALUES ($1, $2)
+           ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`,
+          [quote.id, JSON.stringify(quote)],
+        );
+      },
+      delete: async (id) => {
+        await rows('DELETE FROM quotes WHERE id = $1', [id]);
+      },
+    },
+    idempotencyKeys: {
+      get: async (integratorId, key) => {
+        const [r] = await rows(
+          'SELECT * FROM idempotency_keys WHERE integrator_id = $1 AND key = $2',
+          [integratorId, key],
+        );
+        return r && { integratorId, key, fingerprint: r.fingerprint, orderId: r.order_id };
+      },
+      insert: async (r) => {
+        await rows(
+          `INSERT INTO idempotency_keys (integrator_id, key, fingerprint, order_id)
+           VALUES ($1, $2, $3, $4)`,
+          [r.integratorId, r.key, r.fingerprint, r.orderId],
+        );
+      },
+    },
+    ledger: {
+      addFee: async (e) => {
+        await rows(
+          'INSERT INTO fee_ledger (order_id, integrator_id, amount_usdc, at) VALUES ($1, $2, $3, $4)',
+          [e.orderId, e.integratorId, e.amountUsdc, e.at],
+        );
+      },
+      fees: async (id) =>
+        (
+          await rows('SELECT * FROM fee_ledger WHERE integrator_id = $1 ORDER BY position', [id])
+        ).map((r) => ({
+          integratorId: r.integrator_id,
+          orderId: r.order_id,
+          amountUsdc: Number(r.amount_usdc),
+          at: r.at,
+        })),
+      addReward: async (e) => {
+        await rows(
+          `INSERT INTO rewards (order_id, merchant_id, amount_usdc, released_at, unlock_at)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [e.orderId, e.merchantId, e.amountUsdc, e.releasedAt, e.unlockAt],
+        );
+      },
+      rewards: async (id) =>
+        (await rows('SELECT * FROM rewards WHERE merchant_id = $1 ORDER BY position', [id])).map(
+          (r) => ({
+            merchantId: r.merchant_id,
+            orderId: r.order_id,
+            amountUsdc: Number(r.amount_usdc),
+            releasedAt: r.released_at,
+            unlockAt: r.unlock_at,
+          }),
+        ),
+      addInsurance: async (orderId, amountUsdc) => {
+        await rows('INSERT INTO insurance_contributions (order_id, amount_usdc) VALUES ($1, $2)', [
+          orderId,
+          amountUsdc,
+        ]);
+      },
+      insuranceUsdc: () =>
+        total('SELECT COALESCE(SUM(amount_usdc), 0) AS total FROM insurance_contributions'),
+    },
+    chainEvents: {
+      markApplied: async (k) =>
+        (
+          await rows(
+            `INSERT INTO applied_events (chain, tx_hash, event_index) VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING RETURNING chain`,
+            [k.chain, k.txHash, k.eventIndex],
+          )
+        ).length === 1,
+      isApplied: async (k) =>
+        (
+          await rows(
+            'SELECT 1 FROM applied_events WHERE chain = $1 AND tx_hash = $2 AND event_index = $3',
+            [k.chain, k.txHash, k.eventIndex],
+          )
+        ).length === 1,
+      cursor: async (chain) =>
+        (await rows('SELECT cursor FROM watcher_cursors WHERE chain = $1', [chain]))[0]?.cursor,
+      setCursor: async (chain, cursor) => {
+        await rows(
+          `INSERT INTO watcher_cursors (chain, cursor) VALUES ($1, $2)
+           ON CONFLICT (chain) DO UPDATE SET cursor = EXCLUDED.cursor`,
+          [chain, cursor],
+        );
+      },
+    },
+  };
+}
+
+/** Durable adapter. Applies pending migrations before it is returned. */
+export async function createPostgresPersistence(database: Database): Promise<Persistence> {
+  await migrate(database);
+  const transaction = <T>(work: (sql: Sql) => Promise<T>) =>
+    database.transaction(async (sql) => {
+      await sql.query(WRITE_LOCK);
+      return work(sql);
+    });
+
+  return {
+    ...repositoriesOf(database),
+    transaction: (work) => transaction((sql) => work(repositoriesOf(sql))),
+    seed: (seed) =>
+      transaction(async (sql) => {
+        for (const i of seed.integrators)
+          await sql.query(
+            `INSERT INTO integrators (id, name, fee_bps, prefunded_balance_usdc)
+             VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING`,
+            [i.id, i.name, i.feeBps, i.prefundedBalanceUsdc],
+          );
+        for (const m of seed.merchants)
+          await sql.query(
+            'INSERT INTO merchants (id, data) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+            [m.id, JSON.stringify(m)],
+          );
+        await sql.query('DELETE FROM integrator_keys');
+        for (const k of seed.integratorKeys)
+          await sql.query(
+            `INSERT INTO integrator_keys (key_hash, integrator_id)
+             SELECT $1, id FROM integrators WHERE id = $2`,
+            [k.keyHash, k.integratorId],
+          );
+        await sql.query('DELETE FROM merchant_accounts');
+        for (const a of seed.merchantAccounts)
+          await sql.query('INSERT INTO merchant_accounts (account, merchant_id) VALUES ($1, $2)', [
+            a.account,
+            a.merchantId,
+          ]);
+      }),
+    close: () => database.close(),
+  };
+}

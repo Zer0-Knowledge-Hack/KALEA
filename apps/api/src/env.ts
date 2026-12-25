@@ -3,7 +3,7 @@ import { createStellarAdapter, type StellarChainId } from '@kalea/chain-stellar'
 import { createChainRegistry, type ChainAdapter } from '@kalea/settlement';
 import { isChainId, type ChainId } from '@kalea/shared';
 import { hashApiKey, isSolanaAccount } from './auth.js';
-import type { IntegratorKey, MerchantAccount } from './store.js';
+import type { IntegratorKey, MerchantAccount } from './persistence/port.js';
 
 const network = process.env.STELLAR_NETWORK === 'public' ? 'public' : 'testnet';
 const defaultStellarChain: StellarChainId =
@@ -156,6 +156,8 @@ export const env = {
         ([merchantId, account]): MerchantAccount => ({ merchantId, account }),
       ),
     ),
+  /** PostgreSQL connection string. Unset keeps state in memory, which a restart loses. */
+  databaseUrl: process.env.DATABASE_URL?.trim() || undefined,
   coingecko: coingeckoConfig(),
   reflector: reflectorConfig(),
 };

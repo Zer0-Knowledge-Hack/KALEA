@@ -1,11 +1,13 @@
 import { serve } from '@hono/node-server';
 import { DEMO_CORRIDOR_PRICING } from '@kalea/shared';
-import { createApp } from './app.js';
+import { createApp, seedOf } from './app.js';
 import { env } from './env.js';
 import { REFLECTOR_TESTNET, createReflectorReader, sorobanLastPrice } from '@kalea/rates-reflector';
 import { createCoinGeckoRates } from './rates/coingecko.js';
 import { createCrossCheckedRates } from './rates/cross-check.js';
 import type { RateSource } from './rates/port.js';
+import { createPgDatabase } from './persistence/database.js';
+import { createPostgresPersistence } from './persistence/postgres.js';
 
 if (env.integratorKeys.length === 0)
   console.warn('INTEGRATOR_API_KEYS is not set: no integrator can authenticate.');
@@ -29,7 +31,21 @@ function liveRates(): RateSource | undefined {
 }
 
 const rates = liveRates();
-const app = createApp(rates ? { rates } : {});
+/** PostgreSQL when DATABASE_URL is set, migrated and seeded; undefined keeps the in-memory default. */
+async function durablePersistence() {
+  if (!env.databaseUrl) {
+    console.warn('DATABASE_URL is not set: state is in memory and a restart loses it.');
+    return undefined;
+  }
+  const persistence = await createPostgresPersistence(
+    createPgDatabase({ connectionString: env.databaseUrl }),
+  );
+  await persistence.seed(seedOf(env));
+  return persistence;
+}
+
+const persistence = await durablePersistence();
+const app = createApp({ ...(rates ? { rates } : {}), ...(persistence ? { persistence } : {}) });
 
 serve({ fetch: app.fetch, port: env.port }, (i) =>
   console.log(`KALEA API -> http://localhost:${i.port}`),

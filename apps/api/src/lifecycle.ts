@@ -1,12 +1,11 @@
 /**
  * Order lifecycle SIMULATION pending the Soroban escrow (docs/order-lifecycle.md).
  * No funds move on-chain: escrow ids are synthetic, and the fee debit, reward vault credit and
- * insurance contribution are in-memory bookkeeping that mirror what the escrow will do on release.
+ * insurance contribution are off-chain bookkeeping that mirror what the escrow will do on release.
  */
 import {
   USDC_DECIMALS,
   canTransition,
-  isTerminalStatus,
   roundTo,
   type Order,
   type OrderStatus,
@@ -14,7 +13,7 @@ import {
 } from '@kalea/shared';
 import type { Actor } from './auth.js';
 import { ApiError } from './errors.js';
-import type { Store } from './store.js';
+import type { Repositories } from './persistence/port.js';
 
 export const EVENT_TYPES = [
   'escrow_locked',
@@ -55,36 +54,14 @@ const ACTORS: Record<Side, Record<EventType, ActorKind[]>> = {
   },
 };
 
-const sum = (values: number[]) =>
-  roundTo(
-    values.reduce((a, b) => a + b, 0),
-    USDC_DECIMALS,
-  );
-const isOpen = (o: Order) => !isTerminalStatus(o.status);
-
-/** Fees of open orders, held against the integrator's prefunded balance until release or refund. */
-export const reservedFeesUsdc = (store: Store, integratorId: string) =>
-  sum(
-    [...store.orders.values()]
-      .filter((o) => o.integratorId === integratorId && isOpen(o))
-      .map((o) => o.breakdown.integratorFeeUsdc),
-  );
-
-/** USDC a merchant has committed to open orders (the escrow amount on either side). */
-export const committedUsdc = (store: Store, merchantId: string) =>
-  sum(
-    [...store.orders.values()]
-      .filter((o) => o.merchantId === merchantId && isOpen(o))
-      .map((o) => o.breakdown.escrowUsdc),
-  );
-
-export function applyEvent(
-  store: Store,
+/** Must run inside a unit of work that also read `order`. */
+export async function applyEvent(
+  repos: Repositories,
   order: Order,
   to: OrderStatus & EventType,
   actor: Actor,
   now: number,
-): Order {
+): Promise<Order> {
   const allowed = ACTORS[order.side][to].includes(actor.kind);
   // Idempotent retry: repeating the transition that produced the current status returns it unchanged.
   if (order.status === to && allowed) return order;
@@ -112,27 +89,27 @@ export function applyEvent(
   if (to === 'escrow_locked') next.escrowId = `sim_escrow_${crypto.randomUUID()}`;
   if (to === 'released') {
     const { integratorFeeUsdc, merchantRewardUsdc, insuranceUsdc } = order.breakdown;
-    const integrator = store.integrators.get(order.integratorId)!;
-    integrator.prefundedBalanceUsdc = roundTo(
-      integrator.prefundedBalanceUsdc - integratorFeeUsdc,
-      USDC_DECIMALS,
+    const integrator = (await repos.integrators.get(order.integratorId))!;
+    await repos.integrators.setBalance(
+      integrator.id,
+      roundTo(integrator.prefundedBalanceUsdc - integratorFeeUsdc, USDC_DECIMALS),
     );
-    store.feeLedger.push({
+    await repos.ledger.addFee({
       integratorId: integrator.id,
       orderId: order.id,
       amountUsdc: integratorFeeUsdc,
       at,
     });
-    store.rewardVault.push({
+    await repos.ledger.addReward({
       merchantId: order.merchantId,
       orderId: order.id,
       amountUsdc: merchantRewardUsdc,
       releasedAt: at,
       unlockAt: new Date(now + REWARD_LOCK_MS).toISOString(),
     });
-    store.insuranceFundUsdc = roundTo(store.insuranceFundUsdc + insuranceUsdc, USDC_DECIMALS);
+    await repos.ledger.addInsurance(order.id, insuranceUsdc);
   }
-  store.orders.set(next.id, next);
+  await repos.orders.save(next);
   return next;
 }
 

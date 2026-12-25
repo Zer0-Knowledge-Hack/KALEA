@@ -22,7 +22,7 @@ import {
   type Merchant,
 } from '@kalea/shared';
 import { ApiError, parseBody } from './errors.js';
-import type { MerchantAccount, Store } from './store.js';
+import type { MerchantAccount, Persistence } from './persistence/port.js';
 
 export type Actor =
   | { kind: 'integrator'; integrator: Integrator }
@@ -44,6 +44,8 @@ export interface AuthConfig {
   now?: () => number;
   privy?: PrivyConfig;
   chainRegistry: ChainRegistry;
+  /** The configured account links, checked for conflicts at startup. */
+  merchantAccounts: readonly MerchantAccount[];
   defaultChain: ChainId;
   homeDomain: string;
   jwtSecret: Uint8Array;
@@ -116,7 +118,7 @@ const PRIVY_DID_PREFIX = 'did:privy:';
 /** Raw Solana wallets (#51) are matched by exact address and live outside the Stellar default chain. */
 const RAW_SOLANA_CHAIN = 'solana:raw';
 
-/** The chain an entry of `store.merchantAccounts` belongs to; undefined for Privy ids, which have none. */
+/** The chain an entry of the merchant account links belongs to; undefined for Privy ids, which have none. */
 function chainOfEntry(account: string, defaultChain: ChainId): string | undefined {
   if (account.startsWith(PRIVY_DID_PREFIX)) return undefined;
   const parsed = tryParseAccountRef(account);
@@ -133,7 +135,7 @@ function accountOwnershipKey(account: string, defaultChain: ChainId): string {
 }
 
 /**
- * Matches a JWT subject or verified account against `store.merchantAccounts`, accepting both
+ * Matches a JWT subject or verified account against the merchant account links, accepting both
  * CAIP-10 (`<chain>:<address>`) and legacy raw address entries during migration.
  */
 function findMerchantLink(
@@ -155,13 +157,13 @@ function findMerchantLink(
   });
 }
 
-export function createAuth(store: Store, config: AuthConfig) {
+export function createAuth(persistence: Persistence, config: AuthConfig) {
   // Enforce one linked account per (merchantId, chain) and unique account ownership. The kind of entry is
   // detected first: Privy DIDs are not on any chain and raw Solana wallets are not on the default chain, so
   // neither may be turned into a default-chain ref.
   const seenMerchantChains = new Set<string>();
   const seenAccounts = new Set<string>();
-  for (const entry of store.merchantAccounts) {
+  for (const entry of config.merchantAccounts) {
     const key = accountOwnershipKey(entry.account, config.defaultChain);
     if (seenAccounts.has(key)) {
       throw new Error(`Duplicate merchant link for account ${entry.account}`);
@@ -191,23 +193,29 @@ export function createAuth(store: Store, config: AuthConfig) {
    * Compares the key's SHA-256 digest against every stored hash with timingSafeEqual and no early
    * exit, so the response time does not depend on which (or whether a) stored key matched.
    */
-  function integratorForKey(key: string): Integrator | undefined {
+  async function integratorForKey(key: string): Promise<Integrator | undefined> {
     const digest = Buffer.from(hashApiKey(key), 'hex');
     let matchId: string | undefined;
-    for (const { integratorId, keyHash } of store.integratorKeys) {
+    for (const { integratorId, keyHash } of await persistence.integrators.keys()) {
       const stored = Buffer.from(keyHash, 'hex');
       if (stored.length === digest.length && timingSafeEqual(stored, digest))
         matchId = integratorId;
     }
-    return matchId ? store.integrators.get(matchId) : undefined;
+    return matchId ? persistence.integrators.get(matchId) : undefined;
   }
 
   async function merchantForToken(token: string): Promise<Extract<Actor, { kind: 'merchant' }>> {
     try {
       const { payload } = await jwtVerify(token, config.jwtSecret, { issuer: config.homeDomain });
       if (payload.role === MERCHANT_ROLE && typeof payload.sub === 'string') {
-        const link = findMerchantLink(store.merchantAccounts, payload.sub, config.defaultChain);
-        const merchant = store.merchants.find((m) => m.id === link?.merchantId);
+        const link = findMerchantLink(
+          await persistence.merchants.accounts(),
+          payload.sub,
+          config.defaultChain,
+        );
+        const merchant = (await persistence.merchants.list()).find(
+          (m) => m.id === link?.merchantId,
+        );
         if (link && merchant) return { kind: 'merchant', merchant, account: payload.sub };
       }
     } catch {
@@ -224,7 +232,7 @@ export function createAuth(store: Store, config: AuthConfig) {
         'missing_api_key',
         'Provide an API key via Authorization: Bearer <key> or X-API-Key',
       );
-    const integrator = integratorForKey(key);
+    const integrator = await integratorForKey(key);
     if (!integrator) throw new ApiError(401, 'invalid_api_key', 'Invalid API key');
     c.set('actor', { kind: 'integrator', integrator });
     await next();
@@ -247,9 +255,9 @@ export function createAuth(store: Store, config: AuthConfig) {
     const apiKey = c.req.header('x-api-key');
     const token = bearer(c);
     const integrator = apiKey
-      ? integratorForKey(apiKey)
+      ? await integratorForKey(apiKey)
       : token
-        ? integratorForKey(token)
+        ? await integratorForKey(token)
         : undefined;
     if (integrator) c.set('actor', { kind: 'integrator', integrator });
     else if (apiKey) throw new ApiError(401, 'invalid_api_key', 'Invalid API key');
@@ -374,7 +382,11 @@ export function createAuth(store: Store, config: AuthConfig) {
         throw new ApiError(401, 'invalid_signature', 'Invalid or unsigned challenge');
       }
       // Checked only after the signature proves account ownership, so registration is not probeable.
-      const link = findMerchantLink(store.merchantAccounts, account, config.defaultChain);
+      const link = findMerchantLink(
+        await persistence.merchants.accounts(),
+        account,
+        config.defaultChain,
+      );
       if (!link)
         throw new ApiError(403, 'unknown_merchant', 'This account is not a registered merchant');
       const token = await issueMerchantToken(account);
@@ -388,7 +400,7 @@ export function createAuth(store: Store, config: AuthConfig) {
       );
       const did = await privyUserOf(accessToken);
       // Checked only after the token is verified, so registration is not probeable.
-      const link = store.merchantAccounts.find((m) => m.account === did);
+      const link = (await persistence.merchants.accounts()).find((m) => m.account === did);
       if (!link)
         throw new ApiError(403, 'unknown_merchant', 'This Privy user is not a registered merchant');
       const token = await issueMerchantToken(did);
@@ -433,7 +445,7 @@ export function createAuth(store: Store, config: AuthConfig) {
         )
       )
         throw new ApiError(401, 'invalid_signature', 'Invalid, expired or unsigned challenge');
-      const link = store.merchantAccounts.find((m) => m.account === account);
+      const link = (await persistence.merchants.accounts()).find((m) => m.account === account);
       if (!link)
         throw new ApiError(
           403,
