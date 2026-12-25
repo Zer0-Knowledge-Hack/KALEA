@@ -1,0 +1,15 @@
+{
+  // Cloudflare Pages project. `deploy-web.yml` publishes `dist` and `functions` with this file.
+  // New migrations are applied by hand, before the merge:
+  //   npx wrangler d1 migrations apply kalea-waitlist --remote
+  "name": "getkalea",
+  "pages_build_output_dir": "dist",
+  "compatibility_date": "2026-11-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kalea-waitlist",
+      "database_id": "b728b8e3-ecbd-49a3-99b9-8dea9be93ccb",
+    },
+  ],
+}

@@ -8,6 +8,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "typecheck": "astro check",
+    "test": "node --test test/waitlist.test.mjs",
     "test:e2e": "playwright test",
     "og:images": "node scripts/og-images.mjs"
   },
