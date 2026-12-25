@@ -205,21 +205,19 @@ export function createAuth(persistence: Persistence, config: AuthConfig) {
   }
 
   async function merchantForToken(token: string): Promise<Extract<Actor, { kind: 'merchant' }>> {
+    let subject: string | undefined;
     try {
       const { payload } = await jwtVerify(token, config.jwtSecret, { issuer: config.homeDomain });
-      if (payload.role === MERCHANT_ROLE && typeof payload.sub === 'string') {
-        const link = findMerchantLink(
-          await persistence.merchants.accounts(),
-          payload.sub,
-          config.defaultChain,
-        );
-        const merchant = (await persistence.merchants.list()).find(
-          (m) => m.id === link?.merchantId,
-        );
-        if (link && merchant) return { kind: 'merchant', merchant, account: payload.sub };
-      }
+      if (payload.role === MERCHANT_ROLE) subject = payload.sub;
     } catch {
       // Fall through to the uniform 401 below.
+    }
+    // Outside the try: a storage failure is a server error, not a bad token.
+    if (subject !== undefined) {
+      const accounts = await persistence.merchants.accounts();
+      const link = findMerchantLink(accounts, subject, config.defaultChain);
+      const merchant = (await persistence.merchants.list()).find((m) => m.id === link?.merchantId);
+      if (link && merchant) return { kind: 'merchant', merchant, account: subject };
     }
     throw new ApiError(401, 'invalid_token', 'Invalid or expired merchant token');
   }

@@ -190,6 +190,91 @@ describe.each(adapters)('%s persistence', (_name, create) => {
   });
 });
 
+describe('API reads against persistence', () => {
+  it('reports a storage failure during merchant authentication as a server error', async () => {
+    const memory = createMemoryPersistence(seed);
+    let fail = false;
+    const persistence: Persistence = {
+      ...memory,
+      merchants: {
+        ...memory.merchants,
+        accounts: async () => {
+          if (fail) throw new Error('database down');
+          return memory.merchants.accounts();
+        },
+      },
+    };
+    const ctx = setup({ persistence });
+    await memory.seed({
+      ...seed,
+      merchantAccounts: [{ merchantId: 'mer_andes', account: ctx.merchantKp.publicKey }],
+    });
+    const { token } = await (await ctx.merchantLogin()).json();
+    fail = true;
+    const res = await ctx.call('/v1/merchants/me/orders', { token });
+    expect(res.status).toBe(500);
+  });
+
+  it('reads the balance in one unit of work, so a release cannot slip in between', async () => {
+    const memory = createMemoryPersistence(seed);
+    await memory.orders.save(order('a', 'fiat_sent'));
+    const persistence: Persistence = {
+      ...memory,
+      orders: {
+        ...memory.orders,
+        // A release landing between the balance reads of a request that has no unit of work.
+        reservedFeesUsdc: async (id) => {
+          await memory.orders.save(order('a', 'released'));
+          return memory.orders.reservedFeesUsdc(id);
+        },
+      },
+    };
+    const ctx = setup({ persistence });
+    const balance = await (await ctx.call('/v1/balance', { key: KEYS.wallet })).json();
+    expect(balance.reservedUsdc).toBe(0.2000001);
+  });
+});
+
+describe.runIf(serverUrl)('PostgreSQL connection failures', () => {
+  const open = (config: pg.PoolConfig = {}) => {
+    const database = createPgDatabase({ connectionString: serverUrl, ...config });
+    cleanups.push(() => database.close());
+    return database;
+  };
+
+  it('fails only the unit of work whose connection the server drops', async () => {
+    const database = open();
+    await expect(
+      database.transaction(async (sql) => {
+        const { rows } = await sql.query('SELECT pg_backend_pid() AS pid');
+        await open().query('SELECT pg_terminate_backend($1)', [rows[0].pid]);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await sql.query('SELECT 1');
+      }),
+    ).rejects.toThrow();
+    expect((await database.query('SELECT 1 AS ok')).rows).toEqual([{ ok: 1 }]);
+  });
+
+  it('gives up on a lock another unit of work does not release', async () => {
+    const holder = open();
+    const waiter = open({ lock_timeout: 100 });
+    await holder.transaction(async (sql) => {
+      await sql.query('SELECT pg_advisory_xact_lock(9999)');
+      await expect(
+        waiter.transaction((other) => other.query('SELECT pg_advisory_xact_lock(9999)')),
+      ).rejects.toThrow(/lock timeout/);
+    });
+  });
+
+  it('sets default timeouts on every connection', async () => {
+    const { rows } = await open().query(
+      `SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement,
+       current_setting('idle_in_transaction_session_timeout') AS idle`,
+    );
+    expect(rows).toEqual([{ lock: '10s', statement: '15s', idle: '15s' }]);
+  });
+});
+
 describe.each(durable)('%s restart', (_name, backend) => {
   it('keeps orders, balances, the ledger and chain progress', async () => {
     const { open } = await backend();

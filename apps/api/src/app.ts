@@ -323,9 +323,11 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const order = await transition(c.req.param('id'), 'cancelled', c.get('actor'));
       return c.json({ order: integratorView(order) });
     })
-    .get('/balance', requireIntegrator, async (c) =>
-      c.json(await balanceOf(persistence, integratorOf(c.get('actor')).id)),
-    )
+    .get('/balance', requireIntegrator, async (c) => {
+      const { id } = integratorOf(c.get('actor'));
+      // One unit of work: a release between the reads would overstate the available balance.
+      return c.json(await persistence.transaction((repos) => balanceOf(repos, id)));
+    })
 
     // ---- Lifecycle simulation (integrator key or merchant JWT) -----------
     .post('/orders/:id/events', requireActor, async (c) => {

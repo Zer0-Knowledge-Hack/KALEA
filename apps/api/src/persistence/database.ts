@@ -10,15 +10,28 @@ export interface Database extends Sql {
   close(): Promise<void>;
 }
 
+/** Every unit of work takes one global lock, so a stalled one must give up instead of blocking the rest. */
+const TIMEOUTS: pg.PoolConfig = {
+  connectionTimeoutMillis: 5_000,
+  lock_timeout: 10_000,
+  statement_timeout: 15_000,
+  idle_in_transaction_session_timeout: 15_000,
+};
+
+const logConnectionError = (error: Error) =>
+  console.error('PostgreSQL connection error:', error.message);
+
 export function createPgDatabase(config: pg.PoolConfig): Database {
-  const pool = new pg.Pool(config);
+  const pool = new pg.Pool({ ...TIMEOUTS, ...config });
   // An idle connection dropping must not crash the process; the next query reconnects.
-  pool.on('error', (error) => console.error('PostgreSQL connection error:', error.message));
+  pool.on('error', logConnectionError);
   return {
     query: (text, params) => pool.query(text, params),
     async transaction(work) {
       const client = await pool.connect();
       let broken = false;
+      // The pool only listens to idle clients: without this, losing the connection mid-transaction crashes.
+      client.on('error', logConnectionError);
       try {
         await client.query('BEGIN');
         const result = await work(client);
@@ -28,6 +41,7 @@ export function createPgDatabase(config: pg.PoolConfig): Database {
         await client.query('ROLLBACK').catch(() => (broken = true));
         throw error;
       } finally {
+        client.off('error', logConnectionError);
         client.release(broken);
       }
     },

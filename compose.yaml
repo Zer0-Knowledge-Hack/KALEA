@@ -1,6 +1,21 @@
 name: kalea
 
 services:
+  # Local database for the API: docker compose up -d postgres
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: kalea
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - '127.0.0.1:55432:5432'
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'postgres']
+      interval: 5s
+      retries: 10
+
   solana:
     # Agave and Anchor publish no arm64 Linux builds; Apple Silicon runs this under emulation.
     platform: linux/amd64
@@ -26,6 +41,7 @@ services:
     tty: true
 
 volumes:
+  postgres-data:
   escrow-target:
   escrow-tests-target:
   cargo-registry:
