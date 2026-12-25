@@ -55,8 +55,8 @@ function repositoriesOf(sql: Sql): Repositories {
       get: async (id) => (await data('SELECT data FROM orders WHERE id = $1', [id]))[0],
       save: async (o) => {
         await rows(
-          `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data, quote_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, data = EXCLUDED.data`,
           [
             o.id,
@@ -66,9 +66,12 @@ function repositoriesOf(sql: Sql): Repositories {
             o.breakdown.escrowUsdc,
             o.breakdown.integratorFeeUsdc,
             JSON.stringify(o),
+            o.quoteId ?? null,
           ],
         );
       },
+      byQuote: async (quoteId) =>
+        (await data('SELECT data FROM orders WHERE quote_id = $1', [quoteId]))[0],
       byIntegrator: (id) =>
         data('SELECT data FROM orders WHERE integrator_id = $1 ORDER BY position', [id]),
       byMerchant: (id) =>
@@ -87,6 +90,10 @@ function repositoriesOf(sql: Sql): Repositories {
       },
       delete: async (id) => {
         await rows('DELETE FROM quotes WHERE id = $1', [id]);
+      },
+      deleteExpired: async (cutoff) => {
+        // Expiry times share one ISO 8601 format, so byte order is time order.
+        await rows(`DELETE FROM quotes WHERE (data->>'expiresAt') COLLATE "C" <= $1`, [cutoff]);
       },
     },
     idempotencyKeys: {

@@ -72,7 +72,9 @@ export interface Repositories {
   orders: {
     get(id: string): Promise<Order | undefined>;
     /** Inserts the order, or replaces the one with the same id. */
+    /** A quote creates at most one order: saving a second order with the same `quoteId` fails. */
     save(order: Order): Promise<void>;
+    byQuote(quoteId: string): Promise<Order | undefined>;
     byIntegrator(integratorId: string): Promise<Order[]>;
     byMerchant(merchantId: string): Promise<Order[]>;
     /** Fees of the integrator's open orders. */
@@ -84,6 +86,8 @@ export interface Repositories {
     get(id: string): Promise<StoredQuote | undefined>;
     save(quote: StoredQuote): Promise<void>;
     delete(id: string): Promise<void>;
+    /** Deletes the quotes whose `expiresAt` is at or before `cutoff` (ISO 8601, UTC, with milliseconds). */
+    deleteExpired(cutoff: string): Promise<void>;
   };
   idempotencyKeys: {
     get(integratorId: string, key: string): Promise<IdempotencyRecord | undefined>;

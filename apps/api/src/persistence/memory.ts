@@ -53,6 +53,8 @@ function applySeed(state: State, seed: Partial<Seed>) {
 /** Repositories over the state `read` returns. A change may run more than once, so it must not keep references. */
 function repositoriesOf(read: () => State, write: Write): Repositories {
   const openOrders = () => [...read().orders.values()].filter((o) => !isTerminalStatus(o.status));
+  const byQuote = (quoteId: string) =>
+    [...read().orders.values()].find((o) => o.quoteId === quoteId);
   const put = <T>(map: (state: State) => Map<string, T>, id: string, value: T) => {
     const stored = copy(value);
     write((state) => void map(state).set(id, copy(stored)));
@@ -78,7 +80,12 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
     },
     orders: {
       get: async (id) => copy(read().orders.get(id)),
-      save: async (order) => put((s) => s.orders, order.id, order),
+      save: async (order) => {
+        const other = order.quoteId ? byQuote(order.quoteId) : undefined;
+        if (other && other.id !== order.id) throw new Error('This quote already has an order');
+        put((s) => s.orders, order.id, order);
+      },
+      byQuote: async (quoteId) => copy(byQuote(quoteId)),
       byIntegrator: async (id) =>
         copy([...read().orders.values()].filter((o) => o.integratorId === id)),
       byMerchant: async (id) =>
@@ -100,6 +107,11 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
       get: async (id) => copy(read().quotes.get(id)),
       save: async (quote) => put((s) => s.quotes, quote.id, quote),
       delete: async (id) => write((state) => void state.quotes.delete(id)),
+      deleteExpired: async (cutoff) =>
+        write((state) => {
+          for (const [id, { expiresAt }] of state.quotes)
+            if (expiresAt <= cutoff) state.quotes.delete(id);
+        }),
     },
     idempotencyKeys: {
       get: async (integratorId, key) =>

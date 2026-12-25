@@ -65,6 +65,13 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     )`,
     `CREATE TABLE watcher_cursors (chain text PRIMARY KEY, cursor text NOT NULL)`,
   ],
+  [
+    // A quote creates at most one order.
+    `ALTER TABLE orders ADD COLUMN quote_id text`,
+    `UPDATE orders SET quote_id = data->>'quoteId'`,
+    `CREATE UNIQUE INDEX orders_by_quote ON orders (quote_id)`,
+    `CREATE INDEX quotes_by_expiry ON quotes (((data->>'expiresAt') COLLATE "C"))`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */

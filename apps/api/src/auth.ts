@@ -135,8 +135,9 @@ function accountOwnershipKey(account: string, defaultChain: ChainId): string {
 }
 
 /**
- * Matches a JWT subject or verified account against the merchant account links, accepting both
- * CAIP-10 (`<chain>:<address>`) and legacy raw address entries during migration.
+ * Matches a JWT subject or verified account against the merchant account links. Stellar subjects are
+ * CAIP-10 (`<chain>:<address>`), though the configured entry may be a raw address. Privy DIDs and raw
+ * Solana wallets are their own subject form.
  */
 function findMerchantLink(
   accounts: readonly MerchantAccount[],
@@ -144,16 +145,12 @@ function findMerchantLink(
   defaultChain: ChainId,
 ): MerchantAccount | undefined {
   const subParsed = tryParseAccountRef(subject);
+  if (!subParsed && !subject.startsWith(PRIVY_DID_PREFIX) && !isSolanaAccount(subject))
+    return undefined;
   return accounts.find((m) => {
     if (m.account === subject) return true;
-    const entryParsed = tryParseAccountRef(m.account);
-    if (subParsed && !entryParsed) {
-      return subParsed.address === m.account && subParsed.chain === defaultChain;
-    }
-    if (!subParsed && entryParsed) {
-      return entryParsed.address === subject && entryParsed.chain === defaultChain;
-    }
-    return false;
+    if (!subParsed || tryParseAccountRef(m.account)) return false;
+    return subParsed.address === m.account && subParsed.chain === defaultChain;
   });
 }
 

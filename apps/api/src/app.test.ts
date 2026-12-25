@@ -79,6 +79,7 @@ describe('POST /v1/quotes', () => {
     const { quote } = await res.json();
     expect(res.status).toBe(200);
     expect(quote).toEqual({
+      id: expect.stringMatching(/^qte_[0-9a-f-]{36}$/),
       chain: 'stellar:testnet',
       side: 'buy',
       country: 'BO',
@@ -108,14 +109,13 @@ describe('POST /v1/quotes', () => {
     expect((await amount.json()).error.code).toBe('invalid_amount');
   });
 
-  it('rejects quotes and orders below the escrow minimum, and creates no order', async () => {
+  it('rejects quotes below the escrow minimum', async () => {
     const { call } = setup();
     // A sell of 1 USDC leaves the merchant 0.984 after the reward and the insurance.
     const body = { ...buyBo, side: 'sell', amount: 1, amountIn: 'usdc' };
     for (const res of [
       await call('/v1/demo/quote', { body }),
       await call('/v1/quotes', { key: KEYS.wallet, body }),
-      await call('/v1/orders', { key: KEYS.wallet, body: { ...body, endUserRef: 'user-1' } }),
     ]) {
       expect(res.status).toBe(400);
       expect((await res.json()).error).toEqual({
@@ -123,7 +123,6 @@ describe('POST /v1/quotes', () => {
         message: 'Amount is too small: the recipient must get at least 1 USDC',
       });
     }
-    expect((await (await call('/v1/orders', { key: KEYS.wallet })).json()).orders).toEqual([]);
   });
 
   it('rejects countries without pricing, invalid bodies and malformed JSON', async () => {
@@ -177,11 +176,22 @@ describe('POST /v1/quotes', () => {
 });
 
 describe('POST /v1/orders', () => {
-  const order = (body: object) => ({ key: KEYS.wallet, body: { endUserRef: 'user-42', ...body } });
+  const setupQuoted = async (input: object = buyBo, overrides = {}) => {
+    const ctx = setup(overrides);
+    const { quote } = await (
+      await ctx.call('/v1/quotes', { key: KEYS.wallet, body: input })
+    ).json();
+    const order = (body: object = {}, key: string = KEYS.wallet) =>
+      ctx.call('/v1/orders', { key, body: { quoteId: quote.id, endUserRef: 'user-42', ...body } });
+    const orders = async () =>
+      (await (await ctx.call('/v1/orders', { key: KEYS.wallet })).json()).orders;
+    return { ...ctx, quote, order, orders };
+  };
+  const codeOf = async (res: Response) => [res.status, (await res.json()).error?.code];
 
   it('creates an order matched to the best merchant for the corridor', async () => {
-    const { call } = setup();
-    const res = await call('/v1/orders', order(buyBo));
+    const { placeOrder } = setup();
+    const res = await placeOrder(buyBo);
     const body = await res.json();
     expect(res.status).toBe(201);
     expect(body.order).toMatchObject({
@@ -191,36 +201,34 @@ describe('POST /v1/orders', () => {
       integratorFeeUsdc: 0.3,
     });
     expect(body.order.breakdown).toBeUndefined();
-    const br = await (
-      await call('/v1/orders', order({ ...buyBo, country: 'BR', rail: 'pix' }))
-    ).json();
+    const br = await (await placeOrder({ ...buyBo, country: 'BR', rail: 'pix' })).json();
     expect(br.order.merchantId).toBe('mer_rio');
     expect(body.order.chain).toBe('stellar:testnet');
   });
 
   it('answers 400 for text the database cannot store', async () => {
-    const { call } = setup();
+    const { call, placeOrder } = setup();
+    const order = (body: object) => call('/v1/orders', { key: KEYS.wallet, body });
     for (const bad of ['user\u0000', 'user\ud800']) {
       for (const body of [
-        { ...buyBo, endUserRef: bad },
-        { ...sellBo, kind: 'qr_payment', payee: { qrPayload: bad } },
+        { quoteId: bad, endUserRef: 'user-42' },
+        { quoteId: 'qte_a', endUserRef: bad },
+        { quoteId: 'qte_a', endUserRef: 'user-42', payee: { qrPayload: bad } },
       ]) {
-        const res = await call('/v1/orders', order(body));
+        const res = await order(body);
         expect(res.status).toBe(400);
         expect((await res.json()).error.code).toBe('invalid_request');
       }
     }
-    expect((await call('/v1/orders', order({ ...buyBo, endUserRef: 'ok \u{1F600}' }))).status).toBe(
-      201,
-    );
+    expect((await placeOrder(buyBo, { endUserRef: 'ok \u{1F600}' })).status).toBe(201);
   });
 
-  it('filters merchants by order chain and sets Order.chain at creation', async () => {
+  it('copies the chain and amounts of the quote into the order and filters merchants by that chain', async () => {
     const chainRegistry = createChainRegistry([
       createStellarAdapter({ chain: 'stellar:testnet', homeDomain: 'localhost' }),
       { chain: SOLANA_DEVNET, walletAuth: mockSolanaAuth() },
     ]);
-    const { call } = setup({
+    const { call, placeOrder } = setup({
       chainRegistry,
       merchants: [
         ...DEMO_MERCHANTS,
@@ -236,77 +244,160 @@ describe('POST /v1/orders', () => {
       ],
     });
 
-    const solOrder = await call('/v1/orders', order({ ...buyBo, chain: SOLANA_DEVNET }));
-    expect(solOrder.status).toBe(201);
-    expect((await solOrder.json()).order).toMatchObject({
+    const input = { ...buyBo, chain: SOLANA_DEVNET, amount: 1000, amountIn: 'fiat' };
+    const { quote } = await (await call('/v1/quotes', { key: KEYS.wallet, body: input })).json();
+    const order = { key: KEYS.wallet, body: { quoteId: quote.id, endUserRef: 'user-42' } };
+    const created = await call('/v1/orders', order);
+    expect(created.status).toBe(201);
+    const { order: solOrder } = await created.json();
+    expect(solOrder).toMatchObject({
       chain: SOLANA_DEVNET,
       merchantId: 'mer_sol',
+      fiatAmount: 1000,
+      usdcAmount: 102.124183,
     });
+    const retry = await call('/v1/orders', order);
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).order).toEqual(solOrder);
 
     // BR only has mer_rio on stellar:testnet, so Solana should have no merchant capacity.
-    const noCap = await call(
-      '/v1/orders',
-      order({ ...buyBo, country: 'BR', rail: 'pix', chain: SOLANA_DEVNET }),
-    );
+    const noCap = await placeOrder({
+      ...buyBo,
+      country: 'BR',
+      rail: 'pix',
+      chain: SOLANA_DEVNET,
+    });
     expect(noCap.status).toBe(409);
     expect((await noCap.json()).error.code).toBe('no_merchant_capacity');
   });
 
-  it('requires a QR payee only for sell qr_payment orders', async () => {
-    const { call } = setup();
-    const missing = await call('/v1/orders', order({ ...sellBo, kind: 'qr_payment' }));
-    expect((await missing.json()).error.code).toBe('invalid_request');
-    const ok = await call(
-      '/v1/orders',
-      order({ ...sellBo, kind: 'qr_payment', payee: { qrPayload: '000201...' } }),
-    );
-    expect((await ok.json()).order).toMatchObject({
-      kind: 'qr_payment',
-      payee: { qrPayload: '000201...' },
+  it('keeps the quoted price when the reference rate changes or degrades afterwards', async () => {
+    const reference = { midRate: 10, degraded: false };
+    const rates: RateSource = {
+      get: async () => ({ ...reference, source: 'coingecko', asOf: '2026-11-08T12:00:00.000Z' }),
+    };
+    const { quote, order } = await setupQuoted(buyBo, { rates });
+    reference.midRate = 20;
+    reference.degraded = true;
+    const res = await order();
+    expect(res.status).toBe(201);
+    const { id, expiresAt: _expiresAt, rateCheckedBy: _rateCheckedBy, ...priced } = quote;
+    expect(priced).toMatchObject({ rate: 10.2, fiatAmount: 1020, usdcAmount: 100 });
+    expect((await res.json()).order).toMatchObject({ ...priced, quoteId: id });
+  });
+
+  it('accepts a quote until the millisecond it expires', async () => {
+    const valid = await setupQuoted();
+    valid.clock.now = Date.parse(valid.quote.expiresAt) - 1;
+    expect((await valid.order()).status).toBe(201);
+
+    const expired = await setupQuoted();
+    expired.clock.now = Date.parse(expired.quote.expiresAt);
+    expect(await codeOf(await expired.order())).toEqual([409, 'quote_expired']);
+    expect(await expired.orders()).toEqual([]);
+  });
+
+  it('rejects an unknown quote and the quote of another integrator alike', async () => {
+    const { order, orders } = await setupQuoted();
+    expect(await codeOf(await order({ quoteId: 'qte_nope' }))).toEqual([404, 'quote_not_found']);
+    expect(await codeOf(await order({}, KEYS.payments))).toEqual([404, 'quote_not_found']);
+    expect(await orders()).toEqual([]);
+    const created = await order();
+    expect(created.status).toBe(201);
+    // Nor once it is used: the other integrator learns nothing about the order.
+    expect(await codeOf(await order({}, KEYS.payments))).toEqual([404, 'quote_not_found']);
+  });
+
+  it('returns the original order when the same request is repeated', async () => {
+    const { order, orders, clock, call } = await setupQuoted();
+    const first = await (await order()).json();
+    await call(`/v1/orders/${first.order.id}/cancel`, { key: KEYS.wallet, body: {} });
+    clock.now += 60 * 60_000;
+    const retry = await order();
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).order).toMatchObject({ id: first.order.id, status: 'cancelled' });
+    expect(await orders()).toHaveLength(1);
+  });
+
+  it('creates a single order from concurrent requests', async () => {
+    const { order, orders } = await setupQuoted();
+    const results = await Promise.all([order(), order(), order()]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 201]);
+    const ids = await Promise.all(results.map(async (r) => (await r.json()).order.id));
+    expect(new Set(ids).size).toBe(1);
+    expect(await orders()).toHaveLength(1);
+  });
+
+  it('rejects a used quote when the request is different', async () => {
+    const { order, orders } = await setupQuoted({ ...sellBo, kind: 'qr_payment' });
+    const payee = { qrPayload: '000201...' };
+    expect((await order({ payee })).status).toBe(201);
+    expect((await order({ payee })).status).toBe(200);
+    for (const other of [{ payee, endUserRef: 'user-43' }, { payee: { qrPayload: '000202' } }])
+      expect(await codeOf(await order(other))).toEqual([409, 'quote_already_used']);
+    expect(await orders()).toHaveLength(1);
+  });
+
+  it('rejects requests without a quote or with pricing fields of their own', async () => {
+    const { order, call } = await setupQuoted();
+    const old = await call('/v1/orders', {
+      key: KEYS.wallet,
+      body: { ...buyBo, endUserRef: 'user-42' },
     });
-    const buyQr = await call(
-      '/v1/orders',
-      order({ ...buyBo, kind: 'qr_payment', payee: { qrPayload: '000201...' } }),
-    );
-    expect((await buyQr.json()).error.code).toBe('unsupported_order_kind');
-    const transferPayee = await call(
-      '/v1/orders',
-      order({ ...sellBo, payee: { qrPayload: '000201...' } }),
-    );
-    expect((await transferPayee.json()).error.code).toBe('invalid_request');
+    expect(await codeOf(old)).toEqual([400, 'invalid_request']);
+    expect(await codeOf(await order({ amount: 5 }))).toEqual([400, 'invalid_request']);
+  });
+
+  it('requires a QR payee only for qr_payment quotes', async () => {
+    const qr = await setupQuoted({ ...sellBo, kind: 'qr_payment' });
+    const payee = { qrPayload: '000201...' };
+    expect(await codeOf(await qr.order())).toEqual([400, 'invalid_request']);
+    expect((await (await qr.order({ payee })).json()).order).toMatchObject({
+      kind: 'qr_payment',
+      payee,
+    });
+    const transfer = await setupQuoted(sellBo);
+    expect(await codeOf(await transfer.order({ payee }))).toEqual([400, 'invalid_request']);
   });
 
   it('returns 409 no_merchant_capacity when no merchant can commit the amount', async () => {
-    const { call } = setup();
-    const res = await call('/v1/orders', order({ ...buyBo, amount: 50_000 }));
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe('no_merchant_capacity');
+    const res = await setup().placeOrder({ ...buyBo, amount: 50_000 });
+    expect(await codeOf(res)).toEqual([409, 'no_merchant_capacity']);
   });
 
-  it('counts open orders against merchant capacity', async () => {
-    const { call } = setup();
-    expect((await call('/v1/orders', order({ ...buyBo, amount: 15_000 }))).status).toBe(201);
-    expect((await call('/v1/orders', order({ ...buyBo, amount: 10_000 }))).status).toBe(409);
+  it('counts open orders against merchant capacity, and keeps the quote usable on 409', async () => {
+    const { call, placeOrder, order } = await setupQuoted({ ...buyBo, amount: 10_000 });
+    const big = await (await placeOrder({ ...buyBo, amount: 15_000 })).json();
+    expect(await codeOf(await order())).toEqual([409, 'no_merchant_capacity']);
+    await call(`/v1/orders/${big.order.id}/cancel`, { key: KEYS.wallet, body: {} });
+    expect((await order()).status).toBe(201);
   });
 
   it('returns 402 insufficient_balance when the prefunded balance cannot cover the fee', async () => {
-    const { call } = setup({
+    const { placeOrder } = setup({
       integrators: [
         { id: 'int_wallet', name: 'Demo Wallet', feeBps: 30, prefundedBalanceUsdc: 0.2 },
       ],
     });
-    const res = await call('/v1/orders', order(buyBo));
-    expect(res.status).toBe(402);
-    expect((await res.json()).error.code).toBe('insufficient_balance');
+    expect(await codeOf(await placeOrder(buyBo))).toEqual([402, 'insufficient_balance']);
+  });
+
+  it('forgets quotes one hour after they expire', async () => {
+    const { order, call, clock, quote } = await setupQuoted();
+    const requote = () => call('/v1/quotes', { key: KEYS.wallet, body: buyBo });
+    clock.now = Date.parse(quote.expiresAt) + 60 * 60_000 - 1;
+    await requote();
+    expect(await codeOf(await order())).toEqual([409, 'quote_expired']);
+    clock.now += 1;
+    await requote();
+    expect(await codeOf(await order())).toEqual([404, 'quote_not_found']);
   });
 });
 
 describe('integrator scoping', () => {
   it("lists and reads only the caller's orders", async () => {
-    const { call } = setup();
-    const { order } = await (
-      await call('/v1/orders', { key: KEYS.wallet, body: { ...buyBo, endUserRef: 'u1' } })
-    ).json();
+    const { call, placeOrder } = setup();
+    const { order } = await (await placeOrder(buyBo)).json();
     expect((await call(`/v1/orders/${order.id}`, { key: KEYS.wallet })).status).toBe(200);
     const other = await call(`/v1/orders/${order.id}`, { key: KEYS.payments });
     expect(other.status).toBe(404);
@@ -334,13 +425,10 @@ describe('reference rates', () => {
   };
 
   it('prices integrator quotes, orders and the public demo from the injected rate source', async () => {
-    const { call } = setup({ rates });
+    const { call, placeOrder } = setup({ rates });
     const { quote } = await (await call('/v1/quotes', { key: KEYS.wallet, body: buyBo })).json();
     const { quote: demo } = await (await call('/v1/demo/quote', { body: buyBo })).json();
-    const order = await call('/v1/orders', {
-      key: KEYS.wallet,
-      body: { ...buyBo, endUserRef: 'user-rate' },
-    });
+    const order = await placeOrder(buyBo);
     expect(quote.rate).toBe(10.2);
     expect(demo.rate).toBe(10.2);
     expect(order.status).toBe(201);
@@ -348,14 +436,10 @@ describe('reference rates', () => {
   });
 
   it('returns the rate source and time on quotes, orders and corridors', async () => {
-    const { call } = setup({ rates });
+    const { call, placeOrder } = setup({ rates });
     const { quote } = await (await call('/v1/quotes', { key: KEYS.wallet, body: buyBo })).json();
     expect(quote).toMatchObject({ rateSource: 'coingecko', rateAsOf: '2026-11-08T12:00:00.000Z' });
-    const created = await call('/v1/orders', {
-      key: KEYS.wallet,
-      body: { ...buyBo, endUserRef: 'user-source' },
-    });
-    const { order } = await created.json();
+    const { order } = await (await placeOrder(buyBo)).json();
     expect(order).toMatchObject({ rateSource: 'coingecko', rateAsOf: '2026-11-08T12:00:00.000Z' });
     const fetched = await (await call(`/v1/orders/${order.id}`, { key: KEYS.wallet })).json();
     expect(fetched.order.rateSource).toBe('coingecko');
@@ -363,7 +447,7 @@ describe('reference rates', () => {
     expect(corridors[0]).toMatchObject({ country: 'BO', rateSource: 'coingecko' });
   });
 
-  it('answers 503 on quotes and orders when the rate is degraded, while corridors and the demo still answer', async () => {
+  it('answers 503 on quotes when the rate is degraded, while corridors and the demo still answer', async () => {
     const degraded: RateSource = {
       get: async () => ({
         midRate: 9.6,
@@ -376,14 +460,6 @@ describe('reference rates', () => {
     const q = await call('/v1/quotes', { key: KEYS.wallet, body: buyBo });
     expect(q.status).toBe(503);
     expect((await q.json()).error.code).toBe('reference_rate_unavailable');
-    const o = await call('/v1/orders', {
-      key: KEYS.wallet,
-      body: { ...buyBo, endUserRef: 'user-degraded' },
-    });
-    expect(o.status).toBe(503);
-    expect((await o.json()).error.code).toBe('reference_rate_unavailable');
-    const { orders } = await (await call('/v1/orders', { key: KEYS.wallet })).json();
-    expect(orders).toEqual([]);
     const corridors = await call('/v1/corridors', { key: KEYS.wallet });
     expect(corridors.status).toBe(200);
     expect((await corridors.json()).corridors[0].rateSource).toBe('demo');

@@ -140,7 +140,7 @@ Rounding follows the rules already in `packages/shared/src/domain.ts`, applied i
 
 - Breakdown components (merchant reward, insurance fund, integrator fee) round down.
 - The variable side of the conversion rounds against the end user by at most one base unit.
-- The quote is computed once, at order creation, in the decimals of `Order.chain`. The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
+- The price is computed once, when the quote is requested, in the decimals of the quote's chain. The order is created from that quote and copies its amounts and its chain into `Order.chain` (amended in #86: the price was computed at order creation). The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
 - Sub-unit dust never crosses a port: an amount that cannot be expressed in the chain's base units is rounded by the rules above before it reaches the adapter.
 
 ### 6. One escrow specification, one contract per chain
@@ -176,7 +176,7 @@ Every `WalletAuthPort` implementation keeps the protections SEP-10 gives on Stel
 - The challenge is bound to Kalea's home domain and to the CAIP-2 chain id, so a signature for another site or another network is rejected.
 - A short expiry: at most 5 minutes, the same as the SEP-10 challenge in `apps/api/src/auth.ts` (300 seconds).
 
-JWT subjects move from raw `G...` addresses to CAIP-10 (`stellar:testnet:G...`). During the migration the API accepts both forms, maps a raw `G...` subject to the Stellar network it is configured for, and issues only CAIP-10 subjects. Raw subjects stop being accepted once the tokens issued before the change have expired (JWTs currently last 24 hours).
+Stellar JWT subjects use CAIP-10 (`stellar:testnet:G...`) instead of raw `G...` addresses. The API issues only CAIP-10 subjects for Stellar logins and rejects a raw `G...` subject.
 
 ### 9. Configuration selects enabled chains
 

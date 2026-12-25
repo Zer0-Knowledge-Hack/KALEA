@@ -155,6 +155,31 @@ describe.each(adapters)('%s persistence', (name, create) => {
     await expect(p.idempotencyKeys.insert(record)).rejects.toThrow();
   });
 
+  it('finds the order of a quote, and lets a quote create only one order', async () => {
+    const p = await seeded();
+    const fromQuote = { ...order('a', 'created'), quoteId: 'q1' };
+    await p.orders.save(fromQuote);
+    await p.orders.save({ ...fromQuote, status: 'cancelled' });
+    expect(await p.orders.byQuote('q1')).toEqual({ ...fromQuote, status: 'cancelled' });
+    expect(await p.orders.byQuote('q2')).toBeUndefined();
+    await expect(p.orders.save({ ...order('b', 'created'), quoteId: 'q1' })).rejects.toThrow();
+    expect(await p.orders.get('b')).toBeUndefined();
+  });
+
+  it('deletes the quotes that expired at or before the cutoff', async () => {
+    const p = await seeded();
+    for (const [id, expiresAt] of [
+      ['old', '2026-11-08T11:59:59.999Z'],
+      ['edge', '2026-11-08T12:00:00.000Z'],
+      ['live', '2026-11-08T12:00:00.001Z'],
+    ])
+      await p.quotes.save({ id, expiresAt } as any);
+    await p.quotes.deleteExpired('2026-11-08T12:00:00.000Z');
+    expect(await p.quotes.get('old')).toBeUndefined();
+    expect(await p.quotes.get('edge')).toBeUndefined();
+    expect(await p.quotes.get('live')).toBeDefined();
+  });
+
   it('applies an event key once and keeps one cursor per chain', async () => {
     const p = await seeded();
     const key = { chain: 'stellar:testnet', txHash: 'h', eventIndex: 0 } as const;
@@ -252,16 +277,28 @@ describe.each(adapters)('%s persistence', (name, create) => {
     return setup({ persistence });
   }
 
-  const race = async (ctx: Awaited<ReturnType<typeof apiWith>>) =>
-    (
-      await Promise.all(
-        Array.from({ length: 5 }, () =>
-          ctx.call('/v1/orders', { key: KEYS.wallet, body: { ...buyBo, endUserRef: 'u' } }),
-        ),
-      )
-    )
-      .map((r) => r.status)
-      .sort();
+  const quoteOf = async (ctx: Awaited<ReturnType<typeof apiWith>>) =>
+    (await (await ctx.call('/v1/quotes', { key: KEYS.wallet, body: buyBo })).json()).quote.id;
+
+  const orderFrom = (ctx: Awaited<ReturnType<typeof apiWith>>, quoteId: string) =>
+    ctx.call('/v1/orders', { key: KEYS.wallet, body: { quoteId, endUserRef: 'u' } });
+
+  const race = async (ctx: Awaited<ReturnType<typeof apiWith>>) => {
+    const quotes = [];
+    for (let i = 0; i < 5; i++) quotes.push(await quoteOf(ctx));
+    return (await Promise.all(quotes.map((id) => orderFrom(ctx, id)))).map((r) => r.status).sort();
+  };
+
+  it('creates a single order from concurrent requests for one quote', async () => {
+    const ctx = await apiWith({});
+    const id = await quoteOf(ctx);
+    const results = await Promise.all(Array.from({ length: 5 }, () => orderFrom(ctx, id)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 201]);
+    const ids = await Promise.all(results.map(async (r) => (await r.json()).order.id));
+    expect(new Set(ids).size).toBe(1);
+    const listed = await (await ctx.call('/v1/orders', { key: KEYS.wallet })).json();
+    expect(listed.orders).toHaveLength(1);
+  });
 
   it('does not over-commit merchant capacity under concurrent orders', async () => {
     const [merchant] = DEMO_MERCHANTS;
@@ -383,7 +420,7 @@ describe.each(durable)('%s restart', (_name, backend) => {
     const { open } = await backend();
     const first = await open();
     await first.seed(seed);
-    await first.orders.save(order('a', 'created'));
+    await first.orders.save({ ...order('a', 'created'), quoteId: 'q0' });
     await first.integrators.setBalance('int_wallet', 5);
     await first.ledger.addFee({ integratorId: 'int_wallet', orderId: 'a', amountUsdc: 1, at: 't' });
     await first.ledger.addInsurance('a', 0.1);
@@ -395,7 +432,7 @@ describe.each(durable)('%s restart', (_name, backend) => {
 
     const second = await open();
     await second.seed(seed);
-    expect(await second.orders.get('a')).toEqual(order('a', 'created'));
+    expect(await second.orders.byQuote('q0')).toEqual({ ...order('a', 'created'), quoteId: 'q0' });
     expect((await second.integrators.get('int_wallet'))?.prefundedBalanceUsdc).toBe(5);
     expect(await second.ledger.fees('int_wallet')).toHaveLength(1);
     expect(await second.ledger.insuranceUsdc()).toBe(0.1);
