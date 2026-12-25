@@ -5,3 +5,10 @@ allowBuilds:
   bufferutil: false
   esbuild: true
   utf-8-validate: false
+# Minimum versions for transitive dependencies whose parents still resolve older
+# releases. Remove an entry once its parent catches up.
+overrides:
+  '@stellar/stellar-sdk>axios': ^1.22.0
+  '@stellar/freighter-api>semver': ^7.8.6
+  vite: ~8.3.7
+  css-what: ^8.1.0
