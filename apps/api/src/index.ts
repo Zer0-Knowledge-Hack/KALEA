@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { DEMO_CORRIDOR_PRICING } from '@kalea/shared';
-import { createApp, seedOf } from './app.js';
+import { createApp, seedPersistence } from './app.js';
 import { env } from './env.js';
 import { REFLECTOR_TESTNET, createReflectorReader, sorobanLastPrice } from '@kalea/rates-reflector';
 import { createCoinGeckoRates } from './rates/coingecko.js';
@@ -40,7 +40,7 @@ async function durablePersistence() {
   const persistence = await createPostgresPersistence(
     createPgDatabase({ connectionString: env.databaseUrl }),
   );
-  await persistence.seed(seedOf(env));
+  await seedPersistence(persistence, env);
   return persistence;
 }
 

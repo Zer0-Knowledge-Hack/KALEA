@@ -15,6 +15,8 @@ const TIMEOUTS: pg.PoolConfig = {
   connectionTimeoutMillis: 5_000,
   lock_timeout: 10_000,
   statement_timeout: 15_000,
+  // Client side, for a connection that stops answering; longer than the server timeouts so those report first.
+  query_timeout: 20_000,
   idle_in_transaction_session_timeout: 15_000,
 };
 

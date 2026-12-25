@@ -115,6 +115,11 @@ export interface Persistence extends Repositories {
    */
   transaction<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
   /**
+   * Consistent read-only view of the committed state: every read sees the same moment, writes are refused, and it
+   * never waits for a unit of work.
+   */
+  snapshot<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
+  /**
    * Stores missing integrators and merchants (existing ones, and their balances, are kept) and replaces the
    * API keys and account links with the given ones.
    */

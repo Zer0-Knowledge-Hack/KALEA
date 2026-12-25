@@ -188,6 +188,12 @@ export async function createPostgresPersistence(database: Database): Promise<Per
   return {
     ...repositoriesOf(database),
     transaction: (work) => transaction((sql) => work(repositoriesOf(sql))),
+    // No write lock: repeatable read gives every read the same moment without queueing behind writers.
+    snapshot: (work) =>
+      database.transaction(async (sql) => {
+        await sql.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        return work(repositoriesOf(sql));
+      }),
     seed: (seed) =>
       transaction(async (sql) => {
         for (const i of seed.integrators)

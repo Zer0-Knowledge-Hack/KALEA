@@ -157,19 +157,21 @@ function findMerchantLink(
   });
 }
 
-export function createAuth(persistence: Persistence, config: AuthConfig) {
-  // Enforce one linked account per (merchantId, chain) and unique account ownership. The kind of entry is
-  // detected first: Privy DIDs are not on any chain and raw Solana wallets are not on the default chain, so
-  // neither may be turned into a default-chain ref.
+/**
+ * One linked account per (merchantId, chain) and unique account ownership. The kind of entry is detected first:
+ * Privy DIDs are not on any chain and raw Solana wallets are not on the default chain, so neither may be turned
+ * into a default-chain ref.
+ */
+export function assertMerchantLinks(accounts: readonly MerchantAccount[], defaultChain: ChainId) {
   const seenMerchantChains = new Set<string>();
   const seenAccounts = new Set<string>();
-  for (const entry of config.merchantAccounts) {
-    const key = accountOwnershipKey(entry.account, config.defaultChain);
+  for (const entry of accounts) {
+    const key = accountOwnershipKey(entry.account, defaultChain);
     if (seenAccounts.has(key)) {
       throw new Error(`Duplicate merchant link for account ${entry.account}`);
     }
     seenAccounts.add(key);
-    const chain = chainOfEntry(entry.account, config.defaultChain);
+    const chain = chainOfEntry(entry.account, defaultChain);
     if (!chain) continue; // Privy ids sit outside the one-account-per-chain rule.
     const merchantChainKey = `${entry.merchantId}:${chain}`;
     if (seenMerchantChains.has(merchantChainKey)) {
@@ -177,6 +179,10 @@ export function createAuth(persistence: Persistence, config: AuthConfig) {
     }
     seenMerchantChains.add(merchantChainKey);
   }
+}
+
+export function createAuth(persistence: Persistence, config: AuthConfig) {
+  assertMerchantLinks(config.merchantAccounts, config.defaultChain);
 
   function resolveChain(requested?: string): ChainId {
     const chain = requested?.trim() || config.defaultChain;
@@ -426,6 +432,8 @@ export function createAuth(persistence: Persistence, config: AuthConfig) {
       const [, account = '', issuedAtText = '', nonce = '', mac = ''] =
         SOLANA_CHALLENGE_PATTERN.exec(challenge) ?? [];
       const issuedAt = Number(issuedAtText);
+      // Loaded before the nonce check: nothing may await between that check and recording the nonce.
+      const accounts = await persistence.merchants.accounts();
       const now = nowMs();
       const expected = Buffer.from(challengeMac(account, issuedAtText, nonce), 'hex');
       const given = Buffer.from(mac, 'hex');
@@ -443,7 +451,7 @@ export function createAuth(persistence: Persistence, config: AuthConfig) {
         )
       )
         throw new ApiError(401, 'invalid_signature', 'Invalid, expired or unsigned challenge');
-      const link = (await persistence.merchants.accounts()).find((m) => m.account === account);
+      const link = accounts.find((m) => m.account === account);
       if (!link)
         throw new ApiError(
           403,

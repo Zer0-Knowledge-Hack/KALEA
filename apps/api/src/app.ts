@@ -19,7 +19,13 @@ import {
   type Rail,
 } from '@kalea/shared';
 import { env } from './env.js';
-import { createAuth, type Actor, type AppEnv, type AuthConfig } from './auth.js';
+import {
+  assertMerchantLinks,
+  createAuth,
+  type Actor,
+  type AppEnv,
+  type AuthConfig,
+} from './auth.js';
 import { ApiError, notFound, onError, parseBody } from './errors.js';
 import { EVENT_TYPES, applyEvent, integratorView, merchantView } from './lifecycle.js';
 import { rateLimit, type RateLimitConfig } from './rate-limit.js';
@@ -85,10 +91,18 @@ const quoteSchema = z.object({
   kind: z.enum(['transfer', 'qr_payment']).default('transfer'),
 });
 
+/** Client text that gets stored: the database rejects NUL and unpaired surrogates. */
+const storedText = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((s) => !/[\0\p{Surrogate}]/u.test(s), 'must not contain NUL or unpaired surrogates');
+
 const orderSchema = quoteSchema
   .extend({
-    endUserRef: z.string().min(1).max(128),
-    payee: z.object({ qrPayload: z.string().min(1).max(2048) }).optional(),
+    endUserRef: storedText(128),
+    payee: z.object({ qrPayload: storedText(2048) }).optional(),
   })
   .refine((o) => (o.kind === 'qr_payment') === (o.payee !== undefined), {
     path: ['payee'],
@@ -106,6 +120,15 @@ export const seedOf = (
   integratorKeys: config.integratorKeys,
   merchantAccounts: config.merchantAccounts,
 });
+
+/** Seeds a persistence, rejecting conflicting account links before anything is stored. */
+export async function seedPersistence(
+  persistence: Persistence,
+  config: Parameters<typeof seedOf>[0] & Pick<AppConfig, 'defaultChain'>,
+) {
+  assertMerchantLinks(config.merchantAccounts, config.defaultChain);
+  await persistence.seed(seedOf(config));
+}
 
 export function createApp(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
@@ -325,8 +348,8 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     })
     .get('/balance', requireIntegrator, async (c) => {
       const { id } = integratorOf(c.get('actor'));
-      // One unit of work: a release between the reads would overstate the available balance.
-      return c.json(await persistence.transaction((repos) => balanceOf(repos, id)));
+      // One snapshot: a release between the reads would overstate the available balance.
+      return c.json(await persistence.snapshot((repos) => balanceOf(repos, id)));
     })
 
     // ---- Lifecycle simulation (integrator key or merchant JWT) -----------

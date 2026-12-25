@@ -3,11 +3,11 @@ import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buyBo, KEYS, setup } from '../test-helpers.js';
-import { seedOf } from '../app.js';
+import { seedOf, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
 import { createPgDatabase, type Database, type Sql } from './database.js';
 import { createMemoryPersistence } from './memory.js';
-import type { Persistence, Seed } from './port.js';
+import type { Persistence, Repositories, Seed } from './port.js';
 import { createPostgresPersistence } from './postgres.js';
 
 const seed: Seed = {
@@ -86,7 +86,33 @@ const order = (id: string, status: Order['status']) =>
     breakdown: { escrowUsdc: 0.1000002, integratorFeeUsdc: 0.2000001 },
   }) as Order;
 
-describe.each(adapters)('%s persistence', (_name, create) => {
+/** Resolves to 'blocked' when `work` does not settle in time. */
+const within = <T>(work: T | Promise<T>, ms = 2_000) =>
+  Promise.race([
+    Promise.resolve(work),
+    new Promise<'blocked'>((resolve) => setTimeout(() => resolve('blocked'), ms)),
+  ]);
+
+/** Holds a unit of work open after `write`, until `finish` or `fail` is called. */
+async function stalled(p: Persistence, write: (repos: Repositories) => Promise<void>) {
+  let finish!: () => void;
+  let fail!: (error: Error) => void;
+  const gate = new Promise<void>((resolve, reject) => ([finish, fail] = [resolve, reject]));
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  const done = p.transaction(async (repos) => {
+    await write(repos);
+    started();
+    await gate;
+  });
+  await Promise.race([running, done]);
+  return { done, finish, fail };
+}
+
+describe.each(adapters)('%s persistence', (name, create) => {
+  // PGlite has a single connection, so nothing can run beside an open transaction.
+  const concurrent = it.skipIf(name === 'pglite');
+
   const seeded = async () => {
     const persistence = await create();
     await persistence.seed(seed);
@@ -157,6 +183,68 @@ describe.each(adapters)('%s persistence', (_name, create) => {
     );
   });
 
+  concurrent('keeps writes made outside a unit of work that rolls back', async () => {
+    const p = await seeded();
+    const unit = await stalled(p, (repos) => repos.orders.save(order('a', 'created')));
+    const quote = { id: 'q1', integratorId: 'int_wallet' } as any;
+    await p.quotes.save(quote);
+    unit.fail(new Error('boom'));
+    await expect(unit.done).rejects.toThrow('boom');
+    expect(await p.quotes.get('q1')).toEqual(quote);
+    expect(await p.orders.get('a')).toBeUndefined();
+  });
+
+  concurrent('reads a committed snapshot without waiting for a stalled write', async () => {
+    const p = await seeded();
+    const unit = await stalled(p, (repos) => repos.orders.save(order('a', 'created')));
+    const seen = await within(
+      p.snapshot(async (repos) => {
+        const before = await repos.orders.get('a');
+        unit.finish();
+        await unit.done;
+        return [before, await repos.orders.get('a')];
+      }),
+    );
+    unit.finish();
+    await unit.done;
+    expect(seen).toEqual([undefined, undefined]);
+    expect(await p.orders.get('a')).toEqual(order('a', 'created'));
+  });
+
+  it('refuses writes in a snapshot', async () => {
+    const p = await seeded();
+    await expect(p.snapshot((repos) => repos.orders.save(order('a', 'created')))).rejects.toThrow(
+      /read-only/i,
+    );
+    expect(await p.orders.get('a')).toBeUndefined();
+  });
+
+  concurrent('answers the balance while a write is stalled', async () => {
+    const persistence = await create();
+    await persistence.seed(seed);
+    const ctx = setup({ persistence });
+    const unit = await stalled(persistence, async () => undefined);
+    const res = await within(ctx.call('/v1/balance', { key: KEYS.wallet }));
+    unit.finish();
+    await unit.done;
+    expect(res === 'blocked' ? res : res.status).toBe(200);
+  });
+
+  it('stores nothing when the configured account links conflict', async () => {
+    const p = await create();
+    await expect(
+      seedPersistence(p, {
+        ...seed,
+        defaultChain: 'stellar:testnet',
+        merchantAccounts: [
+          { merchantId: 'mer_andes', account: 'account-1' },
+          { merchantId: 'mer_andes', account: 'account-2' },
+        ],
+      }),
+    ).rejects.toThrow(/Duplicate merchant account/);
+    expect(await p.merchants.list()).toEqual([]);
+  });
+
   async function apiWith(overrides: Partial<Seed>) {
     const persistence = await create();
     const config = { ...seed, ...overrides };
@@ -215,7 +303,7 @@ describe('API reads against persistence', () => {
     expect(res.status).toBe(500);
   });
 
-  it('reads the balance in one unit of work, so a release cannot slip in between', async () => {
+  it('reads the balance from one snapshot, so a release cannot slip in between', async () => {
     const memory = createMemoryPersistence(seed);
     await memory.orders.save(order('a', 'fiat_sent'));
     const persistence: Persistence = {
@@ -272,6 +360,21 @@ describe.runIf(serverUrl)('PostgreSQL connection failures', () => {
        current_setting('idle_in_transaction_session_timeout') AS idle`,
     );
     expect(rows).toEqual([{ lock: '10s', statement: '15s', idle: '15s' }]);
+  });
+
+  it('bounds every query on the client, beyond the server statement timeout', async () => {
+    const limit = await open().transaction(
+      async (sql) => (sql as any).connectionParameters.query_timeout,
+    );
+    expect(limit).toBe(20_000);
+  });
+
+  it('recovers after a query the client gave up on', async () => {
+    const database = open({ query_timeout: 100, max: 1 });
+    await expect(database.transaction((sql) => sql.query('SELECT pg_sleep(1)'))).rejects.toThrow(
+      /timeout/i,
+    );
+    expect((await database.query('SELECT 1 AS ok')).rows).toEqual([{ ok: 1 }]);
   });
 });
 

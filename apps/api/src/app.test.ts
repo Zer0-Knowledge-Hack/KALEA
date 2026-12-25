@@ -198,6 +198,23 @@ describe('POST /v1/orders', () => {
     expect(body.order.chain).toBe('stellar:testnet');
   });
 
+  it('answers 400 for text the database cannot store', async () => {
+    const { call } = setup();
+    for (const bad of ['user\u0000', 'user\ud800']) {
+      for (const body of [
+        { ...buyBo, endUserRef: bad },
+        { ...sellBo, kind: 'qr_payment', payee: { qrPayload: bad } },
+      ]) {
+        const res = await call('/v1/orders', order(body));
+        expect(res.status).toBe(400);
+        expect((await res.json()).error.code).toBe('invalid_request');
+      }
+    }
+    expect((await call('/v1/orders', order({ ...buyBo, endUserRef: 'ok \u{1F600}' }))).status).toBe(
+      201,
+    );
+  });
+
   it('filters merchants by order chain and sets Order.chain at creation', async () => {
     const chainRegistry = createChainRegistry([
       createStellarAdapter({ chain: 'stellar:testnet', homeDomain: 'localhost' }),
