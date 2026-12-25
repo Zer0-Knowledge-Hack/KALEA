@@ -1,6 +1,6 @@
 # Soroban contracts: kalea-escrow
 
-> **Status:** `escrow/` v1 implements the canonical lifecycle below, with 57 tests. The build deployed on testnet ([deployments/testnet.md](deployments/testnet.md)) predates the hardening below and is to be redeployed ([#101](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/101)). The reward vault and insurance fund contracts are still pending; see [Remaining gaps](#4-remaining-gaps).
+> **Status:** `escrow/` v1 implements the canonical lifecycle below, with 57 tests. The testnet deployment includes the hardening below ([deployments/testnet.md](deployments/testnet.md)). The reward vault and insurance fund contracts are still pending; see [Remaining gaps](#4-remaining-gaps).
 
 ---
 
