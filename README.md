@@ -196,6 +196,7 @@ The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 
 Demo credentials use comma-separated `<id>:<value>` pairs:
 
 - API `DATABASE_URL`: PostgreSQL connection string (`postgres://user:password@host:5432/kalea`). Migrations run at startup. Unset keeps state in memory, which a restart loses.
+- API `SEED_DEMO_DATA`: `true` or `false`. Unset seeds the demo integrators and merchants only without `DATABASE_URL`. See [docs/operator-guide.md](docs/operator-guide.md) to add real pilot users.
 - API `INTEGRATOR_API_KEYS`: integrator id and raw API key (at least 24 characters), e.g. `int_wallet:<key>,int_payments:<key>`. Keys are hashed at startup.
 - API `MERCHANT_ACCOUNTS`: merchant id and the Stellar public key it signs SEP-10 challenges with, e.g. `mer_andes:G...,mer_rio:G...,mer_azteca:G...`.
 - API `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` (optional, set together): enable `POST /v1/merchants/auth/privy`, which verifies a Privy access token (ES256, issuer and audience pinned) and returns the same merchant JWT as SEP-10. Use the app's public verification key, never the Privy app secret. `MERCHANT_PRIVY_USERS` links merchants to Privy users as `<merchantId>:<did:privy:...>` pairs.

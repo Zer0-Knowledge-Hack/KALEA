@@ -1,5 +1,6 @@
 import { USDC_DECIMALS, isTerminalStatus, roundTo, type Order } from '@kalea/shared';
 import type {
+  CreditEntry,
   EventKey,
   FeeEntry,
   IdempotencyRecord,
@@ -17,6 +18,10 @@ const emptyState = () => ({
   merchants: new Map<string, Seed['merchants'][number]>(),
   integratorKeys: [] as IntegratorKey[],
   merchantAccounts: [] as MerchantAccount[],
+  // Added by an operator, so a reseed keeps them.
+  operatorKeys: [] as IntegratorKey[],
+  operatorAccounts: [] as MerchantAccount[],
+  credits: [] as CreditEntry[],
   orders: new Map<string, Order>(),
   quotes: new Map<string, StoredQuote>(),
   idempotencyKeys: new Map<string, IdempotencyRecord>(),
@@ -72,11 +77,31 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
           const integrator = state.integrators.get(id);
           if (integrator) integrator.prefundedBalanceUsdc = balanceUsdc;
         }),
-      keys: async () => copy(read().integratorKeys),
+      keys: async () => copy([...read().integratorKeys, ...read().operatorKeys]),
+      create: async (integrator) => {
+        if (read().integrators.has(integrator.id)) throw new Error('Integrator already stored');
+        put((s) => s.integrators, integrator.id, integrator);
+      },
+      addKey: async (key) => append((s) => s.operatorKeys, key),
     },
     merchants: {
       list: async () => copy([...read().merchants.values()]),
-      accounts: async () => copy(read().merchantAccounts),
+      accounts: async () => {
+        const { merchantAccounts, operatorAccounts } = read();
+        const made = new Set(operatorAccounts.map((a) => a.account));
+        return copy([...merchantAccounts.filter((a) => !made.has(a.account)), ...operatorAccounts]);
+      },
+      create: async (merchant) => {
+        if (read().merchants.has(merchant.id)) throw new Error('Merchant already stored');
+        put((s) => s.merchants, merchant.id, merchant);
+      },
+      setCapacity: async (id, capacityUsdc) =>
+        write((state) => {
+          const merchant = state.merchants.get(id);
+          if (merchant) merchant.capacityUsdc = capacityUsdc;
+        }),
+      addAccount: async (link) => append((s) => s.operatorAccounts, link),
+      operatorAccounts: async () => copy(read().operatorAccounts),
     },
     orders: {
       get: async (id) => copy(read().orders.get(id)),
@@ -123,6 +148,8 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
       },
     },
     ledger: {
+      addCredit: async (entry) => append((s) => s.credits, entry),
+      credits: async (id) => copy(read().credits.filter((c) => c.integratorId === id)),
       addFee: async (entry) => append((s) => s.fees, entry),
       fees: async (id) => copy(read().fees.filter((f) => f.integratorId === id)),
       addReward: async (entry) => append((s) => s.rewards, entry),
