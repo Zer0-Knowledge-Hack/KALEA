@@ -4,6 +4,10 @@ name: Deploy web
 # affects the site reaches `main`. Changes only get there through the merge queue, which
 # already ran CI on them, so this workflow only builds and publishes.
 #
+# The path filter also matches changes that leave the site untouched (the lockfile), so the
+# upload is skipped when the build is identical to the published one. A manual run always
+# uploads: use it after changing how the site is uploaded.
+#
 # Secrets, stored in the `production` environment, which must allow only the `main` branch:
 #   CLOUDFLARE_API_TOKEN   token with the single permission "Cloudflare Pages: Edit"
 #   CLOUDFLARE_ACCOUNT_ID  account that owns the `getkalea` project
@@ -55,7 +59,23 @@ jobs:
           # network access.
           PUBLIC_API_URL: /api
         run: pnpm --filter @kalea/web build
+      - name: Compare with the published site
+        id: compare
+        shell: bash
+        # The build is reproducible, so the same hash means the same files. An unreadable
+        # published hash counts as different.
+        run: |
+          hash=$(cd apps/web/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+          published=$(curl --fail --silent --max-time 30 https://getkalea.pages.dev/build-hash.txt || true)
+          echo "$hash" > apps/web/dist/build-hash.txt
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ "$published" = "$hash" ]; then
+            echo "The published site already matches this build; nothing to upload."
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish to Cloudflare Pages
+        if: steps.compare.outputs.upload == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

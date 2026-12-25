@@ -51,7 +51,7 @@ The Solana program (`contracts/solana/escrow`) needs Anchor and the Agave CLI, w
 | `contracts/solana` | Solana escrow program (Anchor) | LiteSVM tests in `tests-litesvm` |
 | `docs` | Business model, architecture, order lifecycle | Review |
 | `legacy` | Frozen consumer prototype, reference only | Do not edit |
-| `.github/workflows` | CI checks (`ci.yml`), secret detection (`secrets.yml`), issue gate (`issue-gate.yml`), Rust dependency audit (`contracts-audit.yml`) and website deployment on every web change merged to `main` (`deploy-web.yml`) | Actions |
+| `.github/workflows` | CI checks (`ci.yml`), secret detection (`secrets.yml`), issue gate (`issue-gate.yml`), Rust dependency audit (`contracts-audit.yml`) and website deployment when a change merged to `main` alters the built site (`deploy-web.yml`) | Actions |
 
 > **Note for AI agents:** If you are an AI assistant working on this repository, you must read and adhere to [AGENTS.md](AGENTS.md) in addition to this guide.
 
