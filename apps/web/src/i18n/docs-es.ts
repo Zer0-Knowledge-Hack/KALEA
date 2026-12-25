@@ -86,10 +86,12 @@ export const docsEs: DocsDictionary = {
     amount: 'Número positivo. Su unidad la define `amountIn`.',
     amountIn: 'En qué lado de la conversión queda fijo `amount`: `fiat` (moneda local) o `usdc`.',
     kind: '`transfer` (por defecto) o `qr_payment`. Un pago QR solo se permite en órdenes `sell`.',
+    quoteId:
+      'Id de la cotización que se convierte en orden, por ejemplo `qte_…`. Debe ser tuya, estar vigente y no haberse usado en otra orden.',
     endUserRef:
       'Referencia opaca a tu usuario final (1 a 128 caracteres). Kalea nunca la interpreta.',
     payee:
-      'Obligatorio cuando `kind` es `qr_payment` y no se admite en otro caso. Objeto con `qrPayload`, el QR de terceros a pagar (1 a 2048 caracteres).',
+      'Obligatorio cuando el `kind` de la cotización es `qr_payment` y no se admite en otro caso. Objeto con `qrPayload`, el QR de terceros a pagar (1 a 2048 caracteres).',
     type: 'El estado al que pasa la orden. Los valores permitidos dependen de quién llama y del lado de la orden; revisa las reglas del ciclo de vida.',
     account: 'Clave pública Stellar (G…) del merchant que quiere iniciar sesión.',
     transaction:
@@ -119,12 +121,12 @@ export const docsEs: DocsDictionary = {
     quotes: {
       summary: 'Crear una cotización',
       purpose:
-        'Cotiza una conversión con una tasa all-in fija. La respuesta agrega `integratorFeeUsdc`, la comisión que se debitará de tu saldo prefondeado al liberar la orden. Si la tasa de referencia está degradada, la llamada falla con 503 en lugar de cotizar un valor desactualizado.',
+        'Cotiza una conversión con una tasa all-in fija. La respuesta agrega `integratorFeeUsdc`, la comisión que se debitará de tu saldo prefondeado al liberar la orden. Si la tasa de referencia está degradada, la llamada falla con 503 en lugar de cotizar un valor desactualizado. Guarda el `id` devuelto: con él se crea la orden dentro de los cinco minutos.',
     },
     createOrder: {
       summary: 'Crear una orden',
       purpose:
-        'Vuelve a cotizar con la tasa actual, elige al merchant mejor calificado con capacidad libre suficiente, verifica que tu saldo disponible prefondeado cubra la comisión y crea la orden en estado `created`. Los montos quedan fijos desde ese momento.',
+        'Convierte una de tus cotizaciones en una orden con exactamente su precio y sus montos, aunque la tasa de mercado haya cambiado. Elige al merchant mejor calificado con capacidad libre suficiente, verifica que tu saldo disponible prefondeado cubra la comisión y crea la orden en estado `created`. Cada cotización crea una sola orden: repetir la misma solicitud devuelve la orden original con 200.',
     },
     listOrders: {
       summary: 'Listar tus órdenes',
@@ -191,6 +193,12 @@ export const docsEs: DocsDictionary = {
       'Quien llama no puede hacer esa transición en esta orden, o la orden está en disputa y las disputas todavía no se resuelven por la API.',
     unknown_merchant: 'La cuenta firmante no es un merchant registrado.',
     order_not_found: 'La orden no existe o pertenece a otro integrador.',
+    quote_not_found:
+      'La cotización no existe, pertenece a otro integrador o venció hace más de una hora.',
+    quote_expired:
+      'La cotización venció. Pide una nueva y muestra el nuevo precio a tu usuario final.',
+    quote_already_used:
+      'La cotización ya creó una orden con otro `endUserRef` o `payee`. Pide una cotización nueva.',
     not_found: 'La ruta no existe.',
     invalid_transition: 'La orden no puede pasar de su estado actual al solicitado.',
     no_merchant_capacity: 'Ningún merchant atiende ese país y riel con capacidad libre suficiente.',
@@ -288,7 +296,7 @@ export const docsEs: DocsDictionary = {
       {
         title: 'Orden',
         detail:
-          'Recalcula el precio, asigna al merchant mejor calificado con capacidad libre y reserva tu comisión contra tu saldo prefondeado.',
+          'Toma el precio de la cotización, asigna al merchant mejor calificado con capacidad libre y reserva tu comisión contra tu saldo prefondeado.',
         owner: 'kalea',
         status: 'implemented',
       },
@@ -349,14 +357,14 @@ export const docsEs: DocsDictionary = {
           'Una cotización parte de una tasa de referencia de mercado en moneda local por USDC. En una compra la tasa all-in es la de referencia más un margen; en una venta es la de referencia menos un descuento. Los precios demo usan 200 y 150 puntos básicos.',
           'El spread financia dos cosas dentro de la orden: la recompensa del merchant (150 puntos básicos del monto USDC del usuario final) y el aporte al fondo de seguro (10 puntos básicos). Tu comisión es aparte y sale de tu saldo prefondeado.',
           'El redondeo nunca deja el escrow corto: el lado variable de la conversión se redondea en contra del usuario final por a lo sumo una unidad, y la comisión, la recompensa y el seguro se redondean hacia abajo. USDC usa 7 decimales.',
-          'La tasa de referencia viene de un puerto. Con una clave de CoinGecko configurada, Brasil y México se cotizan con tasas en vivo; Bolivia y Perú siempre usan la tasa demo porque no se consulta CoinGecko para esas monedas. Si una tasa en vivo está vencida, rechazada o no disponible, las cotizaciones y órdenes de integradores responden 503 en lugar de usar un valor desactualizado.',
-          'Una cotización incluye `expiresAt`, cinco minutos hacia adelante. Las cotizaciones no se guardan: al crear una orden se recalcula el precio con la tasa actual, por lo que hoy el vencimiento es solo informativo.',
+          'La tasa de referencia viene de un puerto. Con una clave de CoinGecko configurada, Brasil y México se cotizan con tasas en vivo; Bolivia y Perú siempre usan la tasa demo porque no se consulta CoinGecko para esas monedas. Si una tasa en vivo está vencida, rechazada o no disponible, las cotizaciones de integradores responden 503 en lugar de usar un valor desactualizado.',
+          'Una cotización incluye `expiresAt`, cinco minutos hacia adelante. La cotización se guarda con su `id` y, hasta que vence, permite crear una orden exactamente a ese precio, aunque la tasa de referencia cambie mientras tanto.',
         ],
       },
       order: {
         title: 'Cómo se crea una orden',
         p: [
-          'Crear una orden valida los mismos campos que una cotización más `endUserRef` y, en pagos QR, el beneficiario. Luego la API elige un merchant que atienda el país y el riel, tenga capacidad suficiente tras descontar lo ya comprometido en órdenes abiertas y la mejor calificación (los empates los gana quien tiene más capacidad).',
+          'Una orden se crea a partir de una cotización: envías el `quoteId`, tu `endUserRef` y, en pagos QR, el beneficiario. El precio y los montos son los de la cotización. Luego la API elige un merchant que atienda el país y el riel, tenga capacidad suficiente tras descontar lo ya comprometido en órdenes abiertas y la mejor calificación (los empates los gana quien tiene más capacidad).',
           'Antes de crear la orden verifica que tu saldo disponible, es decir tu saldo menos las comisiones reservadas por órdenes abiertas, cubra la comisión de esta orden. La orden nace en `created` sin escrow.',
         ],
       },
@@ -417,6 +425,7 @@ export const docsEs: DocsDictionary = {
         list: [
           'Ningún merchant puede tomar la orden: 409 `no_merchant_capacity`. Reintenta más tarde o con otro riel.',
           'Saldo prefondeado insuficiente: 402 `insufficient_balance`.',
+          'La cotización venció: 409 `quote_expired`. Pide una cotización nueva y confirma el nuevo precio con tu usuario final.',
           'Tasa de referencia degradada: 503 `reference_rate_unavailable`. Reintenta en breve.',
           'Transición inválida o evento repetido: repetir la transición que produjo el estado actual se acepta y devuelve la orden sin cambios; cualquier otro movimiento imposible es 409 `invalid_transition`.',
           'Actor equivocado: 403 `forbidden_actor`, por ejemplo un merchant que intenta marcar el fiat como enviado en una orden de compra.',
@@ -574,14 +583,14 @@ export const docsEs: DocsDictionary = {
         title: 'Generar una cotización',
         p: [
           'Pide una cotización por país, lado, riel, monto y en qué lado de la conversión queda fijo el monto. El resultado es un precio all-in fijo. `integratorFeeUsdc` es lo que pagarás cuando se libere la orden. Muestra a tu usuario final solo el precio all-in y los montos.',
-          'Una cotización vence a los cinco minutos, pero las cotizaciones no se guardan: la orden recalcula el precio. Si muestras una cotización, crea la orden justo después de que el usuario confirme.',
+          'Guarda el `id` de la cotización. El precio se mantiene durante cinco minutos: si tu usuario confirma antes de `expiresAt`, la orden se crea exactamente a ese precio. Después de eso, pide una cotización nueva.',
         ],
       },
       {
         id: 'order',
         title: 'Crear y gestionar una orden',
         p: [
-          'Crea la orden con los mismos campos más tu propio `endUserRef`. Kalea asigna un merchant y devuelve la orden en `created`. Luego síguela leyendo `GET /v1/orders/{id}`.',
+          'Crea la orden con el `quoteId` y tu propio `endUserRef`. La orden tiene exactamente los montos de la cotización. Kalea asigna un merchant y devuelve la orden en `created`. Luego síguela leyendo `GET /v1/orders/{id}`.',
           'Los estados son `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` y `disputed`. Hoy los manejas con `POST /v1/orders/{id}/events`, como simulación. En una orden de compra el merchant bloquea el escrow, tú marcas el fiat como enviado por tu usuario final y el merchant libera; en una orden de venta tú bloqueas, el merchant marca el fiat como enviado y tú liberas.',
         ],
       },
@@ -589,14 +598,14 @@ export const docsEs: DocsDictionary = {
         id: 'responses',
         title: 'Manejar respuestas y errores',
         p: [
-          'El éxito es 200, o 201 para una orden creada. Los errores tienen la forma `{ "error": { "code", "message" } }`. Maneja como mínimo `insufficient_balance` (recarga tu saldo), `no_merchant_capacity` (reintenta más tarde), `reference_rate_unavailable` (reintenta en breve) e `invalid_transition` (vuelve a leer la orden).',
+          'El éxito es 200, o 201 para una orden recién creada. Los errores tienen la forma `{ "error": { "code", "message" } }`. Maneja como mínimo `insufficient_balance` (recarga tu saldo), `no_merchant_capacity` (reintenta más tarde), `quote_expired` (pide una cotización nueva), `reference_rate_unavailable` (reintenta en breve) e `invalid_transition` (vuelve a leer la orden).',
         ],
       },
       {
         id: 'integration',
         title: 'Consideraciones de integración',
         list: [
-          'Idempotencia: repetir la transición que produjo el estado actual de una orden es seguro y devuelve la orden sin cambios. `POST /v1/orders` no tiene clave de idempotencia, así que un reintento tras una falla de red puede crear una segunda orden. Antes de reintentar, lista tus órdenes y busca tu `endUserRef`.',
+          'Idempotencia: repetir la transición que produjo el estado actual de una orden es seguro y devuelve la orden sin cambios. `POST /v1/orders` también se puede reintentar sin riesgo: cada cotización crea una sola orden, así que tras una falla de red vuelve a enviar el mismo `quoteId`, `endUserRef` y `payee`. Recibes la orden original con 200, aunque la cotización ya haya vencido.',
           'Reintentos: reintenta 429 tras `Retry-After` y 503 tras una breve espera con backoff. No reintentes otros errores 4xx sin cambiar la solicitud.',
           'Webhooks: no están implementados. Consulta `GET /v1/orders/{id}` para seguir una orden.',
           'Paginación: no está implementada. `GET /v1/orders` devuelve todas tus órdenes.',
@@ -623,7 +632,7 @@ export const docsEs: DocsDictionary = {
         checklist: [
           'La API key se guarda como secreto y nunca se envía a un navegador.',
           'Cada llamada maneja los códigos de error de la referencia de la API.',
-          'La creación de órdenes está protegida contra duplicados de tu lado.',
+          'Al reintentar una orden repites el mismo `quoteId` en lugar de pedir una cotización nueva.',
           'Consultas el estado de la orden y manejas cada estado terminal: released, cancelled y expired.',
           'Muestras a tus usuarios finales solo el precio all-in y los montos exactos.',
           'Sabes que la API simula la liquidación y que los contratos son despliegues de prueba sin auditar.',
@@ -987,7 +996,7 @@ export const docsEs: DocsDictionary = {
         'El ciclo de vida de la orden es una simulación: la API todavía no llama a los contratos de escrow y los ids de escrow son sintéticos.',
         'El estado vive en memoria. Reiniciar la API pierde órdenes, saldos y recompensas.',
         'No hay endpoint para recargar saldo; los saldos salen de la configuración demo.',
-        'No hay webhooks, SDK, clave de idempotencia al crear órdenes ni paginación.',
+        'No hay webhooks, SDK ni paginación.',
         'Las disputas no se pueden resolver por la API y quién las resuelve sigue siendo una decisión de producto abierta.',
         'Las rutas de integradores no tienen límite de tasa ni hay un límite de tamaño del cuerpo.',
         'Los contratos no están auditados. El despliegue en Stellar es anterior a las correcciones de la revisión.',
