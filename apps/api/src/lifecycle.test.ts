@@ -62,17 +62,18 @@ describe('merchant SEP-10 auth', () => {
     });
   });
 
-  it('accepts legacy raw G... JWT subjects during migration', async () => {
+  it('rejects a raw G... JWT subject like any other invalid subject', async () => {
     const { call, merchantKp } = setup();
-    const legacyToken = await new SignJWT({ role: 'merchant' })
+    const rawToken = await new SignJWT({ role: 'merchant' })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(merchantKp.publicKey)
       .setIssuer(env.homeDomain)
       .setIssuedAt()
       .setExpirationTime('1h')
       .sign(env.jwtSecret);
-    const res = await call('/v1/merchants/me/orders', { token: legacyToken });
-    expect(res.status).toBe(200);
+    const res = await call('/v1/merchants/me/orders', { token: rawToken });
+    expect(res.status).toBe(401);
+    expect((await res.json()).error.code).toBe('invalid_token');
   });
 
   it('rejects invalid accounts, unknown merchants, wrong signers and missing transactions', async () => {

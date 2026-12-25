@@ -176,7 +176,7 @@ Every `WalletAuthPort` implementation keeps the protections SEP-10 gives on Stel
 - The challenge is bound to Kalea's home domain and to the CAIP-2 chain id, so a signature for another site or another network is rejected.
 - A short expiry: at most 5 minutes, the same as the SEP-10 challenge in `apps/api/src/auth.ts` (300 seconds).
 
-JWT subjects move from raw `G...` addresses to CAIP-10 (`stellar:testnet:G...`). During the migration the API accepts both forms, maps a raw `G...` subject to the Stellar network it is configured for, and issues only CAIP-10 subjects. Raw subjects stop being accepted once the tokens issued before the change have expired (JWTs currently last 24 hours).
+Stellar JWT subjects use CAIP-10 (`stellar:testnet:G...`) instead of raw `G...` addresses. The API issues only CAIP-10 subjects for Stellar logins and rejects a raw `G...` subject.
 
 ### 9. Configuration selects enabled chains
 
