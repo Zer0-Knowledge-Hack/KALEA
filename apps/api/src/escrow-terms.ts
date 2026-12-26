@@ -41,7 +41,7 @@ export function escrowBaseUnits(
 
 /**
  * The order's 32-byte reference on-chain, as hex. A hash, so the public ledger does not show the order id.
- * Migration 3 computes the same value in SQL.
+ * Migration 4 computes the same value in SQL.
  */
 export const externalRefOf = (orderId: string): string =>
   createHash('sha256').update(orderId).digest('hex');

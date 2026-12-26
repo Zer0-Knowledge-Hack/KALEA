@@ -21,6 +21,13 @@ export interface RewardEntry {
   unlockAt: string;
 }
 
+/** Test USDC an operator added to an integrator's prefunded balance. */
+export interface CreditEntry {
+  integratorId: string;
+  amountUsdc: number;
+  at: string;
+}
+
 export interface FeeEntry {
   integratorId: string;
   orderId: string;
@@ -63,11 +70,22 @@ export interface Repositories {
     get(id: string): Promise<Integrator | undefined>;
     setBalance(id: string, balanceUsdc: number): Promise<void>;
     keys(): Promise<IntegratorKey[]>;
+    /** Fails if the id is already stored. */
+    create(integrator: Integrator): Promise<void>;
+    /** Adds an operator-issued key, which a reseed keeps. */
+    addKey(key: IntegratorKey): Promise<void>;
   };
   merchants: {
     /** In the order they were first stored. */
     list(): Promise<Merchant[]>;
     accounts(): Promise<MerchantAccount[]>;
+    /** Fails if the id is already stored. */
+    create(merchant: Merchant): Promise<void>;
+    setCapacity(id: string, capacityUsdc: number): Promise<void>;
+    /** Adds an operator-made link, which a reseed keeps. */
+    addAccount(link: MerchantAccount): Promise<void>;
+    /** The links made by an operator, without the configured ones. */
+    operatorAccounts(): Promise<MerchantAccount[]>;
   };
   orders: {
     get(id: string): Promise<Order | undefined>;
@@ -97,6 +115,8 @@ export interface Repositories {
     insert(record: IdempotencyRecord): Promise<void>;
   };
   ledger: {
+    addCredit(entry: CreditEntry): Promise<void>;
+    credits(integratorId: string): Promise<CreditEntry[]>;
     addFee(entry: FeeEntry): Promise<void>;
     fees(integratorId: string): Promise<FeeEntry[]>;
     addReward(entry: RewardEntry): Promise<void>;
@@ -127,7 +147,7 @@ export interface Persistence extends Repositories {
   snapshot<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
   /**
    * Stores missing integrators and merchants (existing ones, and their balances, are kept) and replaces the
-   * API keys and account links with the given ones.
+   * configured API keys and account links with the given ones. Those added by an operator are kept.
    */
   seed(seed: Seed): Promise<void>;
   close(): Promise<void>;

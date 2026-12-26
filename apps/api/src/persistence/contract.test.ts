@@ -462,7 +462,7 @@ it('gives stored orders their escrow reference when upgrading', async () => {
   const db = new PGlite();
   cleanups.push(() => db.close());
   const database = pgliteDatabase(db);
-  await migrate(database, 2);
+  await migrate(database, 3);
   const stored = order('ord_old', 'created');
   await db.query(
     `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data)

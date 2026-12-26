@@ -40,6 +40,8 @@ import { createMemoryPersistence } from './persistence/memory.js';
 import type { Persistence, Repositories, Seed, StoredQuote } from './persistence/port.js';
 
 export interface AppConfig extends AuthConfig, Partial<Pick<Seed, 'integrators' | 'merchants'>> {
+  /** False keeps the demo integrators and merchants out of the seed. */
+  demoData?: boolean;
   integratorKeys: Seed['integratorKeys'];
   pricing?: CorridorPricing[];
   /**
@@ -122,13 +124,34 @@ const eventSchema = z.object({ type: z.enum(EVENT_TYPES) });
 
 /** What the API stores at startup: the configured keys and account links over the demo parties. */
 export const seedOf = (
-  config: Pick<AppConfig, 'integrators' | 'merchants' | 'integratorKeys' | 'merchantAccounts'>,
+  config: Pick<
+    AppConfig,
+    'demoData' | 'integrators' | 'merchants' | 'integratorKeys' | 'merchantAccounts'
+  >,
 ): Seed => ({
-  integrators: config.integrators ?? DEMO_INTEGRATORS,
-  merchants: config.merchants ?? DEMO_MERCHANTS,
+  integrators: config.integrators ?? (config.demoData === false ? [] : DEMO_INTEGRATORS),
+  merchants: config.merchants ?? (config.demoData === false ? [] : DEMO_MERCHANTS),
   integratorKeys: config.integratorKeys,
   merchantAccounts: config.merchantAccounts,
 });
+
+/** Names the configured keys and account links that cannot work because their owner is not stored. */
+async function warnMissingOwners(
+  persistence: Persistence,
+  { integratorKeys, merchantAccounts }: Pick<Seed, 'integratorKeys' | 'merchantAccounts'>,
+) {
+  for (const id of new Set(integratorKeys.map((k) => k.integratorId)))
+    if (!(await persistence.integrators.get(id)))
+      console.warn(
+        `INTEGRATOR_API_KEYS: integrator "${id}" is not stored, so its key will be rejected.`,
+      );
+  const stored = new Set((await persistence.merchants.list()).map((m) => m.id));
+  for (const id of new Set(merchantAccounts.map((a) => a.merchantId)))
+    if (!stored.has(id))
+      console.warn(
+        `MERCHANT_* accounts: merchant "${id}" is not stored, so its account cannot use the API.`,
+      );
+}
 
 /** Seeds a persistence, rejecting conflicting account links before anything is stored. */
 export async function seedPersistence(
@@ -136,7 +159,14 @@ export async function seedPersistence(
   config: Parameters<typeof seedOf>[0] & Pick<AppConfig, 'defaultChain'>,
 ) {
   assertMerchantLinks(config.merchantAccounts, config.defaultChain);
+  // Operator links stay stored, so the configured ones must not conflict with them either.
+  const made = await persistence.merchants.operatorAccounts();
+  const added = config.merchantAccounts.filter(
+    (a) => !made.some((m) => m.account === a.account && m.merchantId === a.merchantId),
+  );
+  assertMerchantLinks([...made, ...added], config.defaultChain);
   await persistence.seed(seedOf(config));
+  await warnMissingOwners(persistence, config);
 }
 
 export function createApp(overrides: Partial<AppConfig> = {}) {

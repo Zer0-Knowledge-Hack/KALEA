@@ -43,11 +43,46 @@ function repositoriesOf(sql: Sql): Repositories {
           integratorId: r.integrator_id,
           keyHash: r.key_hash,
         })),
+      create: async (i) => {
+        await rows(
+          'INSERT INTO integrators (id, name, fee_bps, prefunded_balance_usdc) VALUES ($1, $2, $3, $4)',
+          [i.id, i.name, i.feeBps, i.prefundedBalanceUsdc],
+        );
+      },
+      addKey: async (k) => {
+        await rows(
+          "INSERT INTO integrator_keys (key_hash, integrator_id, source) VALUES ($1, $2, 'operator')",
+          [k.keyHash, k.integratorId],
+        );
+      },
     },
     merchants: {
       list: () => data('SELECT data FROM merchants ORDER BY position'),
       accounts: async () =>
         (await rows('SELECT * FROM merchant_accounts')).map((r) => ({
+          merchantId: r.merchant_id,
+          account: r.account,
+        })),
+      create: async (m) => {
+        await rows('INSERT INTO merchants (id, data) VALUES ($1, $2)', [m.id, JSON.stringify(m)]);
+      },
+      setCapacity: async (id, capacityUsdc) => {
+        await rows(
+          `UPDATE merchants SET data = jsonb_set(data, '{capacityUsdc}', to_jsonb($2::numeric))
+           WHERE id = $1`,
+          [id, capacityUsdc],
+        );
+      },
+      addAccount: async (a) => {
+        // An operator link takes over the same account coming from the configuration.
+        await rows(
+          `INSERT INTO merchant_accounts (account, merchant_id, source) VALUES ($1, $2, 'operator')
+           ON CONFLICT (account) DO UPDATE SET merchant_id = EXCLUDED.merchant_id, source = 'operator'`,
+          [a.account, a.merchantId],
+        );
+      },
+      operatorAccounts: async () =>
+        (await rows("SELECT * FROM merchant_accounts WHERE source = 'operator'")).map((r) => ({
           merchantId: r.merchant_id,
           account: r.account,
         })),
@@ -117,6 +152,22 @@ function repositoriesOf(sql: Sql): Repositories {
       },
     },
     ledger: {
+      addCredit: async (e) => {
+        await rows(
+          'INSERT INTO balance_credits (integrator_id, amount_usdc, at) VALUES ($1, $2, $3)',
+          [e.integratorId, e.amountUsdc, e.at],
+        );
+      },
+      credits: async (id) =>
+        (
+          await rows('SELECT * FROM balance_credits WHERE integrator_id = $1 ORDER BY position', [
+            id,
+          ])
+        ).map((r) => ({
+          integratorId: r.integrator_id,
+          amountUsdc: Number(r.amount_usdc),
+          at: r.at,
+        })),
       addFee: async (e) => {
         await rows(
           'INSERT INTO fee_ledger (order_id, integrator_id, amount_usdc, at) VALUES ($1, $2, $3, $4)',
@@ -218,19 +269,20 @@ export async function createPostgresPersistence(database: Database): Promise<Per
             'INSERT INTO merchants (id, data) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
             [m.id, JSON.stringify(m)],
           );
-        await sql.query('DELETE FROM integrator_keys');
+        await sql.query("DELETE FROM integrator_keys WHERE source = 'env'");
         for (const k of seed.integratorKeys)
           await sql.query(
             `INSERT INTO integrator_keys (key_hash, integrator_id)
-             SELECT $1, id FROM integrators WHERE id = $2`,
+             SELECT $1, id FROM integrators WHERE id = $2
+             AND NOT EXISTS (SELECT 1 FROM integrator_keys WHERE key_hash = $1)`,
             [k.keyHash, k.integratorId],
           );
-        await sql.query('DELETE FROM merchant_accounts');
+        await sql.query("DELETE FROM merchant_accounts WHERE source = 'env'");
         for (const a of seed.merchantAccounts)
-          await sql.query('INSERT INTO merchant_accounts (account, merchant_id) VALUES ($1, $2)', [
-            a.account,
-            a.merchantId,
-          ]);
+          await sql.query(
+            'INSERT INTO merchant_accounts (account, merchant_id) VALUES ($1, $2) ON CONFLICT (account) DO NOTHING',
+            [a.account, a.merchantId],
+          );
       }),
     close: () => database.close(),
   };

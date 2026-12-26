@@ -1,0 +1,49 @@
+# Operator guide: onboarding pilot integrators and merchants
+
+These commands add integrators and merchants to a running environment without editing environment variables or
+restarting the API. They write to the database, so they need `DATABASE_URL`.
+
+```bash
+pnpm --filter @kalea/api operator <command> [options]
+```
+
+The script loads `apps/api/.env`. Use the same `KALEA_CHAINS` as the API, because chains and accounts are validated
+against it.
+
+## Add an integrator
+
+```bash
+pnpm --filter @kalea/api operator integrator:create --id int_acme --name "Acme Wallet" --fee-bps 30
+pnpm --filter @kalea/api operator integrator:credit --id int_acme --amount 500
+```
+
+`integrator:create` prints the API key once. Only its hash is stored, so copy it before closing the terminal.
+
+`integrator:credit` adds test USDC to the prefunded balance and records the credit in the `balance_credits` ledger.
+It is not a real deposit.
+
+## Add a merchant
+
+```bash
+pnpm --filter @kalea/api operator merchant:create --id mer_acme --alias "Acme Liquidity" \
+  --countries BO --rails qr_simple --chains stellar:testnet --capacity 200
+pnpm --filter @kalea/api operator merchant:link --id mer_acme --account <account>
+pnpm --filter @kalea/api operator merchant:capacity --id mer_acme --capacity 300
+```
+
+`merchant:link` accepts an account on an enabled chain, a Privy DID or a Solana wallet. A merchant has at most one
+account per chain.
+
+## Demo data
+
+With `DATABASE_URL` set, the API seeds no demo integrators or merchants. Set `SEED_DEMO_DATA=true` to seed them, for
+local development for example. Demo rows already stored are not removed.
+
+`INTEGRATOR_API_KEYS` and `MERCHANT_*` still work and are replaced on every start. Keys and links made with these
+commands are kept.
+
+The variables only add keys and account links; they do not create their integrator or merchant. If it is not stored,
+the API starts and logs a warning that names it: an integrator key is rejected with `401 invalid_api_key`, and a
+merchant account cannot use the API. With `DATABASE_URL` set, ids such as `int_wallet` or `mer_andes` exist only with
+`SEED_DEMO_DATA=true` or after they were stored. After creating a missing integrator, restart the API so that its
+configured key is loaded.

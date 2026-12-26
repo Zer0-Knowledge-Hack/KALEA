@@ -73,6 +73,17 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE INDEX quotes_by_expiry ON quotes (((data->>'expiresAt') COLLATE "C"))`,
   ],
   [
+    // 'env' rows are replaced by every reseed; 'operator' rows are kept.
+    `ALTER TABLE integrator_keys ADD COLUMN source text NOT NULL DEFAULT 'env'`,
+    `ALTER TABLE merchant_accounts ADD COLUMN source text NOT NULL DEFAULT 'env'`,
+    `CREATE TABLE balance_credits (
+      position serial,
+      integrator_id text NOT NULL REFERENCES integrators (id),
+      amount_usdc numeric(20,7) NOT NULL,
+      at text NOT NULL
+    )`,
+  ],
+  [
     // The order's reference in its escrow: `externalRefOf` in escrow-terms.ts.
     `ALTER TABLE orders ADD COLUMN external_ref text`,
     `UPDATE orders SET external_ref = encode(sha256(convert_to(id, 'UTF8')), 'hex')`,
