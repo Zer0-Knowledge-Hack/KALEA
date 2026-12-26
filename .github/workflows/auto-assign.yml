@@ -1,0 +1,123 @@
+name: Auto assign
+
+# Safety net for claiming work: a pull request with no assignee gets its author,
+# and so does every open issue it closes or references with `Refs` that has no
+# assignee. An existing assignee is never replaced. Logic and tests:
+# .github/scripts/auto-assign.js.
+#
+# SECURITY: `assign` uses `pull_request_target`, so the workflow file and the
+# checked-out scripts, tests included, come from the base branch. Never check out
+# or execute PR-controlled code there; the PR body is read strictly as data inside
+# github-script. Changes to these scripts are tested read-only by the `test` job
+# on `pull_request` before merge.
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, edited, reopened]
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/scripts/auto-assign*
+      - .github/scripts/issue-gate.js
+      - .github/workflows/auto-assign.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-assign-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Unit tests
+        run: node --test .github/scripts/auto-assign.test.js
+
+  assign:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      # Default ref under pull_request_target is the base branch tip.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Unit tests
+        run: node --test .github/scripts/auto-assign.test.js
+      - name: Assign the author
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const { linkedIssues, isBot, plan, commentAction } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/auto-assign.js`);
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            const author = pr.user.login;
+            if (isBot(pr.user)) {
+              core.info(`Skipped: ${author} is a bot.`);
+              return;
+            }
+
+            const q = await github.graphql(
+              `query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    closingIssuesReferences(first: 100) {
+                      nodes { number repository { nameWithOwner } }
+                    }
+                  }
+                }
+              }`,
+              { owner, repo, number: pr.number },
+            );
+            const closing = q.repository.pullRequest.closingIssuesReferences.nodes
+              .map((n) => ({ number: n.number, repo: n.repository.nameWithOwner }));
+
+            const issues = {};
+            for (const n of linkedIssues({ body: pr.body, closing, repo: `${owner}/${repo}` })) {
+              try {
+                const { data } = await github.rest.issues.get({ owner, repo, issue_number: n });
+                issues[n] = data.pull_request
+                  ? null
+                  : { state: data.state, assignees: data.assignees.map((a) => a.login) };
+              } catch (e) {
+                if (e.status !== 404 && e.status !== 410) throw e;
+                issues[n] = null;
+              }
+            }
+
+            const result = plan({ author, prAssignees: pr.assignees.map((a) => a.login), issues });
+            const targets = result.assignPr ? [pr.number, ...result.assign] : result.assign;
+            for (const n of targets) {
+              const { data } = await github.rest.issues.addAssignees(
+                { owner, repo, issue_number: n, assignees: [author] });
+              // GitHub silently drops users it does not allow to be assigned.
+              if (data.assignees.some((a) => a.login === author)) core.info(`#${n}: assigned ${author}`);
+              else core.warning(`#${n}: GitHub did not accept ${author} as assignee.`);
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments,
+              { owner, repo, issue_number: pr.number, per_page: 100 });
+            const step = commentAction(comments, result.conflicts);
+            if (step.action === 'update') {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: step.commentId, body: step.body });
+            } else if (step.action === 'create') {
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body: step.body });
+            } else if (step.action === 'delete') {
+              await github.rest.issues.deleteComment({ owner, repo, comment_id: step.commentId });
+            }
