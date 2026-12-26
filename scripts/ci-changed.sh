@@ -11,7 +11,8 @@ fi
 
 case "$1" in
   contracts)
-    pattern='^(contracts/|\.github/workflows/ci\.yml$|scripts/ci-changed\.sh$)'
+    # The escrow test vectors are compiled into the contract tests.
+    pattern='^(contracts/|docs/escrow-test-vectors\.json$|\.github/workflows/ci\.yml$|scripts/ci-changed\.sh$)'
     grep -qE "$pattern" <<<"$files" && echo true || echo false
     ;;
   code)

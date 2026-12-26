@@ -2012,3 +2012,6 @@ fn set_vaults_applies_to_orders_already_open() {
     assert_eq!(env.balance(&old_insurance), 0);
     assert_eq!(env.balance(&env.user_token), START_BALANCE + AMOUNT);
 }
+
+#[path = "lifecycle/vectors.rs"]
+mod vectors;
