@@ -7,6 +7,7 @@ import { createCoinGeckoRates } from './rates/coingecko.js';
 import { createCrossCheckedRates } from './rates/cross-check.js';
 import type { RateSource } from './rates/port.js';
 import { createPgDatabase } from './persistence/database.js';
+import { createMemoryPersistence } from './persistence/memory.js';
 import { createPostgresPersistence } from './persistence/postgres.js';
 
 if (env.integratorKeys.length === 0)
@@ -31,21 +32,19 @@ function liveRates(): RateSource | undefined {
 }
 
 const rates = liveRates();
-/** PostgreSQL when DATABASE_URL is set, migrated and seeded; undefined keeps the in-memory default. */
-async function durablePersistence() {
-  if (!env.databaseUrl) {
+/** PostgreSQL when DATABASE_URL is set (migrated), otherwise in memory; seeded either way. */
+async function startPersistence() {
+  if (!env.databaseUrl)
     console.warn('DATABASE_URL is not set: state is in memory and a restart loses it.');
-    return undefined;
-  }
-  const persistence = await createPostgresPersistence(
-    createPgDatabase({ connectionString: env.databaseUrl }),
-  );
+  const persistence = env.databaseUrl
+    ? await createPostgresPersistence(createPgDatabase({ connectionString: env.databaseUrl }))
+    : createMemoryPersistence();
   await seedPersistence(persistence, env);
   return persistence;
 }
 
-const persistence = await durablePersistence();
-const app = createApp({ ...(rates ? { rates } : {}), ...(persistence ? { persistence } : {}) });
+const persistence = await startPersistence();
+const app = createApp({ ...(rates ? { rates } : {}), persistence });
 
 serve({ fetch: app.fetch, port: env.port }, (i) =>
   console.log(`KALEA API -> http://localhost:${i.port}`),

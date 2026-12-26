@@ -51,6 +51,16 @@ function buildAdapters(chains: ChainId[], homeDomain: string): ChainAdapter[] {
 }
 
 const MIN_API_KEY_LENGTH = 24;
+export const isPrivyDid = (value: string) => /^did:privy:[A-Za-z0-9]+$/.test(value);
+const databaseUrl = process.env.DATABASE_URL?.trim() || undefined;
+
+/** Demo data is on for the in-memory default and off with a database, unless SEED_DEMO_DATA says otherwise. */
+function demoData(): boolean {
+  const raw = process.env.SEED_DEMO_DATA?.trim();
+  if (!raw) return !databaseUrl;
+  if (raw !== 'true' && raw !== 'false') throw new Error('SEED_DEMO_DATA must be true or false');
+  return raw === 'true';
+}
 const homeDomain = process.env.HOME_DOMAIN ?? 'localhost';
 const enabledChains = parseChains(process.env.KALEA_CHAINS, defaultStellarChain);
 const chainRegistry = createChainRegistry(buildAdapters(enabledChains, homeDomain));
@@ -146,9 +156,10 @@ export const env = {
     .map(([merchantId, account]): MerchantAccount => ({ merchantId, account }))
     // Privy users are linked by their DID (did:privy:...), the stable id inside the verified access token.
     .concat(
-      pairs('MERCHANT_PRIVY_USERS', (did) => /^did:privy:[A-Za-z0-9]+$/.test(did)).map(
-        ([merchantId, account]): MerchantAccount => ({ merchantId, account }),
-      ),
+      pairs('MERCHANT_PRIVY_USERS', isPrivyDid).map(([merchantId, account]): MerchantAccount => ({
+        merchantId,
+        account,
+      })),
     )
     // Solana wallets (base58 ed25519 public keys) signing in with a message, no third party involved.
     .concat(
@@ -157,7 +168,8 @@ export const env = {
       ),
     ),
   /** PostgreSQL connection string. Unset keeps state in memory, which a restart loses. */
-  databaseUrl: process.env.DATABASE_URL?.trim() || undefined,
+  databaseUrl,
+  demoData: demoData(),
   coingecko: coingeckoConfig(),
   reflector: reflectorConfig(),
 };

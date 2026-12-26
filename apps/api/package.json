@@ -12,6 +12,7 @@
     "test:unit": "vitest run --exclude src/lifecycle.test.ts",
     "test:integration": "vitest run src/lifecycle.test.ts",
     "devnet:quote": "tsx --env-file-if-exists=.env src/devnet/quote.ts",
+    "operator": "tsx --env-file-if-exists=.env src/operator/cli.ts",
     "escrow:quote": "tsx --env-file-if-exists=.env src/devnet/escrow-quote-cli.ts"
   },
   "dependencies": {

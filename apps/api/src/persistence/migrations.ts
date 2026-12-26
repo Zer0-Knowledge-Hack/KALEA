@@ -72,6 +72,17 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE UNIQUE INDEX orders_by_quote ON orders (quote_id)`,
     `CREATE INDEX quotes_by_expiry ON quotes (((data->>'expiresAt') COLLATE "C"))`,
   ],
+  [
+    // 'env' rows are replaced by every reseed; 'operator' rows are kept.
+    `ALTER TABLE integrator_keys ADD COLUMN source text NOT NULL DEFAULT 'env'`,
+    `ALTER TABLE merchant_accounts ADD COLUMN source text NOT NULL DEFAULT 'env'`,
+    `CREATE TABLE balance_credits (
+      position serial,
+      integrator_id text NOT NULL REFERENCES integrators (id),
+      amount_usdc numeric(20,7) NOT NULL,
+      at text NOT NULL
+    )`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */
