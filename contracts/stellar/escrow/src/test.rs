@@ -19,7 +19,6 @@ struct S<'a> {
     usdc: TokenClient<'a>,
     admin: Address,
     arbiter: Address,
-    operator: Address,
     vault: Address,
     fund: Address,
     merchant: Address,
@@ -31,8 +30,7 @@ fn setup() -> S<'static> {
     env.mock_all_auths();
     env.ledger().with_mut(|l| l.timestamp = START);
     let g = || Address::generate(&env);
-    let (admin, arbiter, operator, vault, fund, merchant, user) =
-        (g(), g(), g(), g(), g(), g(), g());
+    let (admin, arbiter, vault, fund, merchant, user) = (g(), g(), g(), g(), g(), g());
     let sac = env.register_stellar_asset_contract_v2(g());
     // USDC on Stellar is issued with AUTH_REVOCABLE (Circle can freeze accounts)
     sac.issuer().set_flag(IssuerFlags::RevocableFlag);
@@ -43,7 +41,6 @@ fn setup() -> S<'static> {
         (
             admin.clone(),
             arbiter.clone(),
-            operator.clone(),
             sac.address(),
             vault.clone(),
             fund.clone(),
@@ -57,7 +54,6 @@ fn setup() -> S<'static> {
         usdc,
         admin,
         arbiter,
-        operator,
         vault,
         fund,
         merchant,
@@ -129,7 +125,6 @@ fn constructor_stores_config() {
         (
             c.admin,
             c.arbiter,
-            c.operator,
             c.reward_vault,
             c.insurance_fund,
             c.token
@@ -137,13 +132,21 @@ fn constructor_stores_config() {
         (
             s.admin.clone(),
             s.arbiter.clone(),
-            s.operator.clone(),
             s.vault.clone(),
             s.fund.clone(),
             s.usdc.address.clone()
         )
     );
     assert!(!c.paused);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #22)")]
+fn constructor_rejects_one_account_for_vault_and_fund() {
+    let env = Env::default();
+    let g = || Address::generate(&env);
+    let shared = g();
+    env.register(KaleaEscrow, (g(), g(), g(), shared.clone(), shared));
 }
 
 // ---------------- lock ----------------
@@ -475,14 +478,15 @@ fn release_still_works_after_the_confirmation_deadline() {
 // ---------------- cancel ----------------
 
 #[test]
-fn recipient_or_operator_can_cancel_before_fiat_is_sent() {
+fn only_the_recipient_cancels_before_fiat_is_sent() {
     let s = setup();
     let a = buy(&s, 1);
-    let b = buy(&s, 2);
+    let b = sell(&s, 2);
     s.esc.cancel(&a, &s.user);
     assert!(signed_by(&s, &s.user, "cancel"));
-    s.esc.cancel(&b, &s.operator);
-    assert!(signed_by(&s, &s.operator, "cancel"));
+    s.esc.cancel(&b, &s.merchant);
+    assert!(signed_by(&s, &s.merchant, "cancel"));
+    assert_eq!(s.usdc.balance(&s.user), 10_000 * UNIT);
     assert_eq!(s.usdc.balance(&s.merchant), 10_000 * UNIT);
     assert_eq!(s.usdc.balance(&s.vault), 0);
     assert_eq!(s.usdc.balance(&s.fund), 0);
@@ -501,10 +505,9 @@ fn depositor_and_strangers_cannot_cancel() {
         s.esc.try_cancel(&id, &Address::generate(&s.env)),
         Err(Ok(Error::NotAllowed))
     );
-    assert_eq!(
-        s.esc.try_cancel(&id, &s.arbiter),
-        Err(Ok(Error::NotAllowed))
-    );
+    for who in [&s.arbiter, &s.admin] {
+        assert_eq!(s.esc.try_cancel(&id, who), Err(Ok(Error::NotAllowed)));
+    }
 }
 
 #[test]
@@ -513,10 +516,6 @@ fn no_cancel_after_fiat_is_sent() {
     let id = buy(&s, 1);
     s.esc.mark_paid(&id, &ev(&s));
     assert_eq!(s.esc.try_cancel(&id, &s.user), Err(Ok(Error::InvalidState)));
-    assert_eq!(
-        s.esc.try_cancel(&id, &s.operator),
-        Err(Ok(Error::InvalidState))
-    );
 }
 
 // ---------------- expire ----------------
@@ -628,7 +627,7 @@ fn parties_cannot_resolve_their_own_dispute() {
     let id = buy(&s, 1);
     s.esc.mark_paid(&id, &ev(&s));
     s.esc.dispute(&id, &s.user);
-    for who in [&s.user, &s.merchant, &s.operator, &s.admin] {
+    for who in [&s.user, &s.merchant, &s.admin] {
         let r = s
             .esc
             .mock_auths(&[MockAuth {
@@ -691,13 +690,11 @@ fn nothing_moves_without_signatures() {
         .is_err());
     assert!(s.esc.try_mark_paid(&a, &ev(&s)).is_err());
     assert!(s.esc.try_cancel(&a, &s.user).is_err());
-    assert!(s.esc.try_cancel(&a, &s.operator).is_err());
     assert!(s.esc.try_release(&b).is_err());
     assert!(s.esc.try_dispute(&b, &s.user).is_err());
     assert!(s.esc.try_resolve(&c, &true).is_err());
     assert!(s.esc.try_set_paused(&true).is_err());
     assert!(s.esc.try_set_arbiter(&s.user).is_err());
-    assert!(s.esc.try_set_operator(&s.user).is_err());
     assert!(s.esc.try_set_reward_vault(&s.user).is_err());
     assert!(s.esc.try_set_insurance_fund(&s.user).is_err());
     assert!(s.esc.try_propose_admin(&s.user).is_err());
@@ -727,29 +724,36 @@ fn admin_transfer_is_two_step() {
 #[test]
 fn config_changes_apply_to_release() {
     let s = setup();
-    let (arb, op, vault, fund) = (
-        Address::generate(&s.env),
+    let (arb, vault, fund) = (
         Address::generate(&s.env),
         Address::generate(&s.env),
         Address::generate(&s.env),
     );
     s.esc.set_arbiter(&arb);
-    s.esc.set_operator(&op);
     s.esc.set_reward_vault(&vault);
     s.esc.set_insurance_fund(&fund);
-    let a = buy(&s, 1);
-    s.esc.cancel(&a, &op);
-    let b = buy(&s, 2);
+    let b = buy(&s, 1);
     s.esc.mark_paid(&b, &ev(&s));
     s.esc.dispute(&b, &s.user);
     s.esc.resolve(&b, &true);
     assert!(signed_by(&s, &arb, "resolve"));
     assert_eq!(s.usdc.balance(&vault), 15 * UNIT / 10);
     assert_eq!(s.usdc.balance(&fund), UNIT / 10);
+}
+
+#[test]
+fn reward_vault_and_insurance_fund_stay_different() {
+    let s = setup();
     assert_eq!(
-        s.esc.try_cancel(&buy(&s, 3), &s.operator),
-        Err(Ok(Error::NotAllowed))
+        s.esc.try_set_reward_vault(&s.fund),
+        Err(Ok(Error::SameVaults))
     );
+    assert_eq!(
+        s.esc.try_set_insurance_fund(&s.vault),
+        Err(Ok(Error::SameVaults))
+    );
+    let c = s.esc.get_config();
+    assert_eq!((c.reward_vault, c.insurance_fund), (s.vault, s.fund));
 }
 
 // ---------------- arithmetic ----------------
@@ -796,7 +800,7 @@ fn funds_are_conserved_across_mixed_orders() {
                 s.esc.mark_paid(id, &ev(&s));
                 s.esc.release(id);
             }
-            1 => s.esc.cancel(id, &o.recipient),
+            1 | 4 => s.esc.cancel(id, &o.recipient),
             2 => {
                 s.esc.mark_paid(id, &ev(&s));
                 s.esc.dispute(id, &o.depositor);
@@ -807,7 +811,6 @@ fn funds_are_conserved_across_mixed_orders() {
                 s.esc.dispute(id, &o.recipient);
                 s.esc.resolve(id, &false);
             }
-            4 => s.esc.cancel(id, &s.operator),
             _ => {}
         }
     }
@@ -850,7 +853,7 @@ fn upgrade_is_time_locked() {
 fn only_the_admin_proposes_upgrades() {
     let s = setup();
     let h = BytesN::from_array(&s.env, &[1; 32]);
-    for who in [&s.arbiter, &s.operator, &s.merchant] {
+    for who in [&s.arbiter, &s.merchant] {
         let r = s
             .esc
             .mock_auths(&[MockAuth {
