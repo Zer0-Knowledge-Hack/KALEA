@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-24
 - **Scope:** `apps/api`, `apps/web`, `packages/settlement`, `packages/chain-stellar`
-- **Extends:** [ADR 0001](0001-multichain-settlement.md). It keeps who signs each transition and changes how the fee is sponsored on Stellar (section 6).
+- **Extends and amends:** [ADR 0001](0001-multichain-settlement.md). It keeps who signs each transition and replaces how the fee is sponsored on Stellar (section 6).
 
 ## Context
 

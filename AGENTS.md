@@ -29,7 +29,7 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure for Latin America**.
   - Exits: `cancel` (before fiat sent), `expire` (refund after payment timeout), `dispute` (freeze on timeout or conflict).
   - Atomic 3-way split on release: recipient USDC, merchant reward vault (1.5%), insurance fund (~0.1%).
 - **Fee sponsorship:**
-  - Stellar CAP-0015 Fee-Bump transactions sponsored by a relayer (Pollar, planned) for gasless UX.
+  - On Stellar, the sponsor is the transaction source and the owner signs only the Soroban authorization entry (planned, [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)).
 
 ---
 
