@@ -6,6 +6,7 @@
     "strict": true,
     "outDir": "dist",
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "types": ["node"]
   },
   "include": ["src"]

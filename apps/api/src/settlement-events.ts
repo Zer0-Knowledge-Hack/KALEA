@@ -1,0 +1,140 @@
+/**
+ * Applies the escrow events of a network to the orders (ADR 0001 decision 7). An event only announces a change: the
+ * order moves when the escrow read from the chain is the one the order must have and agrees with the event.
+ */
+import type { CursorStore, EscrowState, SettlementEvent, SettlementPort } from '@kalea/settlement';
+import {
+  ORDER_TRANSITIONS,
+  canTransition,
+  isTerminalStatus,
+  type BaseAmount,
+  type ChainId,
+  type Order,
+  type OrderStatus,
+} from '@kalea/shared';
+import { escrowTermsOf } from './escrow-terms.js';
+import { applyTransition } from './lifecycle.js';
+import type { EventKey, Persistence, Repositories } from './persistence/port.js';
+
+/** An event that was recorded without moving its order. None of them is fixed by a retry. */
+export type EventProblem = { event: SettlementEvent } & (
+  | { reason: 'unknown_order' }
+  /** The escrow uses the order's reference with other terms, listed in `fields`. */
+  | { reason: 'terms_mismatch'; orderId: string; fields: string[] }
+  /** The order has another escrow, or none because its lock was rejected or missed. */
+  | { reason: 'other_escrow'; orderId: string }
+  | { reason: 'chain_disagrees'; orderId: string; onChain: OrderStatus }
+  /** The order closed before this event, for example when a lock lands after a cancellation. */
+  | { reason: 'order_closed'; orderId: string; status: OrderStatus }
+  /** An earlier event is missing. */
+  | { reason: 'invalid_transition'; orderId: string; status: OrderStatus }
+);
+
+export interface EventProcessorConfig {
+  persistence: Persistence;
+  settlement: Pick<SettlementPort, 'getEscrow'>;
+  report?: (problem: EventProblem) => void;
+}
+
+/** Whether an escrow that is now `current` has been in `status`: the chain can be ahead of the event. */
+const hasReached = (current: OrderStatus, status: OrderStatus): boolean =>
+  current === status || ORDER_TRANSITIONS[status].some((next) => hasReached(current, next));
+
+const sameAmount = (a: BaseAmount, b: BaseAmount) =>
+  a.units === b.units && a.decimals === b.decimals;
+
+/** The terms of the lock that differ from the ones the order must have. */
+function mismatches(order: Order, escrow: EscrowState, lockedAt: string): string[] {
+  // An order without a merchant account was not created to settle on-chain.
+  if (!order.merchantAccount) return ['merchant'];
+  const terms = escrowTermsOf(order);
+  const paymentTimeoutSecs = (Date.parse(escrow.paymentDeadline) - Date.parse(lockedAt)) / 1000;
+  const equal = {
+    externalRef: escrow.externalRef === terms.externalRef,
+    depositor: escrow.depositor === terms.depositor,
+    recipient: escrow.recipient === terms.recipient,
+    merchant: escrow.merchant === terms.merchant,
+    recipientAmount: sameAmount(escrow.recipientAmount, terms.recipientAmount),
+    reward: sameAmount(escrow.reward, terms.reward),
+    insurance: sameAmount(escrow.insurance, terms.insurance),
+    paymentTimeoutSecs: paymentTimeoutSecs === terms.paymentTimeoutSecs,
+    confirmationTimeoutSecs: escrow.confirmationTimeoutSecs === terms.confirmationTimeoutSecs,
+  };
+  return Object.entries(equal)
+    .filter(([, same]) => !same)
+    .map(([field]) => field);
+}
+
+async function apply(
+  repos: Repositories,
+  order: Order,
+  event: SettlementEvent,
+  escrow: EscrowState,
+): Promise<EventProblem | undefined> {
+  const { status } = event;
+  const { escrowId } = event.escrow;
+  const orderId = order.id;
+  const isLock = status === 'escrow_locked' && order.escrowId === null;
+  // Only a verified lock ties an escrow to the order. Without this, a rejected escrow could cancel the order.
+  if (!isLock && order.escrowId !== escrowId) return { reason: 'other_escrow', orderId, event };
+  if (!hasReached(escrow.status, status))
+    return { reason: 'chain_disagrees', orderId, onChain: escrow.status, event };
+
+  const lock = isLock ? { escrowId, paymentDeadline: escrow.paymentDeadline } : undefined;
+  if (lock) {
+    const fields = mismatches(order, escrow, event.at);
+    if (fields.length > 0) return { reason: 'terms_mismatch', orderId, fields, event };
+  }
+  if (order.status === status) return undefined;
+  if (isTerminalStatus(order.status)) {
+    // The funds are in an escrow the order no longer expects: keep it, so that it can be expired.
+    if (lock) await repos.orders.save({ ...order, ...lock });
+    return { reason: 'order_closed', orderId, status: order.status, event };
+  }
+  if (!canTransition(order.status, status))
+    return { reason: 'invalid_transition', orderId, status: order.status, event };
+  await applyTransition(repos, order, status, Date.parse(event.at), lock);
+  return undefined;
+}
+
+/**
+ * The handler for `SettlementPort.watch`. It rejects only when the chain or the storage fails, so that the watcher
+ * retries the event. A problem of the event itself is reported and recorded: retrying it would hold back every
+ * other order.
+ */
+export function createEscrowEventProcessor({
+  persistence,
+  settlement,
+  report = ({ event, ...problem }) =>
+    console.warn('Escrow event not applied:', {
+      ...problem,
+      escrowId: event.escrow.escrowId,
+      status: event.status,
+      txHash: event.txHash,
+    }),
+}: EventProcessorConfig): (event: SettlementEvent) => Promise<void> {
+  return async (event) => {
+    const { txHash, eventIndex, externalRef } = event;
+    const key: EventKey = { chain: event.escrow.chain, txHash, eventIndex };
+    if (await persistence.chainEvents.isApplied(key)) return;
+
+    // The network is read before the unit of work, which blocks every other writer.
+    const known = await persistence.orders.byExternalRef(externalRef);
+    const escrow = known && (await settlement.getEscrow(event.escrow));
+    if (known && !escrow) throw new Error(`Escrow ${event.escrow.escrowId} is not available yet`);
+
+    const problem = await persistence.transaction<EventProblem | undefined>(async (repos) => {
+      if (!(await repos.chainEvents.markApplied(key))) return undefined;
+      const order = await repos.orders.byExternalRef(externalRef);
+      if (!order || !escrow) return { reason: 'unknown_order', event };
+      return apply(repos, order, event, escrow);
+    });
+    if (problem) report(problem);
+  };
+}
+
+/** Keeps the position of a network's watcher with the rest of the state. */
+export const cursorStoreOf = (persistence: Persistence, chain: ChainId): CursorStore => ({
+  load: async () => (await persistence.chainEvents.cursor(chain)) ?? null,
+  save: (cursor) => persistence.chainEvents.setCursor(chain, cursor),
+});

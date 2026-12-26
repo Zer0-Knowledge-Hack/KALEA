@@ -1,19 +1,9 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import {
-  Asset,
-  Keypair,
-  Networks,
-  TransactionBuilder,
-  scValToNative,
-  xdr,
-  type Operation,
-} from '@stellar/stellar-sdk';
+import { Asset, Keypair, xdr } from '@stellar/stellar-sdk';
 import type { CursorStore, SettlementEvent } from '@kalea/settlement';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventHistoryGapError, createStellarSettlementReader } from './index';
-// Raw RPC answers of the testnet escrow recorded in contracts/stellar/deployments/testnet.md, captured 2026-12-26.
 import recorded from './fixtures/testnet-escrow.json';
+import { LATEST, endOf, recordedTestnetRpc } from './testing';
 
 const CHAIN = 'stellar:testnet';
 const MERCHANT = 'stellar:testnet:GB4SR75Q5Q6BPW6ZBOFWPCMCHUDN3FY2L2KPV3ANUZ5SD63FIVPFPMVR';
@@ -54,82 +44,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-const position = (ledger: number) => `${String(BigInt(ledger) << 32n).padStart(19, '0')}`;
-/** The cursor the RPC answers once it has read everything up to and including `ledger`. */
-const endOf = (ledger: number) =>
-  `${String((BigInt(ledger + 1) << 32n) - 1n).padStart(19, '0')}-4294967295`;
-const LATEST = recorded.events.at(-1)!.ledger + 100;
-
-/** An RPC server that answers from the recorded data, so the real SDK does the parsing. */
-async function fakeRpc(overrides: { oldestLedger?: number } = {}) {
-  const state = {
-    events: recorded.events,
-    oldestLedger: overrides.oldestLedger ?? recorded.events[0]!.ledger - 100,
-    orders: recorded.orders as Record<string, string | null>,
-    failNext: 0,
-    pageSize: 100,
-    /** The answer to `getLedgerEntries`: the account's USDC trustline, if it has one. */
-    trustline: null as string | null,
-  };
-  const answer = (method: string, params: any) => {
-    const history = { latestLedger: LATEST, oldestLedger: state.oldestLedger };
-    if (method === 'getHealth') return { result: { status: 'healthy', ...history } };
-    if (method === 'getEvents') {
-      const { cursor } = params.pagination;
-      const limit = Math.min(params.pagination.limit, state.pageSize);
-      const start = cursor ? Number(BigInt(cursor.split('-')[0]) >> 32n) : params.startLedger;
-      if (start < state.oldestLedger || start > LATEST)
-        return { error: { code: -32600, message: 'startLedger must be within the ledger range' } };
-      const from = cursor ?? position(start);
-      const events = state.events.filter((e) => e.id > from).slice(0, limit);
-      const next = events.length === limit ? events.at(-1)!.id : endOf(LATEST);
-      return { result: { events, cursor: next, ...history } };
-    }
-    if (method === 'simulateTransaction') {
-      const tx = TransactionBuilder.fromXDR(params.transaction, Networks.TESTNET);
-      const { func } = tx.operations[0] as Operation.InvokeHostFunction;
-      const call = (func as any).invokeContract;
-      const args = typeof call === 'function' ? call.call(func).args() : call.args;
-      const xdr = state.orders[String(scValToNative(args[0]))];
-      if (!xdr)
-        return { result: { error: 'HostError: Error(Contract, #5)', events: [], ...history } };
-      return {
-        result: {
-          transactionData: '',
-          minResourceFee: '1',
-          results: [{ auth: [], xdr }],
-          ...history,
-        },
-      };
-    }
-    if (method === 'getLedgerEntries') {
-      const entries =
-        state.trustline && params.keys[0] === USDC_TRUSTLINE_KEY
-          ? [{ key: params.keys[0], xdr: state.trustline, lastModifiedLedgerSeq: 1 }]
-          : [];
-      return { result: { entries, ...history } };
-    }
-    throw new Error(`Unexpected ${method}`);
-  };
-  const server: Server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      if (state.failNext > 0) {
-        state.failNext--;
-        res.writeHead(503).end();
-        return;
-      }
-      const { id, method, params } = JSON.parse(body);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id, ...answer(method, params) }));
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  cleanups.push(() => new Promise((resolve) => server.close(resolve)));
-  return { state, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-}
-
 function memoryCursor(initial: string | null = null) {
   const store = {
     value: initial,
@@ -147,7 +61,8 @@ async function reader(
     onError?: (error: unknown) => void;
   } = {},
 ) {
-  const rpc = await fakeRpc(options);
+  const rpc = await recordedTestnetRpc(options);
+  cleanups.push(rpc.close);
   const errors: unknown[] = [];
   const port = createStellarSettlementReader({
     chain: CHAIN,
@@ -245,11 +160,15 @@ describe('canReceive', () => {
 
   it('is true up to the room the USDC trustline has left', async () => {
     const { port, state } = await reader();
-    state.trustline = trustline({ balance: 300n, limit: 1_000n });
+    state.ledgerEntries[USDC_TRUSTLINE_KEY] = trustline({ balance: 300n, limit: 1_000n });
     expect(await port.canReceive(USER, usdc(700n))).toBe(true);
     expect(await port.canReceive(USER, usdc(701n))).toBe(false);
     // Open offers that buy USDC already hold part of the room.
-    state.trustline = trustline({ balance: 300n, limit: 1_000n, buying: 200n });
+    state.ledgerEntries[USDC_TRUSTLINE_KEY] = trustline({
+      balance: 300n,
+      limit: 1_000n,
+      buying: 200n,
+    });
     expect(await port.canReceive(USER, usdc(500n))).toBe(true);
     expect(await port.canReceive(USER, usdc(501n))).toBe(false);
   });
@@ -259,7 +178,7 @@ describe('canReceive', () => {
     expect(await port.canReceive(USER, usdc(0n))).toBe(false);
     // 2 = authorized to maintain liabilities only: it cannot receive.
     for (const flags of [0, 2]) {
-      state.trustline = trustline({ flags });
+      state.ledgerEntries[USDC_TRUSTLINE_KEY] = trustline({ flags });
       expect(await port.canReceive(USER, usdc(1n))).toBe(false);
     }
   });
