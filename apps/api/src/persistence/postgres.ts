@@ -1,4 +1,5 @@
 import { ORDER_STATUSES, isTerminalStatus } from '@kalea/shared';
+import { externalRefOf } from '../escrow-terms.js';
 import type { Database, Sql } from './database.js';
 import { WRITE_LOCK, migrate } from './migrations.js';
 import type { Persistence, Repositories } from './port.js';
@@ -55,8 +56,8 @@ function repositoriesOf(sql: Sql): Repositories {
       get: async (id) => (await data('SELECT data FROM orders WHERE id = $1', [id]))[0],
       save: async (o) => {
         await rows(
-          `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data, quote_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data, quote_id, external_ref)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, data = EXCLUDED.data`,
           [
             o.id,
@@ -67,11 +68,14 @@ function repositoriesOf(sql: Sql): Repositories {
             o.breakdown.integratorFeeUsdc,
             JSON.stringify(o),
             o.quoteId ?? null,
+            externalRefOf(o.id),
           ],
         );
       },
       byQuote: async (quoteId) =>
         (await data('SELECT data FROM orders WHERE quote_id = $1', [quoteId]))[0],
+      byExternalRef: async (ref) =>
+        (await data('SELECT data FROM orders WHERE external_ref = $1', [ref]))[0],
       byIntegrator: (id) =>
         data('SELECT data FROM orders WHERE integrator_id = $1 ORDER BY position', [id]),
       byMerchant: (id) =>

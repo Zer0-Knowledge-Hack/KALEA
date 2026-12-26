@@ -2,7 +2,8 @@ import { DEMO_CORRIDOR_PRICING, DEMO_INTEGRATORS, computeQuote, type ChainId } f
 import { describe, expect, it } from 'vitest';
 import type { RateSource } from '../rates/port.js';
 import { escrowAmounts } from './amounts.js';
-import { escrowArgs, escrowBaseUnits, priceEscrowOrder } from './escrow-quote.js';
+import { escrowBaseUnits } from '../escrow-terms.js';
+import { escrowArgs, priceEscrowOrder } from './escrow-quote.js';
 
 const STELLAR: ChainId = 'stellar:testnet';
 const SOLANA: ChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';

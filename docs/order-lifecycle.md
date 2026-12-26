@@ -51,7 +51,9 @@ stateDiagram-v2
 | `payment_timeout` | `escrow_locked` | `expired`, USDC refunded to the depositor |
 | `confirmation_timeout` | `fiat_sent` | `disputed` (the escrow is never released or refunded automatically after fiat is marked sent) |
 
-Values are set per country and rail. TODO (open decision): default values.
+`payment_timeout` defaults to 5 minutes and `confirmation_timeout` to 15 minutes, set with `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`. An order keeps the values it was created with (`paymentTimeoutSecs`, `confirmationTimeoutSecs`), and its escrow must be locked with the same ones.
+
+TODO (open decision): the `lock_timeout` value, and values per country and rail. No timeout runs in the API yet ([#115](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/115)).
 
 ## Buy (on-ramp: end user pays fiat, receives USDC)
 

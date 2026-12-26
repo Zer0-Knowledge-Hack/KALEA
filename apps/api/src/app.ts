@@ -49,6 +49,9 @@ export interface AppConfig extends AuthConfig, Partial<Pick<Seed, 'integrators' 
   persistence?: Persistence;
   webOrigin: string;
   stellarNetwork: string;
+  /** Escrow timeouts of new orders. An order keeps the ones it was created with. */
+  paymentTimeoutSecs: number;
+  confirmationTimeoutSecs: number;
   /** Epoch milliseconds; injectable so tests control quote expiry and reward unlock times. */
   now: () => number;
   /** Per-IP fixed window shared by the public demo routes. */
@@ -427,6 +430,8 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           rateSource: q.rateSource,
           rateAsOf: q.rateAsOf,
           breakdown: q.breakdown,
+          paymentTimeoutSecs: config.paymentTimeoutSecs,
+          confirmationTimeoutSecs: config.confirmationTimeoutSecs,
           escrowId: null,
           status: 'created',
           createdAt: at,
