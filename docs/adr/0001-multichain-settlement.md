@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-10, #50)
 - **Date:** 2026-11-30
-- **Scope:** `packages/shared`, `apps/api`, `apps/web`, `contracts/`, `programs/`
+- **Scope:** `packages/shared`, `apps/api`, `apps/web`, `contracts/`
 - **Supersedes:** issues #43, #44, #45 and #46 (Stellar-to-Solana migration plan)
 
 ## Context
@@ -13,8 +13,8 @@ The long-term goal is to support more than one settlement network, starting with
 
 Two escrow implementations already exist with the same lifecycle, signer rules and release split:
 
-- `contracts/escrow/`: Soroban `kalea-escrow` v1 (Stellar testnet).
-- `programs/solana-escrow/`: Anchor port of `kalea-escrow` v1, deployed on Solana devnet (#48).
+- `contracts/stellar/escrow/`: Soroban `kalea-escrow` v1 (Stellar testnet).
+- `contracts/solana/escrow/`: Anchor port of `kalea-escrow` v1, deployed on Solana devnet (#48).
 
 Neither is wired into the API. Off-chain coupling is small and Stellar-only:
 
@@ -109,12 +109,12 @@ packages/
   chain-stellar/   # Soroban tx builder, SEP-10, fee-bump sponsor, Stellar event watcher
   chain-solana/    # @solana/kit tx builder, signed-message auth, fee payer, Solana event watcher
 contracts/
-  stellar/escrow/  # Soroban kalea-escrow v1 (moved from contracts/escrow)
-  solana/escrow/   # Anchor port (moved from programs/solana-escrow)
+  stellar/escrow/  # Soroban kalea-escrow v1 (was contracts/escrow)
+  solana/escrow/   # Anchor port (was programs/solana-escrow)
 apps/api/          # composition root: resolves adapters by order.chain
 ```
 
-Grouping both contracts under `contracts/<network>/` keeps one place for on-chain code. The move is optional and can be deferred if it disrupts open work on either contract. The pull request that moves `programs/solana-escrow` also updates the links to its current path, including `programs/solana-escrow/deployments/devnet.md` and the explorer page at `apps/web/public/solana/index.html`.
+All on-chain code lives in `contracts/<network>/`, and `scripts/check-layout.sh` fails CI when a tracked file sits anywhere else, including `programs/` and the root of `contracts/`. The layout is the same for every contributor: new Soroban contracts go in `contracts/stellar/<name>/` and new Solana programs in `contracts/solana/<name>/`. The move from `contracts/escrow` and `programs/solana-escrow` is done in #105. Open pull requests rebase onto it; git follows the renames, so edits to moved files do not conflict, and a file added at an old path is caught by the layout check.
 
 Chain SDKs (`@stellar/stellar-sdk`, `@solana/kit`, wallet libraries) are imported only inside their adapter package and, for the web app, inside a per-chain wallet module.
 
@@ -140,7 +140,7 @@ Rounding follows the rules already in `packages/shared/src/domain.ts`, applied i
 
 - Breakdown components (merchant reward, insurance fund, integrator fee) round down.
 - The variable side of the conversion rounds against the end user by at most one base unit.
-- The quote is computed once, at order creation, in the decimals of `Order.chain`. The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
+- The price is computed once, when the quote is requested, in the decimals of the quote's chain. The order is created from that quote and copies its amounts and its chain into `Order.chain` (amended in #86: the price was computed at order creation). The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
 - Sub-unit dust never crosses a port: an amount that cannot be expressed in the chain's base units is rounded by the rules above before it reaches the adapter.
 
 ### 6. One escrow specification, one contract per chain
@@ -176,7 +176,7 @@ Every `WalletAuthPort` implementation keeps the protections SEP-10 gives on Stel
 - The challenge is bound to Kalea's home domain and to the CAIP-2 chain id, so a signature for another site or another network is rejected.
 - A short expiry: at most 5 minutes, the same as the SEP-10 challenge in `apps/api/src/auth.ts` (300 seconds).
 
-JWT subjects move from raw `G...` addresses to CAIP-10 (`stellar:testnet:G...`). During the migration the API accepts both forms, maps a raw `G...` subject to the Stellar network it is configured for, and issues only CAIP-10 subjects. Raw subjects stop being accepted once the tokens issued before the change have expired (JWTs currently last 24 hours).
+Stellar JWT subjects use CAIP-10 (`stellar:testnet:G...`) instead of raw `G...` addresses. The API issues only CAIP-10 subjects for Stellar logins and rejects a raw `G...` subject.
 
 ### 9. Configuration selects enabled chains
 
@@ -191,7 +191,7 @@ JWT subjects move from raw `G...` addresses to CAIP-10 (`stellar:testnet:G...`).
 5. **Real settlement:** replace the lifecycle simulation with transactions built by `SettlementPort`, signed through `WalletPort` and sponsored through `FeeSponsorPort` on Stellar.
 6. **Second chain:** add `chain-solana` on top of the existing Solana program. This step validates that the ports are not shaped like Stellar.
 
-Each step is a separate pull request. Moving the contracts under `contracts/<network>/` can happen in any step once no open pull request touches them.
+Each step is a separate pull request. The layout of section 2 is not a step of its own: it lands in #105 before step 4, so every later step and every open pull request builds on it.
 
 ### Existing work after acceptance
 

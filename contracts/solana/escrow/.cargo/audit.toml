@@ -1,0 +1,10 @@
+# cargo-audit configuration (the Contracts audit workflow runs `cargo audit --deny warnings` here).
+#
+# Both ignored advisories come from `anchor-lang` / `anchor-spl` 1.2.2, the latest stable Anchor
+# (2.0 is only a release candidate). They have no patched release that Anchor accepts. Remove each
+# entry when a newer Anchor pulls the patched crate, and re-run `cargo audit --deny warnings`.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3: bug in the AVX-512 backend, which exists only on x86_64 builds and is not used by the SBF program. Via anchor-spl -> spl-token-2022-interface (confidential transfer). Patched in >=5.1.0.
+  "RUSTSEC-2025-0141", # bincode 1.3.3: unmaintained. Via anchor-lang and solana-instruction. No fixed release.
+]

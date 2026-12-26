@@ -1,7 +1,6 @@
 User-agent: *
 Allow: /
-# Internal tools and test pages
+# Internal tools. /solana/ stays crawlable so its noindex and link preview can be read.
 Disallow: /app
-Disallow: /solana/
 
 Sitemap: https://getkalea.pages.dev/sitemap.xml

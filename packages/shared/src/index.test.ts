@@ -218,6 +218,38 @@ describe('computeQuote: validation', () => {
   });
 });
 
+describe('computeQuote: escrow minimum', () => {
+  const quote = (side: 'buy' | 'sell', amount: number, amountIn: 'fiat' | 'usdc') =>
+    computeQuote({ pricing, integrator, side, rail: 'qr_simple', amount, amountIn, now: NOW });
+  const tooSmall = expect.objectContaining({
+    code: 'invalid_amount',
+    message: 'Amount is too small: the recipient must get at least 1 USDC',
+  });
+
+  it('accepts exactly 1 USDC to the recipient on both sides', () => {
+    expect(quote('buy', 1, 'usdc').breakdown.recipientUsdc).toBe(1);
+    // The merchant receives 1.0162601 minus the reward (0.0152439) and the insurance (0.0010162).
+    expect(quote('sell', 1.0162601, 'usdc').breakdown.recipientUsdc).toBe(1);
+  });
+
+  it('rejects one unit less on both sides', () => {
+    expect(() => quote('buy', 0.9999999, 'usdc')).toThrow(tooSmall);
+    expect(() => quote('sell', 1.01626, 'usdc')).toThrow(tooSmall);
+  });
+
+  it('applies to amounts fixed in fiat', () => {
+    expect(quote('buy', 10.2, 'fiat').breakdown.recipientUsdc).toBe(1);
+    expect(() => quote('buy', 10.19, 'fiat')).toThrow(tooSmall);
+  });
+
+  it('rejects amounts that round to zero', () => {
+    for (const side of ['buy', 'sell'] as const) {
+      expect(() => quote(side, 0.001, 'fiat')).toThrow(tooSmall);
+      expect(() => quote(side, 0.00000001, 'usdc')).toThrow(tooSmall);
+    }
+  });
+});
+
 describe('order lifecycle', () => {
   const allowed: [OrderStatus, OrderStatus][] = [
     ['created', 'escrow_locked'],

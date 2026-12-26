@@ -2,7 +2,7 @@
 // Usage: pnpm --filter @kalea/api devnet:quote <country> <buy|sell> <amount> <fiat|usdc> [rail]
 // Example: pnpm --filter @kalea/api devnet:quote BR buy 20 fiat
 // The last line holds the `--amounts` and `--quote-expires` arguments for
-// programs/solana-escrow/scripts/flows.mjs.
+// contracts/solana/escrow/scripts/flows.mjs.
 import {
   COUNTRIES,
   DEMO_CORRIDOR_PRICING,
@@ -50,8 +50,6 @@ const quote = computeQuote({
   now: Date.now(),
 });
 const amounts = escrowAmounts(quote);
-if (amounts.recipientAmount < 1_000_000n)
-  throw new Error('The escrow minimum is 1 USDC to the recipient: quote a larger amount.');
 
 console.log(
   JSON.stringify(

@@ -90,6 +90,28 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
     await expect(page.getByTestId('quote-rate-source')).toHaveCount(0);
   });
 
+  // The message is the same whether the API or the local demo pricing rejects the amount.
+  for (const from of ['API', 'local demo pricing'])
+    test(`explains the minimum amount in the page language (${from})`, async ({ page }) => {
+      await page.route('**/v1/demo/quote', (route) =>
+        from === 'API'
+          ? route.fulfill({
+              status: 400,
+              json: { error: { code: 'invalid_amount', message: 'Amount is too small' } },
+            })
+          : route.abort(),
+      );
+      await page.goto('/es/');
+      const quote = page.locator('#quote');
+      await quote.scrollIntoViewIfNeeded();
+      // Text typed before the island hydrates never reaches its state.
+      await expect(quote.locator('astro-island[ssr]')).toHaveCount(0);
+      await page.getByTestId('quote-amount-input').fill('1');
+      await expect(quote.getByRole('alert')).toHaveText(
+        'Monto muy bajo: la orden debe entregar al menos 1 USDC. Ingresa un monto mayor.',
+      );
+    });
+
   test('displays coverage, developers and pricing sections', async ({ page }) => {
     await page.goto('/');
 

@@ -144,6 +144,8 @@ export class QuoteError extends Error {
  * Display formatting (e.g. 2 USDC decimals) is a presentation concern.
  */
 export const USDC_DECIMALS = 7;
+/** Smallest `recipientUsdc` the escrow contracts accept (Soroban and Solana): below it, `lock` fails. */
+export const MIN_RECIPIENT_USDC = 1;
 const RATE_DECIMALS = 6;
 
 type RoundMode = 'floor' | 'ceil' | 'round';
@@ -196,6 +198,12 @@ export function computeQuote(input: QuoteInput): Quote {
     side === 'buy'
       ? usdcAmount
       : roundTo(usdcAmount - merchantRewardUsdc - insuranceUsdc, usdcDecimals);
+  // Checked on the rounded amount the escrow would lock, which also rejects amounts that round to zero.
+  if (recipientUsdc < MIN_RECIPIENT_USDC)
+    throw new QuoteError(
+      'invalid_amount',
+      `Amount is too small: the recipient must get at least ${MIN_RECIPIENT_USDC} USDC`,
+    );
 
   return {
     chain,
@@ -288,6 +296,8 @@ export const isOrderKindAllowed = (side: Side, kind: OrderKind): boolean =>
 /** Amounts and chain are fixed at creation and never change afterwards. */
 export interface Order {
   id: string;
+  /** Quote the order was created from: its price and amounts are the order's. A quote creates one order. */
+  quoteId: string;
   integratorId: string;
   /** Opaque end-user reference supplied by the integrator. */
   endUserRef: string;

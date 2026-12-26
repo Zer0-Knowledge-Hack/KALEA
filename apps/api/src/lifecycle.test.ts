@@ -30,9 +30,7 @@ function mockSolanaAuth(): WalletAuthPort {
 const DAY = 24 * 60 * 60_000;
 
 async function withOrder(body: object = buyBo, ctx = setup()) {
-  const { order } = await (
-    await ctx.call('/v1/orders', { key: KEYS.wallet, body: { endUserRef: 'u1', ...body } })
-  ).json();
+  const { order } = await (await ctx.placeOrder({ ...body })).json();
   const { token } = await (await ctx.merchantLogin()).json();
   const asMerchant = (type: string) =>
     ctx.call(`/v1/orders/${order.id}/events`, { token, body: { type } });
@@ -62,17 +60,18 @@ describe('merchant SEP-10 auth', () => {
     });
   });
 
-  it('accepts legacy raw G... JWT subjects during migration', async () => {
+  it('rejects a raw G... JWT subject like any other invalid subject', async () => {
     const { call, merchantKp } = setup();
-    const legacyToken = await new SignJWT({ role: 'merchant' })
+    const rawToken = await new SignJWT({ role: 'merchant' })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(merchantKp.publicKey)
       .setIssuer(env.homeDomain)
       .setIssuedAt()
       .setExpirationTime('1h')
       .sign(env.jwtSecret);
-    const res = await call('/v1/merchants/me/orders', { token: legacyToken });
-    expect(res.status).toBe(200);
+    const res = await call('/v1/merchants/me/orders', { token: rawToken });
+    expect(res.status).toBe(401);
+    expect((await res.json()).error.code).toBe('invalid_token');
   });
 
   it('rejects invalid accounts, unknown merchants, wrong signers and missing transactions', async () => {
@@ -323,5 +322,6 @@ describe('cancellation and scoping', () => {
     });
     expect(orders[0].integratorFeeUsdc).toBeUndefined();
     expect(orders[0].integratorId).toBeUndefined();
+    expect(orders[0].quoteId).toBeUndefined();
   });
 });

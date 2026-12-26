@@ -1,6 +1,6 @@
 # Order lifecycle
 
-This is the single canonical order lifecycle for docs, shared types, API and web. It is escrow-first: USDC is locked in the order escrow before any fiat is sent.
+This is the single canonical order lifecycle for docs, shared types, API and web. It is escrow-first: USDC is locked in the order escrow before any fiat is sent. The on-chain rules (who signs each transition, amounts, timeouts and refunds) are in [escrow-spec.md](escrow-spec.md).
 
 ## Canonical statuses
 
@@ -61,7 +61,8 @@ Values are set per country and rail. TODO (open decision): default values.
 | `created` -> `escrow_locked` | Merchant | Merchant locks the fixed USDC amount (end-user amount + reward + insurance) |
 | `escrow_locked` -> `fiat_sent` | End user marks paid | End user pays the merchant in local fiat, off-chain |
 | `fiat_sent` -> `released` | Merchant confirms receipt | USDC to the end user or integrator destination; reward to the merchant vault; insurance contribution to the fund; Kalea fee debited from the integrator balance |
-| `created` / `escrow_locked` -> `cancelled` | End user or integrator, before fiat is sent | Locked USDC refunded to the merchant |
+| `created` -> `cancelled` | End user or integrator | None |
+| `escrow_locked` -> `cancelled` | End user (the fiat payer), before fiat is sent | Locked USDC refunded to the merchant |
 | `created` / `escrow_locked` -> `expired` | Timeout | Locked USDC refunded to the merchant |
 | `fiat_sent` -> `disputed` | Either party, or `confirmation_timeout` | Escrow frozen |
 
@@ -73,7 +74,8 @@ Values are set per country and rail. TODO (open decision): default values.
 | `created` -> `escrow_locked` | End user | End user locks the fixed USDC amount |
 | `escrow_locked` -> `fiat_sent` | Merchant marks paid | Merchant pays the end user in local fiat, off-chain |
 | `fiat_sent` -> `released` | End user confirms receipt | USDC to the merchant; reward to the merchant vault; insurance contribution to the fund; Kalea fee debited from the integrator balance |
-| `created` / `escrow_locked` -> `cancelled` | Merchant or integrator, before fiat is sent | Locked USDC refunded to the end user |
+| `created` -> `cancelled` | Merchant or integrator | None |
+| `escrow_locked` -> `cancelled` | Merchant (the fiat payer), before fiat is sent | Locked USDC refunded to the end user |
 | `created` / `escrow_locked` -> `expired` | Timeout | Locked USDC refunded to the end user |
 | `fiat_sent` -> `disputed` | Either party, or `confirmation_timeout` | Escrow frozen |
 
@@ -86,10 +88,11 @@ A QR payment is a sell order where the merchant pays a third-party local QR code
 - A dispute resolves to `released` (fiat was paid) or `cancelled` (fiat was not paid; USDC refunded to the depositor).
 - The resolution reason and evidence are recorded in the order's event log.
 - Losses from a resolved dispute can be covered by the merchant's unvested rewards and then by the insurance fund.
-- TODO (open decision): who resolves disputes, and the evidence and response deadlines.
+- The arbiter resolves disputes ([escrow-spec.md](escrow-spec.md), section 2.2). The depositor can also concede by releasing.
+- TODO (open decision): the evidence and response deadlines.
 
 ## Rules for every transition
 
-- Amounts are fixed when the order is created and never change afterwards.
-- Every transition records the actor, timestamp, evidence and, when on-chain, the Stellar transaction hash.
-- Retries are idempotent: repeating a transition returns the same order state.
+- An order takes its price and amounts from an unexpired quote (valid for five minutes) and they never change afterwards. A quote creates at most one order.
+- Every transition records the actor, timestamp, evidence and, when on-chain, the transaction hash.
+- Retries are idempotent: repeating a transition returns the same order state, and repeating an order request with the same quote returns the original order.

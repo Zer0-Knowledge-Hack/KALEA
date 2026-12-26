@@ -1,0 +1,114 @@
+# Testnet deployments
+
+## Escrow v1 with review fixes (current)
+
+Date: 2026-12-25. soroban-sdk 30.1.0, stellar-cli 30.1.0. Built from `main` at
+`f245015451107ef60140c4387ff1f05c5f724eab`; the WASM fetched from the contract matches that build.
+
+WASM SHA-256: `2a026e416a12f5c8f745e1dde9594f5ef6250118e4da065afbf98a7f18048a8b`
+([upload](https://stellar.expert/explorer/testnet/tx/df95656cf25b94fa7399359d1cb122abf05e99a80bf77f3c1482c5fed862190d) ·
+[deploy](https://stellar.expert/explorer/testnet/tx/73491e93de1f02af4ce984e85d0ca84105d982dbbbb934e4ee83ceb036136ce7))
+
+| Piece | Address |
+|---|---|
+| Escrow | [CBPQB6FNP3MB7ISLCXNOVBRVPWHSLEDZPDTCE7ON377KEPPJ2MVQNPZP](https://stellar.expert/explorer/testnet/contract/CBPQB6FNP3MB7ISLCXNOVBRVPWHSLEDZPDTCE7ON377KEPPJ2MVQNPZP) |
+| Circle testnet USDC (SAC, issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) | [CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+| Admin | GAOBZSXVAEI4OK6ANW2BXKI227LNCALZQQ7GKFO64YXX7RSTUDO42VLB |
+| Operator | GBA6WNZHFIZPQZIC7PXNG4ACCYCV34OZDZPD63MI7D53RDEF5XGNHXAZ |
+| Arbiter | GABUUFGKW2DJOQUMY4JWOTIX7ITWNA2QFOXCKSCZGZPLNZREDXND755U |
+| Reward vault (plain account until the vault contract exists) | GA3BC3ZWDYGAJVE3IR7BKXWI5YLFP4TOUT4IHFGNYXJCOKMP2THF6KAH |
+| Insurance fund (plain account until the fund contract exists) | GDFUJOX3RISYU33X5JSHBR26VS57ZMK47SADXDZ6ZPA6BFU3GFSUMJLP |
+| Merchant (liquidity provider) | GB4SR75Q5Q6BPW6ZBOFWPCMCHUDN3FY2L2KPV3ANUZ5SD63FIVPFPMVR |
+| End user (counterparty) | GBDQ3IJVB5IS5TNGFC4Q3KNRMVLHHLZMBEVD35SSX4EIZY5WP5I2FCR4 |
+
+All role accounts are new, and the token is Circle's testnet USDC instead of the test asset of earlier deployments.
+
+Amounts come from live CoinGecko quotes through `escrow:quote` (BR, PIX, mid rate 5.65 BRL):
+
+| Orders | Quote | Recipient | Reward | Insurance | Locked |
+|---|---|---|---|---|---|
+| 0 to 4 | buy 3 USDC at 5.763 BRL (17.29 BRL) | 3 | 0.045 | 0.003 | 3.048 |
+| 5 | sell 2 USDC at 5.56525 BRL (11.13 BRL) | 1.968 | 0.03 | 0.002 | 2 |
+
+| Order | Flow | Transactions |
+|---|---|---|
+| 0 | Buy: merchant locks, user marks fiat paid, merchant releases (three-way split) | [lock](https://stellar.expert/explorer/testnet/tx/ae39466213d1f3fb374ea6e294d39f0d39a600f19bf0d594cb8dd0fc4c5cc3a9) · [mark_paid](https://stellar.expert/explorer/testnet/tx/d86942d2889a17dbebc261948102890109e8389e2e2567c9a15cd7f42a76595b) · [release](https://stellar.expert/explorer/testnet/tx/18d2a8efcabbce7b34914f419bfecd77f142c85781a85d8a8ca94016fdb4e9c8) |
+| 1 | Cancel: the user cancels before fiat is sent, full refund | [lock](https://stellar.expert/explorer/testnet/tx/27c0d354797b6bad65e6693cc3f84c9a034d6a77e61de9aacd4361c1b64f6b14) · [cancel](https://stellar.expert/explorer/testnet/tx/0be2941b2238a9bbc5fb7dc9522cff076d8226d7b593184a7af0ecd20f52eeec) |
+| 2 | Expire: 60 s payment timeout, nobody marks paid, refunded to the merchant | [lock](https://stellar.expert/explorer/testnet/tx/e95f4e5f9e189e753c36468462445c197999818381067f4bf0c51a40cdb20258) · [expire](https://stellar.expert/explorer/testnet/tx/a49c08cfeefc507b2b884c7a58126f892e6a5984bc9792da6dcff20867ed2049) |
+| 3 | Dispute: the user disputes, the arbiter releases to the recipient | [lock](https://stellar.expert/explorer/testnet/tx/38aa18205d23abea498a59c2135545d1100b20cab90b93c4039c75b34797bc1e) · [mark_paid](https://stellar.expert/explorer/testnet/tx/5bf040f84d4f54f54fd2c4bcfda6af1ba7317a6d49451a760d137095f0e769ca) · [dispute](https://stellar.expert/explorer/testnet/tx/cf894918e89952ec9dfb59f1f0c48219fa32b007aa73d4bba502de2a602b059c) · [resolve](https://stellar.expert/explorer/testnet/tx/0f68e4a3d100f1ce26bf48437b833a340c1c31237b08c126c2396b6767ff31f7) |
+| 4 | Dispute: the merchant disputes, the arbiter refunds the depositor | [lock](https://stellar.expert/explorer/testnet/tx/c851c9aff85c96b9f6e9ba6163736dd297ba4bfd9d0c47bf99426943c8cde7d8) · [mark_paid](https://stellar.expert/explorer/testnet/tx/fff59ef41f8561f3bf1b2f4a08bcb69f91c48cdabf2dc264b3507fda406587a8) · [dispute](https://stellar.expert/explorer/testnet/tx/d570926baabce7ea20794ce2f3ffdccc36495621b283cb818fe71546f7817541) · [resolve](https://stellar.expert/explorer/testnet/tx/d33164c149d026a854ece6df88317e05100e3cf7ba7662829ea226b84c79ccf1) |
+| 5 | Sell: user locks, merchant marks fiat paid, user releases | [lock](https://stellar.expert/explorer/testnet/tx/4baba3a9b4609169b00ea72ac0302ec042ee4da19409c42f2ac8fb55d7052bb1) · [mark_paid](https://stellar.expert/explorer/testnet/tx/bcdbdc941ae06acc31f9921ef6503267eb924dbaf2af95bafaca7c6d79278825) · [release](https://stellar.expert/explorer/testnet/tx/ea595fb6ad6e2ee7b145ad4b4031fd06f7af6b92464c7e21f19570f7e3b57795) |
+
+Final balances reconcile to the 20 USDC the merchant started with:
+
+| Account | USDC |
+|---|---|
+| Merchant | 15.872 |
+| End user | 4 |
+| Reward vault | 0.12 |
+| Insurance fund | 0.008 |
+| Escrow | 0 |
+
+## Escrow v1 (superseded, pre-review build)
+
+Date: 2026-11-07. soroban-sdk 28, stellar-cli 28.0.0. Lifecycle: `escrow_locked -> fiat_sent -> released`, plus `cancelled`, `expired`, `disputed`.
+
+| Piece | Address |
+|---|---|
+| Escrow `kalea-escrow-v1` | [CBKPJ3FD7KN6OMY6LRAP7KYHFVOT5UPLTCRW4CQGBU7NC72JUKGUGD2Q](https://stellar.expert/explorer/testnet/contract/CBKPJ3FD7KN6OMY6LRAP7KYHFVOT5UPLTCRW4CQGBU7NC72JUKGUGD2Q) |
+| **Test** USDC (same SAC as v0) | CDZK3ANWKUPLKOMPUXC26F6YM67M7NYSY5S5RJZR2JXEUJ7BZ4DSRJ3M |
+| Operator | GAJCSA6IKXW4ZIXXZE5T5AWHQLAMZI3KUX3TQH2P6BQWROHH65DD5YW5 |
+| Reward vault (plain account until the vault contract exists) | GA47ZYGJ6QAEP7HXEMRYSCKDULQ5MJ5YOBDACJAJKBV6RQEBYFBCPUQK |
+| Insurance fund (plain account until the fund contract exists) | GDADBKIWG6JNVOO6EBGJX6FPZUWZKX3OE66WJSJPSDETYJAWM36U7R3E |
+
+Admin, arbiter, merchant (partner) and integrator (app) are the same accounts as v0. Every order: 100 USDC to the recipient + 1.5 reward + 0.1 insurance = 101.6 locked.
+
+| # | Flow | Transactions |
+|---|---|---|
+| 0 | Buy: merchant locks, app marks fiat paid, merchant releases | [lock](https://stellar.expert/explorer/testnet/tx/7f8253afb8abb6e3b68917cdb32a6f2d57e1b36f8f3325c4d2e989bee1f70522) · [mark_paid](https://stellar.expert/explorer/testnet/tx/2ca9e9d083cbfcc0fc82eed1040de9de54fd1b3e1877c8c1fac79f3082356c0a) · [release](https://stellar.expert/explorer/testnet/tx/00a80e817a61f65675a4760b0359603b00bfa9ebc3b952b6e551765e6465551a) |
+| 1 | Sell: app locks, merchant marks fiat paid, app releases | [lock](https://stellar.expert/explorer/testnet/tx/33b1915e44bfa1fb45b5d2a5d5750d28058f5de0ecc323e8817715add149ec5b) · [mark_paid](https://stellar.expert/explorer/testnet/tx/e43d618e5a906278f9bc6bc2922bbe0bc54a1c110c67ae4700660af8a4b2f5f1) · [release](https://stellar.expert/explorer/testnet/tx/a0af715558052590d6128caa449724e3a0293820d86d5e88d55ab2617f2f1ca8) |
+| 2 | Dispute: app marks paid and disputes, arbiter rules fiat was not paid, full refund | [lock](https://stellar.expert/explorer/testnet/tx/14c04a33f7312e83306382fa9682361269006863a7bb0f95c10f6e31d7f7ea8b) · [mark_paid](https://stellar.expert/explorer/testnet/tx/7752f16e7dcaeaf8955e5f890617b20c158cf09059e984fe05e28c0997e51b13) · [dispute](https://stellar.expert/explorer/testnet/tx/4aa2ef2b04921071e1599a86f1886feefd342535ec18ec41437354a43daf2ff8) · [resolve](https://stellar.expert/explorer/testnet/tx/71a1f8f56249eae9ed26af2ddc950fc0c8104bbce550a20707eb21e5fbced38d) |
+| 3 | Expire: 60 s payment timeout, nobody marks paid, refunded to the merchant | [lock](https://stellar.expert/explorer/testnet/tx/97f538ba3e303980ff4f4ba5bda2c3e7261ce104a10331d603e6398c19aa797e) · [expire](https://stellar.expert/explorer/testnet/tx/80a2d9b0651b3885f421e50b6077c471c8ee4a4a187da4fe36cbcc02ba95dc05) |
+
+Verified rejections: the app tried to release order 3 (rejected), and a new lock reused order 0's reference (rejected, `DuplicateRef`).
+
+Final balances: merchant 838.4, app 1147.65, reward vault 3, insurance fund 0.2, escrow 0. They reconcile with v0's end state (840 / 1149.25) to the stroop.
+
+## Escrow v0 (superseded)
+
+Date: 2026-11-07. soroban-sdk 28, stellar-cli 28.0.0, fee 0.5% (50 bps).
+
+| Piece | Address |
+|---|---|
+| Escrow `kalea-escrow` | [CDFCVMPAIZGB732SXSYYRWQLHXJ44AF4RWWSLCQM2MQBIOBYACDXQ6RY](https://stellar.expert/explorer/testnet/contract/CDFCVMPAIZGB732SXSYYRWQLHXJ44AF4RWWSLCQM2MQBIOBYACDXQ6RY) |
+| **Test** USDC (SAC, our own issuer) | [CDZK3ANWKUPLKOMPUXC26F6YM67M7NYSY5S5RJZR2JXEUJ7BZ4DSRJ3M](https://stellar.expert/explorer/testnet/contract/CDZK3ANWKUPLKOMPUXC26F6YM67M7NYSY5S5RJZR2JXEUJ7BZ4DSRJ3M) |
+| Admin | GCJJIHWIWH5LTBETF5V5ZTR7Z7RG5K5JIWZRRKX2UP62QW6YA2XYZ2FD |
+| Arbiter | GBUXMUBIIZL7BO7UOBSI46QOGVNRZV6VINUC26EOB3JQ6DLZ7YWY7VAW |
+| Treasury | GDJWOQUNLWRS7QCRDTWFVZDFIGNRMGGCQ6M2YUVEWP4PBANPLFDCNO47 |
+| Merchant (test depositor) | GBRF4NYPPQV32EGBINL7TSM6ZR4WZV7IVZAXPMTYYVWL6IVPKX3M3WPC |
+| Integrator (test beneficiary) | GAYAPDYMZGNV7YOWTTKECCZSINFMTLT6CRIYTAFVK3AKTVOM2CRC7JLB |
+
+The USDC above is a test asset we issued (`USDC:GDZKUSTW...YM2K`), not Circle's USDC. The pilot will use the official
+testnet USDC.
+
+## Orders executed on-chain
+
+| # | Flow | Transactions |
+|---|---|---|
+| 0 | Buy: merchant locks 100 USDC and releases; integrator receives 99.5, treasury 0.5 | [create](https://stellar.expert/explorer/testnet/tx/e48867ec909ce07ada5010a9b0327719e38513d30feb4eedc997f93ca689b398) · [release](https://stellar.expert/explorer/testnet/tx/8a05707b01f1adfae561de286fd90bd450da358d86b3c9d7a951647da4ed9ccc) |
+| 1 | Dispute: 50 USDC; the integrator disputes and the arbiter resolves in its favor (49.75 + 0.25 fee) | [create](https://stellar.expert/explorer/testnet/tx/56e6923b37b988993bcb331d64d33cc555c0dc3605c8f00668bf951c05360848) · [dispute](https://stellar.expert/explorer/testnet/tx/0f2a98946e438d884d8da9d5c94dda37e30cf5c913575ff8210a4cc4fc3029b4) · [resolve](https://stellar.expert/explorer/testnet/tx/f4cc453efb76ad27545c60127245199d1fff107a9c5f91e1a2b5499cf501f50e) |
+| 2 | Cancel: 20 USDC; the integrator cancels and the merchant gets everything back, no fee | [create](https://stellar.expert/explorer/testnet/tx/e915eba124d035e60135f4a1caf54491d587129a0eed7a19a8f9b8aa501ecb34) · [cancel](https://stellar.expert/explorer/testnet/tx/ba7ce9bca55ece36f11eff0233d8a832b66eb7aa1af43b82ce90374aa1022b81) |
+| 3 | 10 USDC locked and left open (expires after 1 h; then anyone can refund it to the merchant) | [create](https://stellar.expert/explorer/testnet/tx/aa9a88df891218a2aa1a90bde9185ac99a038ad9ee9c2f5fd1195eb21c3c4ded) |
+
+Verified rejections:
+- The integrator tried to release order 3. Rejected: the contract requires the merchant's signature.
+- A second order reused order 3's reference. Rejected with `Error(Contract, #10)` (`DuplicateRef`).
+
+Final balances (they reconcile to the stroop):
+
+| Account | Balance | Breakdown |
+|---|---|---|
+| Merchant | 840 | 1000 - 100 - 50 - 20 - 10 + 20 |
+| Integrator | 1149.25 | 1000 + 99.5 + 49.75 |
+| Treasury | 0.75 | |
+| Escrow | 10 | order 3 |

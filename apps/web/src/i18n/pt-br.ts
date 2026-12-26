@@ -8,13 +8,12 @@ import type { Dictionary } from './en';
  */
 export const ptBr: Dictionary = {
   meta: {
-    title:
-      'Kalea: infraestrutura de rampas de stablecoins e pagamentos locais para empresas na LATAM',
+    title: 'Kalea: API de rampas USDC para empresas na LATAM',
     keywords:
       'rampas de stablecoins, on-ramp USDC, API de rampas, pagamentos LATAM, Pix, SPEI, Yape, pagamentos QR, API fiat para USDC',
     description:
-      'Uma única API para rampas de entrada e de saída entre moeda local e stablecoins, e pagamentos via QR na América Latina, com cotações fixas com tudo incluído, trilhos locais e liquidação on-chain. Contratos de escrow implantados na devnet da Solana e na testnet da Stellar.',
-    ogImageAlt: 'Logo da Kalea sobre uma rua em perspectiva',
+      'Adicione rampas USDC e pagamentos via QR ao seu produto com uma única API: Pix, SPEI, Yape e QR Simple. Hoje em testnet.',
+    ogImageAlt: 'Kalea: rampas USDC para empresas na LATAM',
   },
   nav: {
     product: 'Produto',
@@ -211,6 +210,7 @@ export const ptBr: Dictionary = {
     none: 'Nenhuma',
     amountIn: 'Valor em {currency}',
     invalid: 'Digite um valor válido.',
+    tooSmall: 'Valor muito baixo: a ordem deve entregar pelo menos 1 USDC. Digite um valor maior.',
     unavailable: 'Cotação indisponível',
     rateLimited: 'Muitas cotações em pouco tempo; exibindo preços de demonstração locais.',
     sourceLive: 'Cotação ao vivo · API de demonstração em testnet',
@@ -226,9 +226,9 @@ export const ptBr: Dictionary = {
     sub: 'Feita para suportar USDC e USDT em blockchains EVM e não EVM.',
     columns: ['País', 'Moeda', 'Trilhos', 'Status'],
     legend:
-      'Ao vivo: corredor de demonstração com preços; contratos de escrow na devnet da Solana e na testnet da Stellar.',
+      'Testnet: corredor de demonstração com preços; contratos de escrow na devnet da Solana e na testnet da Stellar.',
     networksLabel: 'Stablecoins e redes',
-    live: 'Ao vivo',
+    live: 'Testnet',
     next: 'Em breve',
     liveAsset: 'USDC na Solana e na Stellar',
     liveNote: 'Hoje, em testnet.',

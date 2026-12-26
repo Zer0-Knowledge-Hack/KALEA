@@ -57,7 +57,7 @@ export interface QuoteRequest {
 }
 
 /** `GET /v1/merchants/me/orders` item: exact amounts plus the merchant's reward. */
-export type MerchantOrder = Omit<Order, 'breakdown' | 'integratorId' | 'endUserRef'> & {
+export type MerchantOrder = Omit<Order, 'breakdown' | 'quoteId' | 'integratorId' | 'endUserRef'> & {
   kind: OrderKind;
   merchantRewardUsdc: number;
   escrowUsdc: number;

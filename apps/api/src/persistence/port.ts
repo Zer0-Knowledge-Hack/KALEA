@@ -1,0 +1,132 @@
+import type { ChainId, Integrator, Merchant, Order, OrderKind, Quote } from '@kalea/shared';
+
+/** SHA-256 hex digest of an integrator API key. Raw keys are never stored. */
+export interface IntegratorKey {
+  integratorId: string;
+  keyHash: string;
+}
+
+/** Links a merchant to an account it signs in with. */
+export interface MerchantAccount {
+  merchantId: string;
+  account: string;
+}
+
+/** A merchant reward locked for a 7-day cycle after the order is released. */
+export interface RewardEntry {
+  merchantId: string;
+  orderId: string;
+  amountUsdc: number;
+  releasedAt: string;
+  unlockAt: string;
+}
+
+export interface FeeEntry {
+  integratorId: string;
+  orderId: string;
+  amountUsdc: number;
+  at: string;
+}
+
+export interface StoredQuote extends Quote {
+  id: string;
+  integratorId: string;
+  kind: OrderKind;
+  rateSource: 'coingecko' | 'demo';
+  rateAsOf: string;
+}
+
+/** The order created for an integrator's idempotency key, and a fingerprint of the request. */
+export interface IdempotencyRecord {
+  integratorId: string;
+  key: string;
+  fingerprint: string;
+  orderId: string;
+}
+
+/** Identifies one chain event, so it is applied at most once. */
+export interface EventKey {
+  chain: ChainId;
+  txHash: string;
+  eventIndex: number;
+}
+
+export interface Seed {
+  integrators: readonly Integrator[];
+  merchants: readonly Merchant[];
+  integratorKeys: readonly IntegratorKey[];
+  merchantAccounts: readonly MerchantAccount[];
+}
+
+export interface Repositories {
+  integrators: {
+    get(id: string): Promise<Integrator | undefined>;
+    setBalance(id: string, balanceUsdc: number): Promise<void>;
+    keys(): Promise<IntegratorKey[]>;
+  };
+  merchants: {
+    /** In the order they were first stored. */
+    list(): Promise<Merchant[]>;
+    accounts(): Promise<MerchantAccount[]>;
+  };
+  orders: {
+    get(id: string): Promise<Order | undefined>;
+    /** Inserts the order, or replaces the one with the same id. */
+    /** A quote creates at most one order: saving a second order with the same `quoteId` fails. */
+    save(order: Order): Promise<void>;
+    byQuote(quoteId: string): Promise<Order | undefined>;
+    byIntegrator(integratorId: string): Promise<Order[]>;
+    byMerchant(merchantId: string): Promise<Order[]>;
+    /** Fees of the integrator's open orders. */
+    reservedFeesUsdc(integratorId: string): Promise<number>;
+    /** Escrow amounts of the merchant's open orders. */
+    committedUsdc(merchantId: string): Promise<number>;
+  };
+  quotes: {
+    get(id: string): Promise<StoredQuote | undefined>;
+    save(quote: StoredQuote): Promise<void>;
+    delete(id: string): Promise<void>;
+    /** Deletes the quotes whose `expiresAt` is at or before `cutoff` (ISO 8601, UTC, with milliseconds). */
+    deleteExpired(cutoff: string): Promise<void>;
+  };
+  idempotencyKeys: {
+    get(integratorId: string, key: string): Promise<IdempotencyRecord | undefined>;
+    /** Fails if the key is already stored. */
+    insert(record: IdempotencyRecord): Promise<void>;
+  };
+  ledger: {
+    addFee(entry: FeeEntry): Promise<void>;
+    fees(integratorId: string): Promise<FeeEntry[]>;
+    addReward(entry: RewardEntry): Promise<void>;
+    rewards(merchantId: string): Promise<RewardEntry[]>;
+    addInsurance(orderId: string, amountUsdc: number): Promise<void>;
+    insuranceUsdc(): Promise<number>;
+  };
+  chainEvents: {
+    /** Records the key; false when it was already applied. */
+    markApplied(key: EventKey): Promise<boolean>;
+    isApplied(key: EventKey): Promise<boolean>;
+    cursor(chain: ChainId): Promise<string | undefined>;
+    setCursor(chain: ChainId, cursor: string): Promise<void>;
+  };
+}
+
+/** Port for the API's state (ADR 0002 section 1). Adapters live next to this file. */
+export interface Persistence extends Repositories {
+  /**
+   * One unit of work: it commits when `work` resolves, rolls back when it throws, and no other unit of work
+   * interleaves with it. Units of work do not nest.
+   */
+  transaction<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
+  /**
+   * Consistent read-only view of the committed state: every read sees the same moment, writes are refused, and it
+   * never waits for a unit of work.
+   */
+  snapshot<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
+  /**
+   * Stores missing integrators and merchants (existing ones, and their balances, are kept) and replaces the
+   * API keys and account links with the given ones.
+   */
+  seed(seed: Seed): Promise<void>;
+  close(): Promise<void>;
+}
