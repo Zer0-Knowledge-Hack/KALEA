@@ -104,24 +104,30 @@ async function apply(
     return { reason: 'chain_disagrees', orderId, onChain: escrow.status, event };
 
   const lock = isLock ? { escrowId, paymentDeadline: escrow.paymentDeadline } : undefined;
-  if (lock) {
+  if (status === 'escrow_locked') {
+    // Only this event proves the payment window, so it is also checked on an escrow that was already reconciled.
     const window = Date.parse(escrow.paymentDeadline) - Date.parse(event.at);
     const fields = mismatches(order, escrow, (secs) => window === secs * 1000);
     if (fields.length > 0) {
       // Anyone can lock with this reference, but only the order's depositor can use it up.
-      if (!fields.includes('depositor')) await rejectEscrow(repos, order, escrowId);
+      if (lock && !fields.includes('depositor')) await rejectEscrow(repos, order, escrowId);
       return { reason: 'terms_mismatch', orderId, fields, event };
     }
   }
   // Already there, or further along the same history when the order was reconciled before this event arrived.
   if (order.status === status) return undefined;
-  if (!lock && hasReached(order.status, status) && hasReached(escrow.status, order.status))
+  if (!lock && order.rejectedEscrowId !== escrowId && hasReached(order.status, status))
     return undefined;
   if (isTerminalStatus(order.status)) {
     // The funds are in an escrow the order no longer expects: keep it, so that it can be expired. The lock can be
     // older than the closing, so its time could move `updatedAt` back.
     if (lock)
-      await repos.orders.save({ ...order, ...lock, updatedAt: new Date(now).toISOString() });
+      await repos.orders.save({
+        ...order,
+        ...lock,
+        rejectedEscrowId: escrowId,
+        updatedAt: new Date(now).toISOString(),
+      });
     return { reason: 'order_closed', orderId, status: order.status, event };
   }
   if (!canTransition(order.status, status))

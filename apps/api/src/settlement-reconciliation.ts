@@ -48,17 +48,21 @@ async function catchUp(
   const orderId = order.id;
   let current = order;
   if (order.escrowId === null) {
-    // The contract does not store when it locked. The window rules out what cannot be this order's payment timeout.
-    const fields = mismatches(order, escrow, (paymentTimeoutSecs) => {
-      const lockedAt = Date.parse(escrow.paymentDeadline) - paymentTimeoutSecs * 1000;
-      return (
-        lockedAt >= Date.parse(order.createdAt) - CLOCK_SKEW_MS && lockedAt <= now + CLOCK_SKEW_MS
-      );
-    });
+    // The contract does not store when it locked, so this only rules out a lock from before the order.
+    const deadline = Date.parse(escrow.paymentDeadline);
+    const fields = mismatches(
+      order,
+      escrow,
+      (secs) => deadline - secs * 1000 >= Date.parse(order.createdAt) - CLOCK_SKEW_MS,
+    );
     if (fields.length > 0) {
-      await rejectEscrow(repos, order, escrowId);
+      // Clocks can differ, so the window alone does not reject the escrow for good: its lock event can accept it.
+      if (fields.some((field) => field !== 'paymentTimeoutSecs'))
+        await rejectEscrow(repos, order, escrowId);
       return { reason: 'terms_mismatch', orderId, escrowId, fields };
     }
+    // Only the lock event proves the payment timeout. Until the window ends, a shorter one could still hurt the payer.
+    if (now < deadline + CLOCK_SKEW_MS) return undefined;
     const lock = { escrowId, paymentDeadline: escrow.paymentDeadline };
     current = await applyTransition(repos, order, 'escrow_locked', now, lock);
   }
@@ -85,8 +89,15 @@ export async function reconcileOpenOrders({
   persistence,
   settlement,
   now = Date.now,
-  report = (problem) => console.warn('Order not reconciled:', problem),
+  report: tell = (problem) => console.warn('Order not reconciled:', problem),
 }: ReconciliationConfig): Promise<void> {
+  const report = (problem: ReconciliationProblem) => {
+    try {
+      tell(problem);
+    } catch (error) {
+      console.error('Order reconciliation: report threw', error, 'for', problem);
+    }
+  };
   /** Undefined for an order that cannot have an escrow. */
   const read = async (order: Order): Promise<EscrowState | null | undefined> => {
     if (order.escrowId !== null)
