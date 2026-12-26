@@ -8,7 +8,7 @@ Kalea lets any business add local-currency on-ramps and off-ramps to its product
 
 Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers are the businesses that integrate it.
 
-> **Status:** early stage. The API and escrow lifecycle run as an in-memory simulation on testnet; the Soroban escrow v1 implements the canonical lifecycle and is deployed on testnet ([contracts/](contracts/README.md)); the reward vault and insurance fund contracts are pending. See [Current status](#current-status).
+> **Status:** early stage. The API and escrow lifecycle run as an in-memory simulation on testnet; the reviewed Soroban escrow v1 is deployed on Stellar testnet and its flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)), but the API does not use it yet; the reward vault and insurance fund contracts are pending. See [Current status](#current-status).
 
 ## Who does what
 
@@ -38,9 +38,76 @@ The canonical lifecycle is `created -> escrow_locked -> fiat_sent -> released`, 
 
 - **USDC on Stellar** is a widely used settlement asset with fast finality and very low network fees, which matters for small LATAM tickets.
 - **SEP standards** (SEP-10 web authentication today, other SEPs as they fit) give merchants and wallets a shared way to authenticate and interoperate.
-- **Soroban** smart contracts let the escrow enforce fixed amounts, timeouts and the fee/reward split on-chain.
+- **Soroban** smart contracts let the escrow enforce fixed amounts, timeouts and the release split (recipient, merchant reward, insurance) on-chain.
+- **On-chain price oracles:** Reflector publishes USDC and local-currency prices on Stellar, which gives Kalea a second source to check its [reference rates](#reference-rates).
 
 Architecture: [docs/architecture.md](docs/architecture.md).
+
+## Stellar (testnet)
+
+The reviewed `kalea-escrow` v1 runs on Stellar testnet and settles Circle's testnet USDC. It was deployed on 25 December 2026 and replaces the 7 November build.
+
+| Piece | Address |
+| --- | --- |
+| Escrow contract | [`CBPQB6FNP3MB7ISLCXNOVBRVPWHSLEDZPDTCE7ON377KEPPJ2MVQNPZP`](https://stellar.expert/explorer/testnet/contract/CBPQB6FNP3MB7ISLCXNOVBRVPWHSLEDZPDTCE7ON377KEPPJ2MVQNPZP) |
+| USDC (Circle testnet, Stellar Asset Contract) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+| Reflector foreign-exchange oracle | [`CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`](https://stellar.expert/explorer/testnet/contract/CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W) |
+| Reflector crypto oracle | [`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) |
+
+### Stellar tools used
+
+- **Soroban** (`soroban-sdk`): the escrow contract, in [contracts/stellar/](contracts/stellar/README.md).
+- **Stellar Asset Contract:** the escrow holds and pays USDC through it.
+- **Stellar CLI:** builds and deploys the contract, and simulates and sends the testnet flows.
+- **SEP-10 and Freighter:** merchants sign in to the dashboard with their Stellar account.
+- **Reflector (SEP-40):** cross-checks live reference rates. See [Reference rates](#reference-rates).
+
+### Verified flows
+
+The amounts come from live quotes for Brazil. In the buy order, 3.048 USDC were locked, then released in one transaction: 3 to the end user, 0.045 to the merchant reward vault and 0.003 to the insurance fund.
+
+| Flow | Final transaction |
+| --- | --- |
+| Buy | [release](https://stellar.expert/explorer/testnet/tx/18d2a8efcabbce7b34914f419bfecd77f142c85781a85d8a8ca94016fdb4e9c8) |
+| Sell | [release](https://stellar.expert/explorer/testnet/tx/ea595fb6ad6e2ee7b145ad4b4031fd06f7af6b92464c7e21f19570f7e3b57795) |
+| Cancel before fiat is sent | [cancel](https://stellar.expert/explorer/testnet/tx/0be2941b2238a9bbc5fb7dc9522cff076d8226d7b593184a7af0ecd20f52eeec) |
+| Expire after the payment timeout | [expire](https://stellar.expert/explorer/testnet/tx/a49c08cfeefc507b2b884c7a58126f892e6a5984bc9792da6dcff20867ed2049) |
+| Dispute, released to the recipient | [resolve](https://stellar.expert/explorer/testnet/tx/0f68e4a3d100f1ce26bf48437b833a340c1c31237b08c126c2396b6767ff31f7) |
+| Dispute, refunded to the depositor | [resolve](https://stellar.expert/explorer/testnet/tx/d33164c149d026a854ece6df88317e05100e3cf7ba7662829ea226b84c79ccf1) |
+
+Every transaction, the WASM hash and the final balances are in [contracts/stellar/deployments/testnet.md](contracts/stellar/deployments/testnet.md).
+
+### Check an order
+
+This reads the buy order above from testnet. It is a simulation, so it needs no keys and sends nothing. The result shows the amounts in base units (7 decimals) and `"status":"Released"`.
+
+```sh
+stellar contract invoke \
+  --id CBPQB6FNP3MB7ISLCXNOVBRVPWHSLEDZPDTCE7ON377KEPPJ2MVQNPZP \
+  --source-account GB4SR75Q5Q6BPW6ZBOFWPCMCHUDN3FY2L2KPV3ANUZ5SD63FIVPFPMVR \
+  --rpc-url https://soroban-testnet.stellar.org \
+  --network-passphrase "Test SDF Network ; September 2015" \
+  --send=no -- get_order --id 0
+```
+
+### Run the flows
+
+Requires `stellar-cli` 30 or later, `COINGECKO_API_KEY` in `apps/api/.env`, and the addresses and key aliases listed in the [scripts guide](contracts/stellar/scripts/README.md).
+
+```sh
+# 1. Price an order. The last line prints the --chain, --amounts and --quote-expires values.
+pnpm --filter @kalea/api escrow:quote stellar:testnet BR buy 20 fiat
+
+# 2. Simulate the lock. Add --send before the flow name to run the whole flow on testnet.
+bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
+  --amounts <recipient>,<reward>,<insurance> --quote-expires <expiresAt> buy
+```
+
+### Limits
+
+- Testnet only, and not audited.
+- The API still simulates the order lifecycle in memory; it does not call the escrow yet ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
+- The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)
 
@@ -54,9 +121,9 @@ A Solana port of the escrow runs on devnet with the same lifecycle, signer rules
 
 Buy, sell, cancel, expiry and both dispute outcomes are verified on devnet with transaction signatures in [contracts/solana/escrow/deployments/devnet.md](contracts/solana/escrow/deployments/devnet.md). Build, deploy and script instructions: [contracts/solana/escrow/README.md](contracts/solana/escrow/README.md).
 
-## Live reference rates (CoinGecko)
+## Reference rates
 
-Kalea's submission to the CoinGecko × Superteam "Long Tail" hackathon. It adds live reference rates to an existing project; the full write-up, with the example response and the limits, is in [docs/hackathon/coingecko-long-tail.md](docs/hackathon/coingecko-long-tail.md).
+Kalea prices every order the same way on every settlement network: one all-in price over a mid-market reference rate. The rate comes from CoinGecko and can be cross-checked against Reflector. The network only changes the decimals of the settled USDC amounts.
 
 ### How CoinGecko API is used
 
@@ -64,11 +131,17 @@ Quotes are priced over a mid-market reference rate. For BRL and MXN the API take
 
 The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. No API is hosted yet, so the public site falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
 
-With `REFLECTOR_NETWORK=testnet`, each live rate is also cross-checked against the [Reflector](https://reflector.network) price oracles on Stellar, whichever network the order settles on. Quotes carry `rateCheckedBy`: `reflector`, or `null` when no fresh oracle price was available. A difference above `REFLECTOR_MAX_DIVERGENCE` (default 2%) degrades the corridor, which answers the same `503 reference_rate_unavailable`.
-
 | Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
 | --- | --- | --- |
 | ![Quote widget for Brazil with the CoinGecko reference rate](docs/screenshots/coingecko-rate/br-coingecko-en.png) | ![Quote widget for Mexico in Spanish with the CoinGecko reference rate](docs/screenshots/coingecko-rate/mx-coingecko-es.png) | ![Quote widget for Bolivia labelled with a demo reference rate](docs/screenshots/coingecko-rate/bo-demo-en.png) |
+
+### Reflector cross-check
+
+With `REFLECTOR_NETWORK=testnet`, each live rate is also cross-checked against the [Reflector](https://reflector.network) price oracles on Stellar, whichever network the order settles on. Quotes carry `rateCheckedBy`: `reflector`, or `null` when no fresh oracle price was available. A difference above `REFLECTOR_MAX_DIVERGENCE` (default 2%) degrades the corridor, which answers the same `503 reference_rate_unavailable`.
+
+## CoinGecko hackathon submission
+
+Live reference rates are Kalea's submission to the CoinGecko × Superteam "Long Tail" hackathon. The full write-up, with the example response and the limits, is in [docs/hackathon/coingecko-long-tail.md](docs/hackathon/coingecko-long-tail.md).
 
 ### How Solana is used
 
@@ -140,7 +213,7 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 | Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle (demo data) | Persistent storage |
 | API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock | Real Soroban escrow, webhooks, integrator SDK |
 | Web | English B2B landing, corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
-| Escrow | Soroban escrow v1 with the review fixes in code; the testnet deployment is an earlier, pre-review build ([deployments](contracts/stellar/deployments/testnet.md)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | Testnet redeploy of the reviewed build, API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
+| Escrow | Soroban escrow v1 with the review fixes, deployed on testnet ([Stellar (testnet)](#stellar-testnet)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
 | Regulation | Out of MVP scope | Licensing requirements will be assessed per country |
 
@@ -153,6 +226,7 @@ All prices and offers in the current code are demo data on testnet.
 - [Order lifecycle](docs/order-lifecycle.md)
 - [Solana tooling research](docs/solana-research.md)
 - [CoinGecko hackathon submission](docs/hackathon/coingecko-long-tail.md)
+- [Stellar "Build Your Bridge" hackathon record](docs/hackathon/stellar-build-your-bridge.md)
 - [Contributing](CONTRIBUTING.md)
 - [Contracts](contracts/README.md)
 - [Legacy prototype](legacy/README.md)
