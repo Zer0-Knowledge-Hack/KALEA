@@ -51,7 +51,7 @@ stateDiagram-v2
 | `payment_timeout` | `escrow_locked` | `expired`, USDC refunded to the depositor |
 | `confirmation_timeout` | `fiat_sent` | `disputed` (the escrow is never released or refunded automatically after fiat is marked sent) |
 
-`payment_timeout` defaults to 5 minutes and `confirmation_timeout` to 15 minutes, set with `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`. An order keeps the values it was created with (`paymentTimeoutSecs`, `confirmationTimeoutSecs`), and its escrow must be locked with the same ones.
+`payment_timeout` defaults to 5 minutes and `confirmation_timeout` to 15 minutes, set with `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`. An order keeps the values it was created with (`paymentTimeoutSecs`, `confirmationTimeoutSecs`), and its escrow must be locked with the same ones. `paymentDeadline` holds the exact end of the payment window once the escrow is locked.
 
 TODO (open decision): the `lock_timeout` value, and values per country and rail. No timeout runs in the API yet ([#115](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/115)).
 
@@ -99,3 +99,6 @@ A QR payment is a sell order where the merchant pays a third-party local QR code
 - An order names two different accounts on its network, fixed at creation: the end user's, supplied by the integrator, and the one linked to the merchant. The end user's account must be able to receive USDC.
 - Every transition records the actor, timestamp, evidence and, when on-chain, the transaction hash.
 - Retries are idempotent: repeating a transition returns the same order state, and repeating an order request with the same quote returns the original order.
+- An on-chain event moves an order only if the escrow read from the network has the order's parties, amounts, timeouts and reference, and has reached the status the event names. Otherwise the event is recorded and reported, and the order does not change.
+- Only the escrow of the accepted lock can move the order afterwards. An escrow with the same reference and other terms cannot cancel or expire it.
+- A closed order never reopens. If its lock lands late, the order keeps the escrow id so that the escrow can be expired and refunded.

@@ -90,6 +90,12 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     `ALTER TABLE orders ALTER COLUMN external_ref SET NOT NULL`,
     `CREATE UNIQUE INDEX orders_by_external_ref ON orders (external_ref)`,
   ],
+  [
+    // Orders stored before these fields existed get the defaults; a field already stored wins.
+    `UPDATE orders SET data = jsonb_build_object(
+      'paymentTimeoutSecs', 300, 'confirmationTimeoutSecs', 900, 'paymentDeadline', NULL
+    ) || data`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */

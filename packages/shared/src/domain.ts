@@ -327,6 +327,8 @@ export interface Order {
   readonly paymentTimeoutSecs: number;
   /** Seconds the other party has to confirm the payment, counted from when it was marked. Fixed at creation. */
   readonly confirmationTimeoutSecs: number;
+  /** ISO 8601 time at which the time to pay ends; null until the escrow is locked. */
+  paymentDeadline: string | null;
   /** Soroban escrow identifier; null until the escrow is created. */
   escrowId: string | null;
   status: OrderStatus;

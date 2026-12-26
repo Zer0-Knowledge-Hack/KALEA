@@ -458,17 +458,27 @@ describe.each(durable)('%s restart', (_name, backend) => {
   });
 });
 
-it('gives stored orders their escrow reference when upgrading', async () => {
+it('gives stored orders their escrow reference and timeouts when upgrading', async () => {
   const db = new PGlite();
   cleanups.push(() => db.close());
   const database = pgliteDatabase(db);
   await migrate(database, 3);
-  const stored = order('ord_old', 'created');
+  const { paymentTimeoutSecs, confirmationTimeoutSecs, paymentDeadline, ...stored } = {
+    ...order('ord_old', 'created'),
+    paymentTimeoutSecs: 300,
+    confirmationTimeoutSecs: 900,
+    paymentDeadline: null,
+  };
   await db.query(
     `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data)
      VALUES ($1, 'int_wallet', 'mer_andes', 'created', 1, 1, $2)`,
     [stored.id, JSON.stringify(stored)],
   );
   const p = await createPostgresPersistence(database);
-  expect(await p.orders.byExternalRef(externalRefOf(stored.id))).toEqual(stored);
+  expect(await p.orders.byExternalRef(externalRefOf(stored.id))).toEqual({
+    ...stored,
+    paymentTimeoutSecs,
+    confirmationTimeoutSecs,
+    paymentDeadline,
+  });
 });
