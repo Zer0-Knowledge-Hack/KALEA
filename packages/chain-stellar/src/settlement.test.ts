@@ -1,6 +1,14 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Networks, TransactionBuilder, scValToNative, type Operation } from '@stellar/stellar-sdk';
+import {
+  Asset,
+  Keypair,
+  Networks,
+  TransactionBuilder,
+  scValToNative,
+  xdr,
+  type Operation,
+} from '@stellar/stellar-sdk';
 import type { CursorStore, SettlementEvent } from '@kalea/settlement';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventHistoryGapError, createStellarSettlementReader } from './index';
@@ -15,6 +23,31 @@ const ref = (id: number | string) =>
     chain: CHAIN,
     escrowId: `${recorded.contractId}:${id}`,
   }) as const;
+
+const USDC = new Asset('USDC', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
+const USER_ID = Keypair.fromPublicKey(USER.split(':')[2]!).xdrAccountId();
+const USDC_TRUSTLINE_KEY = xdr.LedgerKey.trustline(
+  new xdr.LedgerKeyTrustLine({ accountId: USER_ID, asset: USDC.toTrustLineXdrObject() }),
+).toXDR('base64');
+const trustline = (fields: { balance?: bigint; limit?: bigint; flags?: number; buying?: bigint }) =>
+  xdr.LedgerEntryData.trustline(
+    new xdr.TrustLineEntry({
+      accountId: USER_ID,
+      asset: USDC.toTrustLineXdrObject(),
+      balance: fields.balance ?? 0n,
+      limit: fields.limit ?? 1_000n,
+      flags: fields.flags ?? 1,
+      ext:
+        fields.buying === undefined
+          ? xdr.TrustLineEntryExt.v0()
+          : xdr.TrustLineEntryExt.v1(
+              new xdr.TrustLineEntryV1({
+                liabilities: new xdr.Liabilities({ buying: fields.buying, selling: 0n }),
+                ext: xdr.TrustLineEntryV1Ext.v0(),
+              }),
+            ),
+    }),
+  ).toXDR('base64');
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -35,6 +68,8 @@ async function fakeRpc(overrides: { oldestLedger?: number } = {}) {
     orders: recorded.orders as Record<string, string | null>,
     failNext: 0,
     pageSize: 100,
+    /** The answer to `getLedgerEntries`: the account's USDC trustline, if it has one. */
+    trustline: null as string | null,
   };
   const answer = (method: string, params: any) => {
     const history = { latestLedger: LATEST, oldestLedger: state.oldestLedger };
@@ -66,6 +101,13 @@ async function fakeRpc(overrides: { oldestLedger?: number } = {}) {
           ...history,
         },
       };
+    }
+    if (method === 'getLedgerEntries') {
+      const entries =
+        state.trustline && params.keys[0] === USDC_TRUSTLINE_KEY
+          ? [{ key: params.keys[0], xdr: state.trustline, lastModifiedLedgerSeq: 1 }]
+          : [];
+      return { result: { entries, ...history } };
     }
     throw new Error(`Unexpected ${method}`);
   };
@@ -187,6 +229,45 @@ describe('getEscrow', () => {
     await expect(port.getEscrow({ ...ref(0), chain: 'stellar:pubnet' })).rejects.toThrow(TypeError);
     for (const id of ['', '-1', '1.5', '0x1', String(2n ** 64n)])
       await expect(port.getEscrow(ref(id))).rejects.toThrow(TypeError);
+  });
+});
+
+describe('canReceive', () => {
+  const usdc = (units: bigint) => ({ units, decimals: 7 });
+
+  it('is true up to the room the USDC trustline has left', async () => {
+    const { port, state } = await reader();
+    state.trustline = trustline({ balance: 300n, limit: 1_000n });
+    expect(await port.canReceive(USER, usdc(700n))).toBe(true);
+    expect(await port.canReceive(USER, usdc(701n))).toBe(false);
+    // Open offers that buy USDC already hold part of the room.
+    state.trustline = trustline({ balance: 300n, limit: 1_000n, buying: 200n });
+    expect(await port.canReceive(USER, usdc(500n))).toBe(true);
+    expect(await port.canReceive(USER, usdc(501n))).toBe(false);
+  });
+
+  it('is false without a USDC trustline or when the issuer has not authorized it', async () => {
+    const { port, state } = await reader();
+    expect(await port.canReceive(USER, usdc(0n))).toBe(false);
+    // 2 = authorized to maintain liabilities only: it cannot receive.
+    for (const flags of [0, 2]) {
+      state.trustline = trustline({ flags });
+      expect(await port.canReceive(USER, usdc(1n))).toBe(false);
+    }
+  });
+
+  it('throws when the RPC fails instead of answering false', async () => {
+    const { port, state } = await reader();
+    state.failNext = 1;
+    await expect(port.canReceive(USER, usdc(1n))).rejects.toThrow();
+  });
+
+  it('rejects accounts and amounts of another network', async () => {
+    const { port } = await reader();
+    const address = USER.split(':')[2];
+    for (const account of [`stellar:pubnet:${address}`, 'stellar:testnet:nope'] as const)
+      await expect(port.canReceive(account, usdc(1n))).rejects.toThrow(TypeError);
+    await expect(port.canReceive(USER, { units: 1n, decimals: 6 })).rejects.toThrow(TypeError);
   });
 });
 

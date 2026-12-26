@@ -93,6 +93,11 @@ export interface SettlementPort {
   buildDispute(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
   buildResolve(ref: EscrowRef, outcome: 'release' | 'refund'): Promise<UnsignedTx>;
   submit(signed: SignedTx): Promise<TxRef>;
+  /**
+   * Whether the account can hold USDC and has room for `amount` more of it. Throws when the network cannot be read,
+   * so that an outage is never taken for a no.
+   */
+  canReceive(account: AccountRef, amount: BaseAmount): Promise<boolean>;
   getEscrow(ref: EscrowRef): Promise<EscrowState | null>;
   /** Emits finalized events only, resuming from the adapter's persisted cursor. */
   watch(handler: (event: SettlementEvent) => Promise<void>): Unsubscribe;

@@ -2,7 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
-import { buyBo, KEYS, setup } from '../test-helpers.js';
+import { END_USER, buyBo, KEYS, setup } from '../test-helpers.js';
 import { seedOf, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
 import { createPgDatabase, type Database, type Sql } from './database.js';
@@ -281,7 +281,10 @@ describe.each(adapters)('%s persistence', (name, create) => {
     (await (await ctx.call('/v1/quotes', { key: KEYS.wallet, body: buyBo })).json()).quote.id;
 
   const orderFrom = (ctx: Awaited<ReturnType<typeof apiWith>>, quoteId: string) =>
-    ctx.call('/v1/orders', { key: KEYS.wallet, body: { quoteId, endUserRef: 'u' } });
+    ctx.call('/v1/orders', {
+      key: KEYS.wallet,
+      body: { quoteId, endUserRef: 'u', endUserAccount: END_USER },
+    });
 
   const race = async (ctx: Awaited<ReturnType<typeof apiWith>>) => {
     const quotes = [];

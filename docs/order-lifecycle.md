@@ -94,5 +94,6 @@ A QR payment is a sell order where the merchant pays a third-party local QR code
 ## Rules for every transition
 
 - An order takes its price and amounts from an unexpired quote (valid for five minutes) and they never change afterwards. A quote creates at most one order.
+- An order names two different accounts on its network, fixed at creation: the end user's, supplied by the integrator, and the one linked to the merchant. The end user's account must be able to receive USDC.
 - Every transition records the actor, timestamp, evidence and, when on-chain, the transaction hash.
 - Retries are idempotent: repeating a transition returns the same order state, and repeating an order request with the same quote returns the original order.

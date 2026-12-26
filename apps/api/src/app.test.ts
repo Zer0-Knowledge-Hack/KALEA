@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { RateSource } from './rates/port';
-import { createStellarAdapter } from '@kalea/chain-stellar';
-import { createChainRegistry, type WalletAuthPort } from '@kalea/settlement';
+import { createStellarAdapter, createStellarKeypair } from '@kalea/chain-stellar';
+import { createChainRegistry, type SettlementPort, type WalletAuthPort } from '@kalea/settlement';
 import { DEMO_MERCHANTS, formatAccountRef, type ChainId } from '@kalea/shared';
-import { KEYS, buyBo, sellBo, setup } from './test-helpers';
+import { END_USER, KEYS, buyBo, sellBo, setup } from './test-helpers';
 
 const SOLANA_DEVNET: ChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
 
@@ -182,7 +182,10 @@ describe('POST /v1/orders', () => {
       await ctx.call('/v1/quotes', { key: KEYS.wallet, body: input })
     ).json();
     const order = (body: object = {}, key: string = KEYS.wallet) =>
-      ctx.call('/v1/orders', { key, body: { quoteId: quote.id, endUserRef: 'user-42', ...body } });
+      ctx.call('/v1/orders', {
+        key,
+        body: { quoteId: quote.id, endUserRef: 'user-42', endUserAccount: END_USER, ...body },
+      });
     const orders = async () =>
       (await (await ctx.call('/v1/orders', { key: KEYS.wallet })).json()).orders;
     return { ...ctx, quote, order, orders };
@@ -208,12 +211,15 @@ describe('POST /v1/orders', () => {
 
   it('answers 400 for text the database cannot store', async () => {
     const { call, placeOrder } = setup();
-    const order = (body: object) => call('/v1/orders', { key: KEYS.wallet, body });
+    const valid = { quoteId: 'qte_a', endUserRef: 'user-42', endUserAccount: END_USER };
+    const order = (body: object) =>
+      call('/v1/orders', { key: KEYS.wallet, body: { ...valid, ...body } });
     for (const bad of ['user\u0000', 'user\ud800']) {
       for (const body of [
-        { quoteId: bad, endUserRef: 'user-42' },
-        { quoteId: 'qte_a', endUserRef: bad },
-        { quoteId: 'qte_a', endUserRef: 'user-42', payee: { qrPayload: bad } },
+        { quoteId: bad },
+        { endUserRef: bad },
+        { endUserAccount: bad },
+        { payee: { qrPayload: bad } },
       ]) {
         const res = await order(body);
         expect(res.status).toBe(400);
@@ -246,13 +252,18 @@ describe('POST /v1/orders', () => {
 
     const input = { ...buyBo, chain: SOLANA_DEVNET, amount: 1000, amountIn: 'fiat' };
     const { quote } = await (await call('/v1/quotes', { key: KEYS.wallet, body: input })).json();
-    const order = { key: KEYS.wallet, body: { quoteId: quote.id, endUserRef: 'user-42' } };
+    const endUserAccount = `${SOLANA_DEVNET}:EndUser111`;
+    const order = {
+      key: KEYS.wallet,
+      body: { quoteId: quote.id, endUserRef: 'user-42', endUserAccount },
+    };
     const created = await call('/v1/orders', order);
     expect(created.status).toBe(201);
     const { order: solOrder } = await created.json();
     expect(solOrder).toMatchObject({
       chain: SOLANA_DEVNET,
       merchantId: 'mer_sol',
+      endUserAccount,
       fiatAmount: 1000,
       usdcAmount: 102.124183,
     });
@@ -261,12 +272,10 @@ describe('POST /v1/orders', () => {
     expect((await retry.json()).order).toEqual(solOrder);
 
     // BR only has mer_rio on stellar:testnet, so Solana should have no merchant capacity.
-    const noCap = await placeOrder({
-      ...buyBo,
-      country: 'BR',
-      rail: 'pix',
-      chain: SOLANA_DEVNET,
-    });
+    const noCap = await placeOrder(
+      { ...buyBo, country: 'BR', rail: 'pix', chain: SOLANA_DEVNET },
+      { endUserAccount },
+    );
     expect(noCap.status).toBe(409);
     expect((await noCap.json()).error.code).toBe('no_merchant_capacity');
   });
@@ -333,16 +342,127 @@ describe('POST /v1/orders', () => {
     const payee = { qrPayload: '000201...' };
     expect((await order({ payee })).status).toBe(201);
     expect((await order({ payee })).status).toBe(200);
-    for (const other of [{ payee, endUserRef: 'user-43' }, { payee: { qrPayload: '000202' } }])
+    for (const other of [
+      { payee, endUserRef: 'user-43' },
+      { payee: { qrPayload: '000202' } },
+      { payee, endUserAccount: `stellar:testnet:${createStellarKeypair().publicKey}` },
+    ])
       expect(await codeOf(await order(other))).toEqual([409, 'quote_already_used']);
     expect(await orders()).toHaveLength(1);
+  });
+
+  describe('accounts', () => {
+    const MERCHANT = 'stellar:testnet:GB4SR75Q5Q6BPW6ZBOFWPCMCHUDN3FY2L2KPV3ANUZ5SD63FIVPFPMVR';
+    const link = { merchantId: 'mer_andes', account: MERCHANT.split(':')[2]! };
+
+    /** Registers a settlement port for the default chain that only answers `canReceive`. */
+    const onChain = (canReceive: SettlementPort['canReceive'], merchantAccounts = [link]) => ({
+      chainRegistry: createChainRegistry([
+        {
+          ...createStellarAdapter({ chain: 'stellar:testnet', homeDomain: 'localhost' }),
+          settlement: { chain: 'stellar:testnet', canReceive } as SettlementPort,
+        },
+      ]),
+      merchantAccounts,
+    });
+
+    it("stores the end user's account and the merchant's linked account, and never changes them", async () => {
+      const { order, call } = await setupQuoted(buyBo, { merchantAccounts: [link] });
+      const accounts = { endUserAccount: END_USER, merchantAccount: MERCHANT };
+      const { order: created } = await (await order()).json();
+      expect(created).toMatchObject(accounts);
+      const cancelled = await call(`/v1/orders/${created.id}/cancel`, {
+        key: KEYS.wallet,
+        body: {},
+      });
+      expect((await cancelled.json()).order).toMatchObject({ status: 'cancelled', ...accounts });
+    });
+
+    it('rejects a missing account and one that is not valid on the chain of the order', async () => {
+      const { order, orders } = await setupQuoted();
+      const address = END_USER.split(':')[2]!;
+      expect(await codeOf(await order({ endUserAccount: undefined }))).toEqual([
+        400,
+        'invalid_request',
+      ]);
+      for (const endUserAccount of [
+        address,
+        `stellar:pubnet:${address}`,
+        `${SOLANA_DEVNET}:EndUser111`,
+        'stellar:testnet:nope',
+      ])
+        expect(await codeOf(await order({ endUserAccount }))).toEqual([400, 'invalid_account']);
+      expect(await orders()).toEqual([]);
+      expect((await order()).status).toBe(201);
+    });
+
+    it('creates no order for an account that cannot receive the USDC, and keeps the quote usable', async () => {
+      let canReceive = false;
+      const asked: unknown[] = [];
+      const { order, orders } = await setupQuoted(
+        buyBo,
+        onChain(async (...args) => {
+          asked.push(args);
+          return canReceive;
+        }),
+      );
+      expect(await codeOf(await order())).toEqual([409, 'account_cannot_receive_usdc']);
+      expect(await orders()).toEqual([]);
+      expect(asked).toEqual([[END_USER, { units: 1_000_000_000n, decimals: 7 }]]);
+
+      canReceive = true;
+      expect((await order()).status).toBe(201);
+      // A retry returns the order even if the account stopped accepting USDC since.
+      canReceive = false;
+      expect((await order()).status).toBe(200);
+      expect(asked).toHaveLength(2);
+    });
+
+    it('asks for no room on a sell, where the end user only gets a refund of their own USDC', async () => {
+      const asked: unknown[] = [];
+      const { order } = await setupQuoted(
+        sellBo,
+        onChain(async (_account, amount) => {
+          asked.push(amount.units);
+          return true;
+        }),
+      );
+      expect((await order()).status).toBe(201);
+      expect(asked).toEqual([0n]);
+    });
+
+    it('answers 503 when the network cannot be read', async () => {
+      const { order, orders } = await setupQuoted(
+        buyBo,
+        onChain(async () => {
+          throw new Error('RPC down');
+        }),
+      );
+      expect(await codeOf(await order())).toEqual([503, 'network_unavailable']);
+      expect(await orders()).toEqual([]);
+    });
+
+    it('matches only merchants with another account linked on a network that settles on-chain', async () => {
+      const yes = async () => true;
+      for (const links of [
+        [],
+        [{ ...link, account: 'did:privy:abc' }],
+        [{ ...link, account: `stellar:pubnet:${link.account}` }],
+        [{ ...link, account: END_USER }],
+      ]) {
+        const { order } = await setupQuoted(buyBo, onChain(yes, links));
+        expect(await codeOf(await order())).toEqual([409, 'no_merchant_capacity']);
+      }
+      const { order } = await setupQuoted(buyBo, onChain(yes));
+      expect((await (await order()).json()).order.merchantAccount).toBe(MERCHANT);
+    });
   });
 
   it('rejects requests without a quote or with pricing fields of their own', async () => {
     const { order, call } = await setupQuoted();
     const old = await call('/v1/orders', {
       key: KEYS.wallet,
-      body: { ...buyBo, endUserRef: 'user-42' },
+      body: { ...buyBo, endUserRef: 'user-42', endUserAccount: END_USER },
     });
     expect(await codeOf(old)).toEqual([400, 'invalid_request']);
     expect(await codeOf(await order({ amount: 5 }))).toEqual([400, 'invalid_request']);

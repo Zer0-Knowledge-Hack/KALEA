@@ -3,7 +3,7 @@
  * Business rules: odd/tasks/b2b-latam-ramp.md ("Business model"), docs/business-model.md
  * and docs/order-lifecycle.md.
  */
-import { CHAIN_USDC_DECIMALS, type ChainId } from './chain';
+import { CHAIN_USDC_DECIMALS, type AccountRef, type ChainId } from './chain';
 
 // ---------------------------------------------------------------------------
 // Countries, currencies and rails
@@ -239,10 +239,10 @@ export interface MerchantCriteria {
 }
 
 /** Best-rated merchant serving the country, rail and chain with enough capacity; ties go to the larger capacity. */
-export function selectMerchant(
-  merchants: readonly Merchant[],
+export function selectMerchant<M extends Merchant>(
+  merchants: readonly M[],
   criteria: MerchantCriteria,
-): Merchant | undefined {
+): M | undefined {
   return merchants
     .filter(
       (m) =>
@@ -301,7 +301,11 @@ export interface Order {
   integratorId: string;
   /** Opaque end-user reference supplied by the integrator. */
   endUserRef: string;
+  /** The end user's account on `chain`: it receives the USDC on a buy and provides it on a sell. */
+  readonly endUserAccount: AccountRef;
   merchantId: string;
+  /** The account linked to the merchant on `chain` at creation. Absent only where the network does not settle on-chain. */
+  readonly merchantAccount?: AccountRef;
   readonly chain: ChainId;
   side: Side;
   /** Defaults to "transfer". */

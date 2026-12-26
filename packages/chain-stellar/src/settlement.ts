@@ -1,5 +1,6 @@
 import {
   Account,
+  Asset,
   BASE_FEE,
   Contract,
   Keypair,
@@ -8,6 +9,7 @@ import {
   nativeToScVal,
   rpc,
   scValToNative,
+  xdr,
 } from '@stellar/stellar-sdk';
 import type {
   CursorStore,
@@ -16,12 +18,12 @@ import type {
   SettlementEvent,
   SettlementPort,
 } from '@kalea/settlement';
-import { CHAIN_USDC_DECIMALS, formatAccountRef } from '@kalea/shared';
+import { CHAIN_USDC_DECIMALS, formatAccountRef, parseAccountRef } from '@kalea/shared';
 import { STELLAR_NETWORK_PASSPHRASE, type StellarChainId } from './auth';
 import { watchEscrowEvents } from './watch';
 
 /** The part of `SettlementPort` that reads the chain. Building and submitting transactions comes separately. */
-export type SettlementReader = Pick<SettlementPort, 'chain' | 'getEscrow' | 'watch'>;
+export type SettlementReader = Pick<SettlementPort, 'chain' | 'canReceive' | 'getEscrow' | 'watch'>;
 
 export interface StellarSettlementReaderConfig {
   chain: StellarChainId;
@@ -78,6 +80,14 @@ function transitionOf(event: rpc.Api.EventResponse): { id: bigint; status: Escro
       return null;
   }
 }
+
+/** Circle's USDC. */
+const USDC: Readonly<Record<StellarChainId, Asset>> = {
+  'stellar:testnet': new Asset('USDC', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'),
+  'stellar:pubnet': new Asset('USDC', 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'),
+};
+/** Trustline flag: the issuer allows the account to hold and receive the asset. */
+const AUTHORIZED = 1;
 
 const MAX_U64 = 2n ** 64n - 1n;
 /** `OrderNotFound` in the escrow contract. */
@@ -160,6 +170,27 @@ export function createStellarSettlementReader(
 
   return {
     chain,
+    async canReceive(account, amount) {
+      const { chain: accountChain, address } = parseAccountRef(account);
+      if (accountChain !== chain || !StrKey.isValidEd25519PublicKey(address))
+        throw new TypeError(`Not an account on ${chain}: ${account}`);
+      if (amount.decimals !== decimals)
+        throw new TypeError(`USDC has ${decimals} decimals on ${chain}, not ${amount.decimals}`);
+      // Not `server.getTrustline`: it reports an RPC failure as a missing trustline.
+      const { entries } = await server.getLedgerEntries(
+        xdr.LedgerKey.trustline(
+          new xdr.LedgerKeyTrustLine({
+            accountId: Keypair.fromPublicKey(address).xdrAccountId(),
+            asset: USDC[chain].toTrustLineXdrObject(),
+          }),
+        ),
+      );
+      const entry = entries[0]?.val;
+      if (entry?.type !== 'trustline') return false;
+      const { flags, limit, balance, ext } = entry.value;
+      const buying = ext.type === 'v1' ? ext.value.liabilities.buying : 0n;
+      return (flags & AUTHORIZED) !== 0 && limit - balance - buying >= amount.units;
+    },
     getEscrow: async (ref) => read(idOf(ref)),
     watch: (handler) =>
       watchEscrowEvents({
