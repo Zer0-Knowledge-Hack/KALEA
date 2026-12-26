@@ -54,7 +54,7 @@ Consequences:
 ### 2.2 Arbiter and admin custody
 
 - The arbiter is a Kalea-operated multisig of at least 2 of 3 keys.
-- The admin is a multisig. The arbiter and the admin share no member.
+- The admin is a multisig. The arbiter shares no member with the admin or with the upgrade authority.
 - A change of arbiter applies at once, and only to orders locked after it. No time lock is needed, because each order keeps the arbiter it was locked with.
 
 ## 3. Amounts
@@ -98,6 +98,7 @@ Applications show the payment deadline to the fiat payer and leave a margin befo
 ## 6. Configuration
 
 - The reward vault, the insurance fund and the arbiter are fixed in each order at `lock`. A configuration change, including `set_vaults`, applies only to orders locked after it.
+- The reward vault and the insurance fund are different accounts.
 - The depositor's signature covers these three values, and the lock fails if they differ from the configuration.
 - Pausing blocks only new locks. Every exit keeps working.
 - The admin is transferred in two steps: proposed, then accepted by the new admin.
@@ -125,8 +126,8 @@ Every transition and configuration change emits an event. Events carry enough fo
 | D1 | Cancel authority | Recipient or `operator` | Recipient or `operator` | **Change both**: remove `operator` |
 | D2 | Arbiter, vault and fund of an open order | Fixed at lock | Read at settlement | **Change Solana** |
 | D3 | Arbiter as a party | Rejected | Allowed | **Change Solana** |
-| D4 | 7-day reward lock and slashing | Plain account; [#42](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/42) adds a vault contract | Plain token account | **Change both** |
-| D5 | Insurance fund payouts | Plain account; #42 adds a fund contract, to be aligned with section 7 | Plain token account | **Change both** |
+| D4 | 7-day reward lock and slashing | Plain account; [#42](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/42) adds a vault contract | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
+| D5 | Insurance fund payouts | Plain account; #42 adds a fund contract, to be aligned with section 7 | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
 | D6 | Events | Full amounts and a `Resolved` event | `OrderLocked` carries only the total; no resolution event | **Change Solana** |
 | D7 | Upgrades | Time-locked, only with no open order | Immediate | **Change Solana** before any non-devnet deployment: multisig, then time-locked or immutable |
 | D8 | New locks while an upgrade is pending | Refused | No pending upgrades | Network |
@@ -134,12 +135,14 @@ Every transition and configuration change emits an event. Events carry enough fo
 | D10 | Fund isolation | One contract balance | One vault per order | Network |
 | D11 | Initialization | Constructor | `initialize` by the upgrade authority | Network |
 | D12 | Order identity and reference reuse | Sequential id; `DuplicateRef` | Address derived from depositor and reference; account already in use | Network |
-| D13 | Reward vault equal to insurance fund | Allowed | Rejected | Network |
+| D13 | Reward vault equal to insurance fund | Allowed | Rejected | **Change Stellar**: reject it |
 | D14 | Resolution entry points | `resolve(fiat_was_paid)` | `resolve_release`, `resolve_refund` | Network |
 | D15 | Configuration entry points | One setter per value | `set_roles`, `set_vaults` | Network |
 | D16 | `expire` signature | None needed | Any signer | Network |
 | D17 | Rent and storage | Storage lifetime is extended on use | Depositor pays rent; vault rent returns at settlement | Network |
 | D18 | USDC decimals | 7 | 6 | Network |
+| D19 | Token program | One token contract, set at initialization | Token interface, so Token-2022 mints are accepted; only classic SPL Token is tested | Network |
+| D20 | Vault and fund at configuration | Any address | Token accounts of the USDC mint | Network |
 
 Before any non-devnet deployment, the admin, arbiter and upgrade roles are held by separate keys.
 
