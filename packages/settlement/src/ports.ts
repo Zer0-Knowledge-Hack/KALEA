@@ -43,11 +43,24 @@ export interface LockEscrowInput {
   externalRef: string;
 }
 
-/** The on-chain state of an escrow, used to reconcile events before applying them. */
+/**
+ * The on-chain state of an escrow, used to reconcile events before applying them. `externalRef` is unique only per
+ * depositor, so anyone can lock an escrow that names another order's reference: compare the parties, amounts and
+ * timeouts with the order before trusting the status.
+ */
 export interface EscrowState {
   ref: EscrowRef;
   externalRef: string;
   status: Exclude<OrderStatus, 'created'>;
+  depositor: AccountRef;
+  recipient: AccountRef;
+  merchant: AccountRef;
+  recipientAmount: BaseAmount;
+  reward: BaseAmount;
+  insurance: BaseAmount;
+  /** ISO 8601. */
+  paymentDeadline: string;
+  confirmationTimeoutSecs: number;
 }
 
 export interface SettlementEvent {
@@ -61,6 +74,12 @@ export interface SettlementEvent {
 }
 
 export type Unsubscribe = () => void;
+
+/** Where an adapter persists how far `watch` has read. The value is adapter-defined. */
+export interface CursorStore {
+  load(): Promise<string | null>;
+  save(cursor: string): Promise<void>;
+}
 
 /** Server side: builds transactions, never signs them for a depositor or recipient. */
 export interface SettlementPort {
