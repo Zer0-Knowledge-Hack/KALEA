@@ -31,7 +31,7 @@ import {
 import { rateLimit, type RateLimitConfig } from './rate-limit.js';
 import type { RateSource } from './rates/port.js';
 import { createStaticRates } from './rates/static.js';
-import { createStore, type StoreSeed } from './store.js';
+import { createStore, type StoredQuote, type StoreSeed } from './store.js';
 
 export interface AppConfig
   extends AuthConfig, Partial<Pick<StoreSeed, 'integrators' | 'merchants' | 'pricing'>> {
@@ -86,15 +86,15 @@ const quoteSchema = z.object({
   kind: z.enum(['transfer', 'qr_payment']).default('transfer'),
 });
 
-const orderSchema = quoteSchema
-  .extend({
-    endUserRef: z.string().min(1).max(128),
-    payee: z.object({ qrPayload: z.string().min(1).max(2048) }).optional(),
-  })
-  .refine((o) => (o.kind === 'qr_payment') === (o.payee !== undefined), {
-    path: ['payee'],
-    message: 'payee.qrPayload is required for qr_payment orders and not allowed otherwise',
-  });
+// Strict: the price and amounts come from the quote, so sending them here is an error instead of being ignored.
+const orderSchema = z.strictObject({
+  quoteId: z.string().min(1).max(64),
+  endUserRef: z.string().min(1).max(128),
+  payee: z.object({ qrPayload: z.string().min(1).max(2048) }).optional(),
+});
+
+/** How long an expired quote still answers `quote_expired`; after that it is forgotten. */
+const EXPIRED_QUOTE_RETENTION_MS = 60 * 60_000;
 
 const eventSchema = z.object({ type: z.enum(EVENT_TYPES) });
 
@@ -117,7 +117,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   };
 
   /**
-   * Prices a quote from the reference rate. Integrator quotes and orders are never priced on an outdated demo
+   * Prices a quote from the reference rate. Integrator quotes are never priced on an outdated demo
    * value: a degraded rate answers 503 unless `allowDegraded` (the public demo, which is labelled as such).
    */
   async function quote(
@@ -173,6 +173,15 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     return order;
   }
 
+  function saveQuote(quote: StoredQuote) {
+    // Every quote lives equally long, so the oldest ones come first.
+    for (const [id, { expiresAt }] of store.quotes) {
+      if (Date.parse(expiresAt) + EXPIRED_QUOTE_RETENTION_MS > config.now()) break;
+      store.quotes.delete(id);
+    }
+    store.quotes.set(quote.id, quote);
+  }
+
   const balanceOf = (integrator: Integrator) => {
     const reservedUsdc = reservedFeesUsdc(store, integrator.id);
     const fees = store.feeLedger.filter((f) => f.integratorId === integrator.id);
@@ -222,15 +231,42 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     )
     .post('/quotes', requireIntegrator, async (c) => {
       const input = await parseBody(c, quoteSchema);
-      const { breakdown, ...q } = await quote(integratorOf(c.get('actor')), input);
+      const integrator = integratorOf(c.get('actor'));
+      const { breakdown, ...q } = await quote(integrator, input);
+      const id = `qte_${crypto.randomUUID()}`;
+      saveQuote({ ...q, breakdown, id, integratorId: integrator.id, kind: input.kind });
       return c.json({
-        quote: { ...q, kind: input.kind, integratorFeeUsdc: breakdown.integratorFeeUsdc },
+        quote: { id, ...q, kind: input.kind, integratorFeeUsdc: breakdown.integratorFeeUsdc },
       });
     })
     .post('/orders', requireIntegrator, async (c) => {
       const integrator = integratorOf(c.get('actor'));
-      const { endUserRef, payee, kind, ...input } = await parseBody(c, orderSchema);
-      const q = await quote(integrator, { ...input, kind });
+      const { quoteId, endUserRef, payee } = await parseBody(c, orderSchema);
+      // No `await` from here on: a quote is checked and used in one step, so concurrent requests share one order.
+
+      const used = store.orders.get(store.orderIdByQuote.get(quoteId) ?? '');
+      if (used?.integratorId === integrator.id) {
+        // A retry of the request that created the order returns that order, even after the quote expired.
+        if (used.endUserRef === endUserRef && used.payee?.qrPayload === payee?.qrPayload)
+          return c.json({ order: integratorView(used) });
+        throw new ApiError(
+          409,
+          'quote_already_used',
+          'This quote already created an order with a different endUserRef or payee',
+        );
+      }
+
+      const q = store.quotes.get(quoteId);
+      if (q?.integratorId !== integrator.id)
+        throw new ApiError(404, 'quote_not_found', 'Quote not found');
+      if (Date.parse(q.expiresAt) <= config.now())
+        throw new ApiError(409, 'quote_expired', 'This quote has expired; request a new one');
+      if ((q.kind === 'qr_payment') !== (payee !== undefined))
+        throw new ApiError(
+          400,
+          'invalid_request',
+          'payee: payee.qrPayload is required for qr_payment quotes and not allowed otherwise',
+        );
 
       // Merchants commit their escrow amount to each open order; only free capacity counts.
       const available = store.merchants.map((m) => ({
@@ -262,12 +298,13 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const at = new Date(config.now()).toISOString();
       const order: Order = {
         id: `ord_${crypto.randomUUID()}`,
+        quoteId,
         integratorId: integrator.id,
         endUserRef,
         merchantId: merchant.id,
         chain: q.chain,
         side: q.side,
-        kind,
+        kind: q.kind,
         ...(payee ? { payee } : {}),
         country: q.country,
         fiatCurrency: q.fiatCurrency,
@@ -284,6 +321,8 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         updatedAt: at,
       };
       store.orders.set(order.id, order);
+      store.orderIdByQuote.set(quoteId, order.id);
+      store.quotes.delete(quoteId);
       return c.json({ order: integratorView(order) }, 201);
     })
     .get('/orders', requireIntegrator, (c) => {
