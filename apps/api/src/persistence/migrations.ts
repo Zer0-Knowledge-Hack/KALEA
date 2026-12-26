@@ -83,18 +83,26 @@ const MIGRATIONS: readonly (readonly string[])[] = [
       at text NOT NULL
     )`,
   ],
+  [
+    // The order's reference in its escrow: `externalRefOf` in escrow-terms.ts.
+    `ALTER TABLE orders ADD COLUMN external_ref text`,
+    `UPDATE orders SET external_ref = encode(sha256(convert_to(id, 'UTF8')), 'hex')`,
+    `ALTER TABLE orders ALTER COLUMN external_ref SET NOT NULL`,
+    `CREATE UNIQUE INDEX orders_by_external_ref ON orders (external_ref)`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */
 export const WRITE_LOCK = 'SELECT pg_advisory_xact_lock(4110)';
 
-export async function migrate(database: Database): Promise<void> {
+/** `target` stops at that version, so tests can upgrade a database from it. */
+export async function migrate(database: Database, target = MIGRATIONS.length): Promise<void> {
   await database.transaction(async (sql) => {
     await sql.query(WRITE_LOCK);
     await sql.query('CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY)');
     const { rows } = await sql.query('SELECT version FROM schema_migrations');
     const applied = new Set(rows.map((r) => r.version));
-    for (const [index, statements] of MIGRATIONS.entries()) {
+    for (const [index, statements] of MIGRATIONS.slice(0, target).entries()) {
       if (applied.has(index + 1)) continue;
       for (const statement of statements) await sql.query(statement);
       await sql.query('INSERT INTO schema_migrations (version) VALUES ($1)', [index + 1]);

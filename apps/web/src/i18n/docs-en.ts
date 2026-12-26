@@ -92,6 +92,8 @@ export const docsEn = {
       'Id of the quote to turn into an order, for example `qte_…`. It must be yours, unexpired and not used by another order.',
     endUserRef:
       'Opaque reference to your end user (1 to 128 characters). Kalea never interprets it.',
+    endUserAccount:
+      'Your end user’s account on the network of the quote, in CAIP-10 form: `stellar:testnet:G…`. It receives the USDC on a buy and provides it on a sell. It cannot change once the order exists, and it needs a USDC trustline on Stellar.',
     payee:
       'Required when the quote `kind` is `qr_payment` and not allowed otherwise. Object with `qrPayload`, the third-party QR to pay (1 to 2048 characters).',
     type: 'The status to move the order to. Allowed values depend on who calls and on the order side; see the lifecycle rules.',
@@ -182,7 +184,9 @@ export const docsEn = {
     unsupported_rail: 'The rail is not available in that country.',
     invalid_amount:
       'The amount is not a positive, finite number, or the recipient would get less than 1 USDC.',
-    invalid_account: 'The account is not a valid Stellar public key.',
+    invalid_account: 'The account is not valid on that network, or it belongs to another one.',
+    account_cannot_receive_usdc:
+      'The end user’s account cannot receive this amount of USDC, for example because it has no USDC trustline. No order was created and the quote is still usable. Checked on networks where the API settles on-chain.',
     missing_api_key: 'No API key was sent.',
     invalid_api_key: 'The API key is not recognised.',
     missing_token: 'No merchant token was sent.',
@@ -198,7 +202,7 @@ export const docsEn = {
       'The quote does not exist, belongs to someone else or expired more than an hour ago.',
     quote_expired: 'The quote expired. Request a new one and show the new price to your end user.',
     quote_already_used:
-      'The quote already created an order with a different `endUserRef` or `payee`. Request a new quote.',
+      'The quote already created an order with a different `endUserRef`, `endUserAccount` or `payee`. Request a new quote.',
     not_found: 'The route does not exist.',
     invalid_transition: 'The order cannot move from its current status to the requested one.',
     no_merchant_capacity: 'No merchant serves that country and rail with enough free capacity.',
@@ -206,6 +210,8 @@ export const docsEn = {
       'Too many requests from this IP. Wait for the number of seconds in the `Retry-After` header.',
     internal_error: 'Unexpected server error. The body never contains internal details.',
     reference_rate_unavailable: 'The reference rate for that country is degraded. Retry shortly.',
+    network_unavailable:
+      'The settlement network could not be read to check the account. Retry shortly.',
   },
   home: {
     arch: {
@@ -359,7 +365,7 @@ export const docsEn = {
       order: {
         title: 'How an order is created',
         p: [
-          'An order is created from a quote: you send the `quoteId`, your `endUserRef` and, for QR payments, the payee. The price and amounts are the ones in the quote. The API then selects a merchant that serves the country and rail, has enough capacity after subtracting what it has already committed to open orders, and has the best rating (ties go to the larger capacity).',
+          'An order is created from a quote: you send the `quoteId`, your `endUserRef`, the `endUserAccount` and, for QR payments, the payee. The price and amounts are the ones in the quote. The API then selects a merchant that serves the country and rail, has enough capacity after subtracting what it has already committed to open orders, and has the best rating (ties go to the larger capacity).',
           'Before creating the order it checks that your available balance, which is your balance minus the fees reserved by open orders, covers this order’s fee. The order starts in `created` with no escrow.',
         ],
       },
@@ -416,7 +422,7 @@ export const docsEn = {
           'Reference rate degraded: 503 `reference_rate_unavailable`. Retry shortly.',
           'Invalid transition or repeated event: a repeat of the transition that produced the current status is accepted and returns the order unchanged; any other impossible move is 409 `invalid_transition`.',
           'Wrong actor: 403 `forbidden_actor`, for example a merchant trying to mark fiat as sent on a buy order.',
-          'Timeouts and refunds: the contracts refund the depositor when the payment deadline passes, and never refund automatically after fiat is marked as sent; from there the order can only be released or disputed.',
+          'Timeouts and refunds: the contracts refund the depositor when the payment deadline passes, and never refund automatically after fiat is marked as sent; from there the order can only be released or disputed. Each order carries its limits in seconds: `paymentTimeoutSecs` to pay after the lock (5 minutes by default) and `confirmationTimeoutSecs` to confirm the payment (15 minutes by default).',
           'Disputes: the escrow freezes until an arbiter resolves it to release or refund. Who resolves disputes and the evidence deadlines are still open product decisions, and the API cannot resolve a dispute yet.',
         ],
       },
@@ -575,7 +581,7 @@ export const docsEn = {
         id: 'order',
         title: 'Create and manage an order',
         p: [
-          'Create the order with the `quoteId` and your own `endUserRef`. The order has exactly the amounts of the quote. Kalea matches a merchant and returns the order in `created`. Then follow it by reading `GET /v1/orders/{id}`.',
+          'Create the order with the `quoteId`, your own `endUserRef` and the `endUserAccount` that receives or provides the USDC. The order has exactly the amounts of the quote. Kalea matches a merchant and returns the order in `created`. Then follow it by reading `GET /v1/orders/{id}`.',
           'The statuses are `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` and `disputed`. Today you drive them with `POST /v1/orders/{id}/events`, as a simulation. On a buy order the merchant locks the escrow, you mark fiat as sent for your end user and the merchant releases; on a sell order you lock, the merchant marks fiat as sent and you release.',
         ],
       },
@@ -583,14 +589,14 @@ export const docsEn = {
         id: 'responses',
         title: 'Handle responses and errors',
         p: [
-          'Success is 200, or 201 for a newly created order. Errors have the shape `{ "error": { "code", "message" } }`. Handle at least `insufficient_balance` (top up your balance), `no_merchant_capacity` (retry later), `quote_expired` (request a new quote), `reference_rate_unavailable` (retry shortly) and `invalid_transition` (re-read the order).',
+          'Success is 200, or 201 for a newly created order. Errors have the shape `{ "error": { "code", "message" } }`. Handle at least `insufficient_balance` (top up your balance), `no_merchant_capacity` (retry later), `quote_expired` (request a new quote), `account_cannot_receive_usdc` (ask the end user to add a USDC trustline), `reference_rate_unavailable` (retry shortly) and `invalid_transition` (re-read the order).',
         ],
       },
       {
         id: 'integration',
         title: 'Integration considerations',
         list: [
-          'Idempotency: repeating the transition that produced an order’s current status is safe and returns the order unchanged. `POST /v1/orders` is safe to retry too: each quote creates one order, so after a network failure send the same `quoteId`, `endUserRef` and `payee` again. You get the original order with 200, even if the quote has expired since.',
+          'Idempotency: repeating the transition that produced an order’s current status is safe and returns the order unchanged. `POST /v1/orders` is safe to retry too: each quote creates one order, so after a network failure send the same `quoteId`, `endUserRef`, `endUserAccount` and `payee` again. You get the original order with 200, even if the quote has expired since.',
           'Retries: retry 429 after `Retry-After`, and 503 after a short delay with backoff. Do not retry other 4xx errors without changing the request.',
           'Webhooks: not implemented. Poll `GET /v1/orders/{id}` to follow an order.',
           'Pagination: not implemented. `GET /v1/orders` returns all of your orders.',

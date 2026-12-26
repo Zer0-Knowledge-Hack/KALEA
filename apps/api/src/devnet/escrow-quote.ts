@@ -1,19 +1,17 @@
 // Prices one escrow order from the live reference rate, in the base units of the chosen chain.
 import {
-  CHAIN_USDC_DECIMALS,
   COUNTRIES,
   DEMO_CORRIDOR_PRICING,
   DEMO_INTEGRATORS,
   computeQuote,
   isChainId,
   railsFor,
-  toBaseUnits,
   type ChainId,
   type Country,
   type Quote,
 } from '@kalea/shared';
 import type { RateSource } from '../rates/port.js';
-import type { EscrowAmounts } from './amounts.js';
+import { escrowBaseUnits, type EscrowAmounts } from '../escrow-terms.js';
 
 export interface EscrowQuoteRequest {
   chain: string;
@@ -32,26 +30,6 @@ export interface EscrowOrderPrice {
   rateSource: string;
   rateAsOf: string;
   amounts: EscrowAmounts;
-}
-
-/**
- * The three amounts `lock` takes, each rounded down on its own to the chain's decimals. Rejects less than
- * 1 USDC to the recipient, the minimum of both escrow contracts.
- */
-export function escrowBaseUnits(
-  chain: ChainId,
-  breakdown: Pick<Quote['breakdown'], 'recipientUsdc' | 'merchantRewardUsdc' | 'insuranceUsdc'>,
-): EscrowAmounts {
-  const decimals = CHAIN_USDC_DECIMALS[chain];
-  const units = (amount: number) => toBaseUnits(amount, decimals, 'floor');
-  const amounts = {
-    recipientAmount: units(breakdown.recipientUsdc),
-    reward: units(breakdown.merchantRewardUsdc),
-    insurance: units(breakdown.insuranceUsdc),
-  };
-  if (amounts.recipientAmount < units(1))
-    throw new Error('The escrow minimum is 1 USDC to the recipient: quote a larger amount.');
-  return amounts;
 }
 
 export async function priceEscrowOrder(

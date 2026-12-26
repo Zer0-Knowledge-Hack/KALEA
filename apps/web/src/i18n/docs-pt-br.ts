@@ -90,6 +90,8 @@ export const docsPtBr: DocsDictionary = {
       'Id da cotação que vira ordem, por exemplo `qte_…`. Ela deve ser sua, estar válida e não ter sido usada em outra ordem.',
     endUserRef:
       'Referência opaca ao seu usuário final (1 a 128 caracteres). A Kalea nunca a interpreta.',
+    endUserAccount:
+      'Conta do seu usuário final na rede da cotação, no formato CAIP-10: `stellar:testnet:G…`. Recebe os USDC em uma compra e os fornece em uma venda. Não pode mudar depois que a ordem existe e, na Stellar, precisa de uma trustline de USDC.',
     payee:
       'Obrigatório quando o `kind` da cotação é `qr_payment` e não permitido nos demais casos. Objeto com `qrPayload`, o QR de terceiros a pagar (1 a 2048 caracteres).',
     type: 'O status para o qual a ordem passa. Os valores permitidos dependem de quem chama e do lado da ordem; veja as regras do ciclo de vida.',
@@ -181,7 +183,9 @@ export const docsPtBr: DocsDictionary = {
     unsupported_rail: 'O trilho não está disponível nesse país.',
     invalid_amount:
       'O valor não é um número positivo e finito, ou quem recebe os USDC ficaria com menos de 1 USDC.',
-    invalid_account: 'A conta não é uma chave pública Stellar válida.',
+    invalid_account: 'A conta não é válida nessa rede ou pertence a outra.',
+    account_cannot_receive_usdc:
+      'A conta do usuário final não pode receber esse valor em USDC, por exemplo porque não tem uma trustline de USDC. Nenhuma ordem foi criada e a cotação continua disponível. Verificado nas redes em que a API liquida on-chain.',
     missing_api_key: 'Nenhuma API key foi enviada.',
     invalid_api_key: 'A API key não é reconhecida.',
     missing_token: 'Nenhum token de merchant foi enviado.',
@@ -198,7 +202,7 @@ export const docsPtBr: DocsDictionary = {
       'A cotação não existe, pertence a outro integrador ou expirou há mais de uma hora.',
     quote_expired: 'A cotação expirou. Peça uma nova e mostre o novo preço ao seu usuário final.',
     quote_already_used:
-      'A cotação já criou uma ordem com outro `endUserRef` ou `payee`. Peça uma nova cotação.',
+      'A cotação já criou uma ordem com outro `endUserRef`, `endUserAccount` ou `payee`. Peça uma nova cotação.',
     not_found: 'A rota não existe.',
     invalid_transition: 'A ordem não pode passar do status atual para o solicitado.',
     no_merchant_capacity:
@@ -206,6 +210,8 @@ export const docsPtBr: DocsDictionary = {
     rate_limited:
       'Requisições demais deste IP. Aguarde os segundos indicados no cabeçalho `Retry-After`.',
     internal_error: 'Erro inesperado do servidor. O corpo nunca traz detalhes internos.',
+    network_unavailable:
+      'Não foi possível ler a rede de liquidação para verificar a conta. Tente em instantes.',
     reference_rate_unavailable:
       'A taxa de referência desse país está degradada. Tente de novo em instantes.',
   },
@@ -365,7 +371,7 @@ export const docsPtBr: DocsDictionary = {
       order: {
         title: 'Como uma ordem é criada',
         p: [
-          'Uma ordem é criada a partir de uma cotação: você envia o `quoteId`, o seu `endUserRef` e, em pagamentos QR, o beneficiário. O preço e os valores são os da cotação. Em seguida a API escolhe um merchant que atenda o país e o trilho, tenha capacidade suficiente depois de descontar o que já comprometeu em ordens abertas e a melhor avaliação (empates vão para quem tem mais capacidade).',
+          'Uma ordem é criada a partir de uma cotação: você envia o `quoteId`, o seu `endUserRef`, a `endUserAccount` e, em pagamentos QR, o beneficiário. O preço e os valores são os da cotação. Em seguida a API escolhe um merchant que atenda o país e o trilho, tenha capacidade suficiente depois de descontar o que já comprometeu em ordens abertas e a melhor avaliação (empates vão para quem tem mais capacidade).',
           'Antes de criar a ordem, verifica se seu saldo disponível, isto é, seu saldo menos as tarifas reservadas por ordens abertas, cobre a tarifa desta ordem. A ordem nasce em `created`, sem escrow.',
         ],
       },
@@ -430,7 +436,7 @@ export const docsPtBr: DocsDictionary = {
           'Taxa de referência degradada: 503 `reference_rate_unavailable`. Tente de novo em instantes.',
           'Transição inválida ou evento repetido: repetir a transição que produziu o status atual é aceito e devolve a ordem sem alteração; qualquer outro movimento impossível é 409 `invalid_transition`.',
           'Ator errado: 403 `forbidden_actor`, por exemplo um merchant tentando marcar o fiat como enviado em uma ordem de compra.',
-          'Tempos limite e reembolsos: os contratos reembolsam o depositante quando o prazo de pagamento vence e nunca reembolsam automaticamente depois que o fiat é marcado como enviado; a partir daí a ordem só pode ser liberada ou entrar em disputa.',
+          'Tempos limite e reembolsos: os contratos reembolsam o depositante quando o prazo de pagamento vence e nunca reembolsam automaticamente depois que o fiat é marcado como enviado; a partir daí a ordem só pode ser liberada ou entrar em disputa. Cada ordem traz seus limites em segundos: `paymentTimeoutSecs` para pagar depois do bloqueio (5 minutos por padrão) e `confirmationTimeoutSecs` para confirmar o pagamento (15 minutos por padrão).',
           'Disputas: o escrow é congelado até um árbitro resolvê-lo para liberação ou reembolso. Quem resolve as disputas e os prazos de evidência ainda são decisões de produto em aberto, e a API ainda não resolve uma disputa.',
         ],
       },
@@ -589,7 +595,7 @@ export const docsPtBr: DocsDictionary = {
         id: 'order',
         title: 'Criar e gerenciar uma ordem',
         p: [
-          'Crie a ordem com o `quoteId` e o seu próprio `endUserRef`. A ordem tem exatamente os valores da cotação. A Kalea aloca um merchant e devolve a ordem em `created`. Depois acompanhe lendo `GET /v1/orders/{id}`.',
+          'Crie a ordem com o `quoteId`, o seu próprio `endUserRef` e a `endUserAccount` que recebe ou fornece os USDC. A ordem tem exatamente os valores da cotação. A Kalea aloca um merchant e devolve a ordem em `created`. Depois acompanhe lendo `GET /v1/orders/{id}`.',
           'Os status são `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` e `disputed`. Hoje você os conduz com `POST /v1/orders/{id}/events`, como simulação. Em uma ordem de compra o merchant bloqueia o escrow, você marca o fiat como enviado pelo seu usuário final e o merchant libera; em uma ordem de venda você bloqueia, o merchant marca o fiat como enviado e você libera.',
         ],
       },
@@ -597,14 +603,14 @@ export const docsPtBr: DocsDictionary = {
         id: 'responses',
         title: 'Tratar respostas e erros',
         p: [
-          'Sucesso é 200, ou 201 para uma ordem recém-criada. Os erros têm o formato `{ "error": { "code", "message" } }`. Trate pelo menos `insufficient_balance` (recarregue seu saldo), `no_merchant_capacity` (tente mais tarde), `quote_expired` (peça uma nova cotação), `reference_rate_unavailable` (tente em instantes) e `invalid_transition` (releia a ordem).',
+          'Sucesso é 200, ou 201 para uma ordem recém-criada. Os erros têm o formato `{ "error": { "code", "message" } }`. Trate pelo menos `insufficient_balance` (recarregue seu saldo), `no_merchant_capacity` (tente mais tarde), `quote_expired` (peça uma nova cotação), `account_cannot_receive_usdc` (peça ao usuário final que adicione uma trustline de USDC), `reference_rate_unavailable` (tente em instantes) e `invalid_transition` (releia a ordem).',
         ],
       },
       {
         id: 'integration',
         title: 'Considerações de integração',
         list: [
-          'Idempotência: repetir a transição que produziu o status atual de uma ordem é seguro e devolve a ordem sem alteração. `POST /v1/orders` também pode ser repetido com segurança: cada cotação cria uma única ordem, então após uma falha de rede envie de novo o mesmo `quoteId`, `endUserRef` e `payee`. Você recebe a ordem original com 200, mesmo que a cotação já tenha expirado.',
+          'Idempotência: repetir a transição que produziu o status atual de uma ordem é seguro e devolve a ordem sem alteração. `POST /v1/orders` também pode ser repetido com segurança: cada cotação cria uma única ordem, então após uma falha de rede envie de novo os mesmos `quoteId`, `endUserRef`, `endUserAccount` e `payee`. Você recebe a ordem original com 200, mesmo que a cotação já tenha expirado.',
           'Novas tentativas: repita 429 após `Retry-After` e 503 após uma breve espera com backoff. Não repita outros erros 4xx sem alterar a requisição.',
           'Webhooks: não implementados. Consulte `GET /v1/orders/{id}` para acompanhar uma ordem.',
           'Paginação: não implementada. `GET /v1/orders` devolve todas as suas ordens.',

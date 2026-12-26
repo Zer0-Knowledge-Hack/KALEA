@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import {
+  CHAIN_USDC_DECIMALS,
   COUNTRIES,
   COUNTRY_CATALOG,
   DEMO_CORRIDOR_PRICING,
@@ -10,8 +11,11 @@ import {
   USDC_DECIMALS,
   computeQuote,
   isOrderKindAllowed,
+  parseAccountRef,
   roundTo,
   selectMerchant,
+  toBaseUnits,
+  type AccountRef,
   type ChainId,
   type CorridorPricing,
   type Integrator,
@@ -22,6 +26,7 @@ import { env } from './env.js';
 import {
   assertMerchantLinks,
   createAuth,
+  merchantAccountOn,
   type Actor,
   type AppEnv,
   type AuthConfig,
@@ -46,6 +51,9 @@ export interface AppConfig extends AuthConfig, Partial<Pick<Seed, 'integrators' 
   persistence?: Persistence;
   webOrigin: string;
   stellarNetwork: string;
+  /** Escrow timeouts of new orders. An order keeps the ones it was created with. */
+  paymentTimeoutSecs: number;
+  confirmationTimeoutSecs: number;
   /** Epoch milliseconds; injectable so tests control quote expiry and reward unlock times. */
   now: () => number;
   /** Per-IP fixed window shared by the public demo routes. */
@@ -105,6 +113,7 @@ const storedText = (max: number) =>
 const orderSchema = z.strictObject({
   quoteId: storedText(64),
   endUserRef: storedText(128),
+  endUserAccount: storedText(200),
   payee: z.object({ qrPayload: storedText(2048) }).optional(),
 });
 
@@ -249,6 +258,57 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     await persistence.quotes.save(quote);
   }
 
+  /** Checks the format only: the account must be CAIP-10 and valid on the network the order settles on. */
+  function accountOn(chain: ChainId, value: string): AccountRef {
+    const invalid = new ApiError(
+      400,
+      'invalid_account',
+      `endUserAccount must be a CAIP-10 account on ${chain}`,
+    );
+    let account: ReturnType<typeof parseAccountRef>;
+    try {
+      account = parseAccountRef(value);
+    } catch {
+      throw invalid;
+    }
+    const { walletAuth } = config.chainRegistry.get(chain);
+    if (account.chain !== chain || !walletAuth.isValidAccount(value)) throw invalid;
+    return value as AccountRef;
+  }
+
+  /**
+   * Rejects an end-user account that could not settle the quote. It reads the network, so it runs before the unit of
+   * work, which would otherwise hold every other write until the network answers. A quote that cannot create an order
+   * is left for the unit of work to report.
+   */
+  async function assertEndUserAccount(integratorId: string, quoteId: string, value: string) {
+    const q = await persistence.quotes.get(quoteId);
+    if (q?.integratorId !== integratorId || Date.parse(q.expiresAt) <= config.now()) return;
+    const account = accountOn(q.chain, value);
+    const { settlement } = config.chainRegistry.get(q.chain);
+    if (!settlement) return;
+    const decimals = CHAIN_USDC_DECIMALS[q.chain];
+    // On a sell the end user only gets back USDC of their own, in a refund.
+    const units = q.side === 'buy' ? toBaseUnits(q.breakdown.recipientUsdc, decimals, 'floor') : 0n;
+    let canReceive: boolean;
+    try {
+      canReceive = await settlement.canReceive(account, { units, decimals });
+    } catch (error) {
+      console.error(error);
+      throw new ApiError(
+        503,
+        'network_unavailable',
+        `Could not check the account on ${q.chain}; try again shortly`,
+      );
+    }
+    if (!canReceive)
+      throw new ApiError(
+        409,
+        'account_cannot_receive_usdc',
+        "The end user's account cannot receive this amount of USDC",
+      );
+  }
+
   async function balanceOf(repos: Repositories, integratorId: string) {
     const integrator = (await repos.integrators.get(integratorId))!;
     const reservedUsdc = await repos.orders.reservedFeesUsdc(integratorId);
@@ -309,19 +369,24 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     })
     .post('/orders', requireIntegrator, async (c) => {
       const integrator = integratorOf(c.get('actor'));
-      const { quoteId, endUserRef, payee } = await parseBody(c, orderSchema);
+      const { quoteId, endUserRef, endUserAccount, payee } = await parseBody(c, orderSchema);
+      await assertEndUserAccount(integrator.id, quoteId, endUserAccount);
       // The quote is checked and used in one unit of work, so concurrent requests share one order; capacity and
       // fee are reserved by storing that order.
       const { order, created } = await persistence.transaction(async (repos) => {
         const used = await repos.orders.byQuote(quoteId);
         if (used?.integratorId === integrator.id) {
           // A retry of the request that created the order returns that order, even after the quote expired.
-          if (used.endUserRef === endUserRef && used.payee?.qrPayload === payee?.qrPayload)
+          if (
+            used.endUserRef === endUserRef &&
+            used.endUserAccount === endUserAccount &&
+            used.payee?.qrPayload === payee?.qrPayload
+          )
             return { order: used, created: false };
           throw new ApiError(
             409,
             'quote_already_used',
-            'This quote already created an order with a different endUserRef or payee',
+            'This quote already created an order with a different endUserRef, endUserAccount or payee',
           );
         }
 
@@ -337,13 +402,20 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
             'payee: payee.qrPayload is required for qr_payment quotes and not allowed otherwise',
           );
 
-        // Merchants commit their escrow amount to each open order; only free capacity counts.
+        // Merchants commit their escrow amount to each open order; only free capacity counts. An escrow needs two
+        // different accounts, so on a network that settles on-chain a merchant without its own cannot take the order.
+        const settles = config.chainRegistry.get(q.chain).settlement !== undefined;
+        const links = await repos.merchants.accounts();
         const available = [];
-        for (const m of await repos.merchants.list())
+        for (const m of await repos.merchants.list()) {
+          const account = merchantAccountOn(links, m.id, q.chain, config.defaultChain);
+          if (settles && (!account || account === endUserAccount)) continue;
           available.push({
             ...m,
+            account,
             capacityUsdc: m.capacityUsdc - (await repos.orders.committedUsdc(m.id)),
           });
+        }
         const merchant = selectMerchant(available, {
           country: q.country,
           rail: q.rail,
@@ -372,7 +444,9 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           quoteId,
           integratorId: integrator.id,
           endUserRef,
+          endUserAccount: accountOn(q.chain, endUserAccount),
           merchantId: merchant.id,
+          ...(merchant.account ? { merchantAccount: merchant.account } : {}),
           chain: q.chain,
           side: q.side,
           kind: q.kind,
@@ -386,6 +460,8 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           rateSource: q.rateSource,
           rateAsOf: q.rateAsOf,
           breakdown: q.breakdown,
+          paymentTimeoutSecs: config.paymentTimeoutSecs,
+          confirmationTimeoutSecs: config.confirmationTimeoutSecs,
           escrowId: null,
           status: 'created',
           createdAt: at,

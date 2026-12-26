@@ -8,6 +8,9 @@ export const KEYS = {
   payments: 'kalea_test_payments_0123456789abcd',
 } as const;
 
+/** The end user's account on the default chain in test orders. */
+export const END_USER = 'stellar:testnet:GBDQ3IJVB5IS5TNGFC4Q3KNRMVLHHLZMBEVD35SSX4EIZY5WP5I2FCR4';
+
 export const T0 = Date.parse('2026-11-08T12:00:00.000Z');
 
 export interface TestKeypair {
@@ -55,12 +58,19 @@ export function setup(overrides: Partial<AppConfig> = {}) {
   /** Quotes `input` and creates the order from that quote. Returns the quote's response if quoting fails. */
   async function placeOrder(
     { payee, ...input }: { payee?: { qrPayload: string } } & Record<string, unknown>,
-    { key = KEYS.wallet as string, endUserRef = 'user-42' } = {},
+    {
+      key = KEYS.wallet as string,
+      endUserRef = 'user-42',
+      endUserAccount = END_USER as string,
+    } = {},
   ) {
     const quoted = await call('/v1/quotes', { key, body: input });
     if (quoted.status !== 200) return quoted;
     const { quote } = await quoted.json();
-    return call('/v1/orders', { key, body: { quoteId: quote.id, endUserRef, payee } });
+    return call('/v1/orders', {
+      key,
+      body: { quoteId: quote.id, endUserRef, endUserAccount, payee },
+    });
   }
 
   async function merchantLogin(kp: TestKeypair = merchantKp, signer: TestKeypair = kp) {
