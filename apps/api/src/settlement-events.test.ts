@@ -17,6 +17,8 @@ import { END_USER, KEYS, T0, buyBo, setup } from './test-helpers.js';
 const CHAIN = 'stellar:testnet';
 const LOCKED_AT = T0 + 20_000;
 const iso = (ms: number) => new Date(ms).toISOString();
+/** When the API processes the events: later than their time on the network. */
+const PROCESSED_AT = LOCKED_AT + 60_000;
 const account = () => `${CHAIN}:${createStellarKeypair().publicKey}` as const;
 
 const cleanups: (() => unknown)[] = [];
@@ -57,6 +59,7 @@ async function placed() {
         return chain.escrow;
       },
     },
+    now: () => PROCESSED_AT,
     report: (problem) => problems.push(problem),
   });
   let index = 0;
@@ -237,6 +240,7 @@ describe('escrow events', () => {
       status: 'cancelled',
       escrowId: 'C1:7',
       paymentDeadline: iso(LOCKED_AT + 300_000),
+      updatedAt: iso(PROCESSED_AT),
     });
     await emit('expired');
     expect((await order()).status).toBe('cancelled');

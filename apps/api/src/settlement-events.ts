@@ -39,6 +39,8 @@ export type EventProblem = { event: SettlementEvent } & (
 export interface EventProcessorConfig {
   persistence: Persistence;
   settlement: Pick<SettlementPort, 'getEscrow'>;
+  /** Epoch milliseconds, when an event is processed. */
+  now?: () => number;
   report?: (problem: EventProblem) => void;
 }
 
@@ -80,6 +82,7 @@ async function apply(
   order: Order,
   event: SettlementEvent,
   escrow: EscrowState,
+  now: number,
 ): Promise<EventProblem | undefined> {
   const { status } = event;
   const { escrowId } = event.escrow;
@@ -97,8 +100,10 @@ async function apply(
   }
   if (order.status === status) return undefined;
   if (isTerminalStatus(order.status)) {
-    // The funds are in an escrow the order no longer expects: keep it, so that it can be expired.
-    if (lock) await repos.orders.save({ ...order, ...lock });
+    // The funds are in an escrow the order no longer expects: keep it, so that it can be expired. The lock can be
+    // older than the closing, so its time could move `updatedAt` back.
+    if (lock)
+      await repos.orders.save({ ...order, ...lock, updatedAt: new Date(now).toISOString() });
     return { reason: 'order_closed', orderId, status: order.status, event };
   }
   if (!canTransition(order.status, status))
@@ -115,6 +120,7 @@ async function apply(
 export function createEscrowEventProcessor({
   persistence,
   settlement,
+  now = Date.now,
   report = ({ event, ...problem }) =>
     console.warn('Escrow event not applied:', {
       ...problem,
@@ -140,7 +146,7 @@ export function createEscrowEventProcessor({
       if (!(await repos.chainEvents.markApplied(key))) return undefined;
       const order = await repos.orders.byExternalRef(externalRef);
       if (!order || !escrow) return { reason: 'unknown_order', event };
-      return apply(repos, order, event, escrow);
+      return apply(repos, order, event, escrow, now());
     });
     if (problem) report(problem);
   };
