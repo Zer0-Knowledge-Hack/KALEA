@@ -8,7 +8,6 @@ import {
   useTranslations,
   type Locale,
 } from '../../i18n';
-import { CONTACT_URL } from '../landing/styles';
 
 interface Props {
   locale: Locale;
@@ -74,7 +73,7 @@ const languages = LOCALES.map((l) => ({
         ))}
       </ul>
       <a
-        href={CONTACT_URL}
+        href={localizedPath(locale, '/#waitlist')}
         class="hidden whitespace-nowrap rounded-[6px] bg-apricot px-3.5 py-1.5 text-sm font-semibold text-ink transition hover:brightness-105 md:inline-flex"
       >
         {nav.cta}

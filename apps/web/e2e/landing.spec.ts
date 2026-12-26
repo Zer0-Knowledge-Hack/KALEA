@@ -183,15 +183,16 @@ test.describe('Product explanation and desktop navigation', () => {
     );
   });
 
-  test('hero links go to the documentation page', async ({ page }) => {
+  test('hero links go to the waitlist and the documentation page', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('link', { name: 'Explore the API' }).first()).toHaveAttribute(
       'href',
       '/docs/#api-overview',
     );
-    await expect(
-      page.getByRole('link', { name: 'Understand how it works' }).first(),
-    ).toHaveAttribute('href', '/docs/#how-flow');
+    await expect(page.getByRole('link', { name: 'Join the waitlist' }).first()).toHaveAttribute(
+      'href',
+      /#waitlist$/,
+    );
   });
 
   test('main navigation scrolls to the six sections and marks the active one', async ({ page }) => {
