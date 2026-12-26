@@ -462,6 +462,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           breakdown: q.breakdown,
           paymentTimeoutSecs: config.paymentTimeoutSecs,
           confirmationTimeoutSecs: config.confirmationTimeoutSecs,
+          paymentDeadline: null,
           escrowId: null,
           status: 'created',
           createdAt: at,

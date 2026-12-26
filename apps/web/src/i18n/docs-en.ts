@@ -422,7 +422,7 @@ export const docsEn = {
           'Reference rate degraded: 503 `reference_rate_unavailable`. Retry shortly.',
           'Invalid transition or repeated event: a repeat of the transition that produced the current status is accepted and returns the order unchanged; any other impossible move is 409 `invalid_transition`.',
           'Wrong actor: 403 `forbidden_actor`, for example a merchant trying to mark fiat as sent on a buy order.',
-          'Timeouts and refunds: the contracts refund the depositor when the payment deadline passes, and never refund automatically after fiat is marked as sent; from there the order can only be released or disputed. Each order carries its limits in seconds: `paymentTimeoutSecs` to pay after the lock (5 minutes by default) and `confirmationTimeoutSecs` to confirm the payment (15 minutes by default).',
+          'Timeouts and refunds: the contracts refund the depositor when the payment deadline passes, and never refund automatically after fiat is marked as sent; from there the order can only be released or disputed. Each order carries its limits in seconds: `paymentTimeoutSecs` to pay after the lock (5 minutes by default) and `confirmationTimeoutSecs` to confirm the payment (15 minutes by default). Once the escrow is locked, `paymentDeadline` is the exact time the payment window ends: use it to show a countdown.',
           'Disputes: the escrow freezes until an arbiter resolves it to release or refund. Who resolves disputes and the evidence deadlines are still open product decisions, and the API cannot resolve a dispute yet.',
         ],
       },

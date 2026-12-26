@@ -84,9 +84,36 @@ export async function applyEvent(
       `A ${actor.kind} cannot set ${to} on a ${order.side} order`,
     );
 
+  return applyTransition(
+    repos,
+    order,
+    to,
+    now,
+    to === 'escrow_locked'
+      ? {
+          escrowId: `sim_escrow_${crypto.randomUUID()}`,
+          paymentDeadline: new Date(now + order.paymentTimeoutSecs * 1000).toISOString(),
+        }
+      : undefined,
+  );
+}
+
+/**
+ * Moves the order at `now` and settles its fee, reward and insurance on release. It does not check who asks: use
+ * `applyEvent` for a request. `lock` is required to reach `escrow_locked`. Must run inside a unit of work that also
+ * read `order`.
+ */
+export async function applyTransition(
+  repos: Repositories,
+  order: Order,
+  to: OrderStatus,
+  now: number,
+  lock?: Pick<Order, 'escrowId' | 'paymentDeadline'>,
+): Promise<Order> {
+  if (!canTransition(order.status, to) || (to === 'escrow_locked') !== (lock !== undefined))
+    throw new Error(`Order ${order.id} cannot move from ${order.status} to ${to}`);
   const at = new Date(now).toISOString();
-  const next: Order = { ...order, status: to, updatedAt: at };
-  if (to === 'escrow_locked') next.escrowId = `sim_escrow_${crypto.randomUUID()}`;
+  const next: Order = { ...order, ...lock, status: to, updatedAt: at };
   if (to === 'released') {
     const { integratorFeeUsdc, merchantRewardUsdc, insuranceUsdc } = order.breakdown;
     const integrator = (await repos.integrators.get(order.integratorId))!;
