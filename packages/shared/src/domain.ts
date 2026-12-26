@@ -323,6 +323,10 @@ export interface Order {
   /** ISO 8601 time of that reference rate. */
   rateAsOf?: string;
   breakdown: QuoteBreakdown;
+  /** Seconds the fiat payer has to pay and mark the payment, counted from the escrow lock. Fixed at creation. */
+  readonly paymentTimeoutSecs: number;
+  /** Seconds the other party has to confirm the payment, counted from when it was marked. Fixed at creation. */
+  readonly confirmationTimeoutSecs: number;
   /** Soroban escrow identifier; null until the escrow is created. */
   escrowId: string | null;
   status: OrderStatus;

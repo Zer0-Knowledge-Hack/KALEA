@@ -165,6 +165,7 @@ export function createStellarSettlementReader(
       escrow: escrow.ref,
       externalRef: escrow.externalRef,
       status: transition.status,
+      at: new Date(event.ledgerClosedAt).toISOString(),
     };
   }
 

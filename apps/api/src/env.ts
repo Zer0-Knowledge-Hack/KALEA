@@ -112,6 +112,16 @@ function trustedProxies(): number {
   return n;
 }
 
+/** A timeout in seconds, within the bounds both escrow contracts accept: 60 seconds to 7 days. */
+function timeoutSecs(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 60 || n > 604_800)
+    throw new Error(`${name}: expected a whole number of seconds from 60 to 604800`);
+  return n;
+}
+
 const MIN_JWT_SECRET_LENGTH = 32;
 
 /**
@@ -142,6 +152,8 @@ export const env = {
   stellarNetwork: network,
   defaultChain: enabledChains[0],
   chainRegistry,
+  paymentTimeoutSecs: timeoutSecs('PAYMENT_TIMEOUT_SECS', 5 * 60),
+  confirmationTimeoutSecs: timeoutSecs('CONFIRMATION_TIMEOUT_SECS', 15 * 60),
   // Dev fallback rotates on restart; set JWT_SECRET in .env for stable sessions.
   jwtSecret: new TextEncoder().encode(jwtSecret()),
   /** Raw keys are hashed here and never kept in memory. Unset means no integrator can authenticate. */

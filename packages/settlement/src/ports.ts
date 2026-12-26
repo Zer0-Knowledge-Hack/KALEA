@@ -71,6 +71,8 @@ export interface SettlementEvent {
   externalRef: string;
   /** The status the order reaches; apply it only through `canTransition()`. */
   status: Exclude<OrderStatus, 'created'>;
+  /** ISO 8601 time at which the network recorded it. */
+  at: string;
 }
 
 export type Unsubscribe = () => void;

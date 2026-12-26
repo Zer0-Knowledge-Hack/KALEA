@@ -140,7 +140,12 @@ function memoryCursor(initial: string | null = null) {
 }
 
 async function reader(
-  options: { cursor?: CursorStore; oldestLedger?: number; pollIntervalMs?: number } = {},
+  options: {
+    cursor?: CursorStore;
+    oldestLedger?: number;
+    pollIntervalMs?: number;
+    onError?: (error: unknown) => void;
+  } = {},
 ) {
   const rpc = await fakeRpc(options);
   const errors: unknown[] = [];
@@ -150,7 +155,10 @@ async function reader(
     escrowContractId: recorded.contractId,
     cursor: options.cursor ?? memoryCursor(),
     pollIntervalMs: options.pollIntervalMs ?? 5,
-    onError: (error) => errors.push(error),
+    onError: (error) => {
+      errors.push(error);
+      options.onError?.(error);
+    },
   });
   /** Watches until the test ends. */
   const watch = (handler: (event: SettlementEvent) => Promise<void>) => {
@@ -286,6 +294,7 @@ describe('watch', () => {
       escrow: ref(0),
       externalRef: 'f2cf9d1c7104d3a1ce779d285e94303db023f2bb0a18ce811300f5ee9e764b09',
       status: 'escrow_locked',
+      at: '2026-12-25T17:19:44.000Z',
     });
     for (const event of events)
       expect(event.externalRef).toBe((await port.getEscrow(event.escrow))?.externalRef);
@@ -355,6 +364,37 @@ describe('watch', () => {
       fromLedger: recorded.events[0]!.ledger,
       toLedger: oldestLedger,
     });
+  });
+
+  it('keeps watching when the error callback throws', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { watch, state } = await reader({
+      onError: () => {
+        throw new Error('broken callback');
+      },
+    });
+    state.failNext = 3;
+    const events: SettlementEvent[] = [];
+    watch(async (event) => void events.push(event));
+    await vi.waitFor(() => expect(events).toHaveLength(TOTAL));
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('continues after a history gap when the error callback throws', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const oldestLedger = recorded.events.at(-1)!.ledger;
+    const { watch } = await reader({
+      cursor: memoryCursor(recorded.events[0]!.id),
+      oldestLedger,
+      onError: () => {
+        throw new Error('broken callback');
+      },
+    });
+    const events: SettlementEvent[] = [];
+    watch(async (event) => void events.push(event));
+    await vi.waitFor(() => expect(events.length).toBeGreaterThan(0));
+    logged.mockRestore();
   });
 
   it('recovers when the RPC fails for a while', async () => {

@@ -1,4 +1,5 @@
 import { USDC_DECIMALS, isTerminalStatus, roundTo, type Order } from '@kalea/shared';
+import { externalRefOf } from '../escrow-terms.js';
 import type {
   CreditEntry,
   EventKey,
@@ -111,6 +112,8 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
         put((s) => s.orders, order.id, order);
       },
       byQuote: async (quoteId) => copy(byQuote(quoteId)),
+      byExternalRef: async (ref) =>
+        copy([...read().orders.values()].find((o) => externalRefOf(o.id) === ref)),
       byIntegrator: async (id) =>
         copy([...read().orders.values()].filter((o) => o.integratorId === id)),
       byMerchant: async (id) =>
