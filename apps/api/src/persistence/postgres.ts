@@ -111,6 +111,11 @@ function repositoriesOf(sql: Sql): Repositories {
         (await data('SELECT data FROM orders WHERE quote_id = $1', [quoteId]))[0],
       byExternalRef: async (ref) =>
         (await data('SELECT data FROM orders WHERE external_ref = $1', [ref]))[0],
+      open: (chain) =>
+        data(
+          `SELECT data FROM orders WHERE data->>'chain' = $1 AND NOT (status = ANY($2)) ORDER BY position`,
+          [chain, CLOSED],
+        ),
       byIntegrator: (id) =>
         data('SELECT data FROM orders WHERE integrator_id = $1 ORDER BY position', [id]),
       byMerchant: (id) =>

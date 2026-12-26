@@ -32,7 +32,7 @@ export type EventProblem = { event: SettlementEvent } & (
   | { reason: 'chain_disagrees'; orderId: string; onChain: OrderStatus }
   /** The order closed before this event, for example when a lock lands after a cancellation. */
   | { reason: 'order_closed'; orderId: string; status: OrderStatus }
-  /** An earlier event is missing. */
+  /** An earlier event is missing. Reconciling the open orders recovers it. */
   | { reason: 'invalid_transition'; orderId: string; status: OrderStatus }
 );
 
@@ -43,14 +43,21 @@ export interface EventProcessorConfig {
 }
 
 /** Whether an escrow that is now `current` has been in `status`: the chain can be ahead of the event. */
-const hasReached = (current: OrderStatus, status: OrderStatus): boolean =>
+export const hasReached = (current: OrderStatus, status: OrderStatus): boolean =>
   current === status || ORDER_TRANSITIONS[status].some((next) => hasReached(current, next));
 
 const sameAmount = (a: BaseAmount, b: BaseAmount) =>
   a.units === b.units && a.decimals === b.decimals;
 
-/** The terms of the lock that differ from the ones the order must have. */
-function mismatches(order: Order, escrow: EscrowState, lockedAt: string): string[] {
+/**
+ * The terms of the lock that differ from the ones the order must have. The escrow does not say when it was locked,
+ * so the caller checks the payment timeout.
+ */
+export function mismatches(
+  order: Order,
+  escrow: EscrowState,
+  isPaymentTimeout: (secs: number) => boolean,
+): string[] {
   let terms: LockEscrowInput;
   try {
     terms = escrowTermsOf(order);
@@ -58,7 +65,6 @@ function mismatches(order: Order, escrow: EscrowState, lockedAt: string): string
     // The order cannot have an escrow: it has no merchant account, or less than the contract minimum.
     return ['order'];
   }
-  const paymentTimeoutSecs = (Date.parse(escrow.paymentDeadline) - Date.parse(lockedAt)) / 1000;
   const equal = {
     externalRef: escrow.externalRef === terms.externalRef,
     depositor: escrow.depositor === terms.depositor,
@@ -67,13 +73,17 @@ function mismatches(order: Order, escrow: EscrowState, lockedAt: string): string
     recipientAmount: sameAmount(escrow.recipientAmount, terms.recipientAmount),
     reward: sameAmount(escrow.reward, terms.reward),
     insurance: sameAmount(escrow.insurance, terms.insurance),
-    paymentTimeoutSecs: paymentTimeoutSecs === terms.paymentTimeoutSecs,
+    paymentTimeoutSecs: isPaymentTimeout(terms.paymentTimeoutSecs),
     confirmationTimeoutSecs: escrow.confirmationTimeoutSecs === terms.confirmationTimeoutSecs,
   };
   return Object.entries(equal)
     .filter(([, same]) => !same)
     .map(([field]) => field);
 }
+
+/** Remembers an escrow with other terms, so that no later check accepts it. */
+export const rejectEscrow = (repos: Repositories, order: Order, escrowId: string): Promise<void> =>
+  repos.orders.save({ ...order, rejectedEscrowId: escrowId });
 
 async function apply(
   repos: Repositories,
@@ -92,10 +102,18 @@ async function apply(
 
   const lock = isLock ? { escrowId, paymentDeadline: escrow.paymentDeadline } : undefined;
   if (lock) {
-    const fields = mismatches(order, escrow, event.at);
-    if (fields.length > 0) return { reason: 'terms_mismatch', orderId, fields, event };
+    const window = Date.parse(escrow.paymentDeadline) - Date.parse(event.at);
+    const fields = mismatches(order, escrow, (secs) => window === secs * 1000);
+    if (fields.length > 0) {
+      // Anyone can lock with this reference, but only the order's depositor can use it up.
+      if (!fields.includes('depositor')) await rejectEscrow(repos, order, escrowId);
+      return { reason: 'terms_mismatch', orderId, fields, event };
+    }
   }
+  // Already there, or further along the same history when the order was reconciled before this event arrived.
   if (order.status === status) return undefined;
+  if (!lock && hasReached(order.status, status) && hasReached(escrow.status, order.status))
+    return undefined;
   if (isTerminalStatus(order.status)) {
     // The funds are in an escrow the order no longer expects: keep it, so that it can be expired.
     if (lock) await repos.orders.save({ ...order, ...lock });

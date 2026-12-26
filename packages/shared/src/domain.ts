@@ -331,6 +331,8 @@ export interface Order {
   paymentDeadline: string | null;
   /** Soroban escrow identifier; null until the escrow is created. */
   escrowId: string | null;
+  /** The escrow that used this order's reference with other terms. It is never accepted. Internal. */
+  rejectedEscrowId?: string;
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;

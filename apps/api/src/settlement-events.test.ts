@@ -12,6 +12,11 @@ import {
   cursorStoreOf,
   type EventProblem,
 } from './settlement-events.js';
+import {
+  reconcileOpenOrders,
+  startReconciliation,
+  type ReconciliationProblem,
+} from './settlement-reconciliation.js';
 import { END_USER, KEYS, T0, buyBo, setup } from './test-helpers.js';
 
 const CHAIN = 'stellar:testnet';
@@ -78,7 +83,44 @@ async function placed() {
     await process(event);
     return event;
   };
-  return { persistence, call, order, id: id as string, chain, problems, process, emit };
+  const reconciled: ReconciliationProblem[] = [];
+  const reads: string[] = [];
+  /** Checks the open orders against the chain, one hour after the lock unless told otherwise. */
+  const reconcile = (now = LOCKED_AT + 3_600_000) =>
+    reconcileOpenOrders({
+      persistence,
+      settlement: {
+        chain: CHAIN,
+        getEscrow: async (ref) => {
+          reads.push(ref.escrowId);
+          if (chain.error) throw chain.error;
+          return chain.escrow?.ref.escrowId === ref.escrowId ? chain.escrow : null;
+        },
+        findEscrow: async (depositor, externalRef) => {
+          reads.push(externalRef);
+          if (chain.error) throw chain.error;
+          const { escrow } = chain;
+          return escrow?.depositor === depositor && escrow.externalRef === externalRef
+            ? escrow
+            : null;
+        },
+      },
+      now: () => now,
+      report: (problem) => reconciled.push(problem),
+    });
+  return {
+    persistence,
+    call,
+    order,
+    id: id as string,
+    chain,
+    problems,
+    process,
+    emit,
+    reconcile,
+    reconciled,
+    reads,
+  };
 }
 
 describe('escrow events', () => {
@@ -283,17 +325,178 @@ describe('escrow events', () => {
   });
 });
 
+describe('reconciliation of open orders', () => {
+  const HOUR = LOCKED_AT + 3_600_000;
+
+  it.each(['escrow_locked', 'fiat_sent', 'disputed', 'released', 'cancelled', 'expired'] as const)(
+    'recovers an order whose events were all lost: %s',
+    async (status) => {
+      const { persistence, order, chain, reconcile, reconciled } = await placed();
+      chain.escrow = { ...chain.escrow!, status };
+      await reconcile();
+      await reconcile();
+      expect(await order()).toMatchObject({
+        status,
+        escrowId: 'C1:7',
+        paymentDeadline: iso(LOCKED_AT + 300_000),
+        updatedAt: iso(HOUR),
+      });
+      expect(await persistence.ledger.fees('int_wallet')).toHaveLength(
+        status === 'released' ? 1 : 0,
+      );
+      expect(reconciled).toEqual([]);
+    },
+  );
+
+  it('recovers the events lost after the lock, including a resolved dispute', async () => {
+    const { order, emit, chain, reconcile, reconciled } = await placed();
+    await emit('escrow_locked');
+    await emit('fiat_sent');
+    chain.escrow = { ...chain.escrow!, status: 'cancelled' };
+    await reconcile();
+    expect((await order()).status).toBe('cancelled');
+    expect(reconciled).toEqual([]);
+  });
+
+  it('lets the late events pass without a problem or a second settlement', async () => {
+    const { persistence, order, chain, emit, reconcile, problems } = await placed();
+    chain.escrow = { ...chain.escrow!, status: 'released' };
+    await reconcile();
+    for (const status of ['escrow_locked', 'fiat_sent', 'released'] as const)
+      await emit(status, { now: 'released' });
+    expect(await order()).toMatchObject({ status: 'released', updatedAt: iso(HOUR) });
+    expect(await persistence.ledger.fees('int_wallet')).toHaveLength(1);
+    expect(problems).toEqual([]);
+  });
+
+  it('still reports a payment marked on an order that the API had closed', async () => {
+    const { call, id, emit, problems } = await placed();
+    await call(`/v1/orders/${id}/cancel`, { method: 'POST', key: KEYS.wallet });
+    await emit('escrow_locked');
+    await emit('fiat_sent');
+    expect(problems.map((p) => p.reason)).toEqual(['order_closed', 'order_closed']);
+  });
+
+  it('changes nothing for an order without an escrow, or when the node is behind', async () => {
+    const { order, chain, emit, reconcile, reconciled } = await placed();
+    const { escrow } = chain;
+    chain.escrow = null;
+    await reconcile();
+    expect((await order()).status).toBe('created');
+    chain.escrow = escrow;
+    await emit('escrow_locked');
+    await emit('fiat_sent');
+    chain.escrow = { ...chain.escrow!, status: 'escrow_locked' };
+    await reconcile();
+    expect((await order()).status).toBe('fiat_sent');
+    expect(reconciled).toEqual([]);
+  });
+
+  it('never accepts an escrow whose lock was rejected', async () => {
+    const { order, call, id, chain, emit, reconcile, reconciled } = await placed();
+    // One second short: only the time of the lock event proves it.
+    chain.escrow = { ...chain.escrow!, paymentDeadline: iso(LOCKED_AT + 299_000) };
+    await emit('escrow_locked');
+    chain.escrow = { ...chain.escrow!, status: 'released' };
+    await reconcile();
+    expect(await order()).toMatchObject({ status: 'created', escrowId: null });
+    expect(reconciled).toEqual([]);
+    const view = (await (await call(`/v1/orders/${id}`, { key: KEYS.wallet })).json()).order;
+    expect(view).not.toHaveProperty('rejectedEscrowId');
+  });
+
+  it('rejects other terms, and a payment window that cannot be the one of the order', async () => {
+    const cases: [string, Partial<EscrowState>][] = [
+      ['recipientAmount', { recipientAmount: { units: 1n, decimals: 7 } }],
+      ['confirmationTimeoutSecs', { confirmationTimeoutSecs: 60 }],
+      ['paymentTimeoutSecs', { paymentDeadline: iso(T0 + 60_000) }],
+      ['paymentTimeoutSecs', { paymentDeadline: iso(HOUR + 86_400_000) }],
+    ];
+    for (const [field, change] of cases) {
+      const { order, id, chain, reconcile, reconciled } = await placed();
+      chain.escrow = { ...chain.escrow!, ...change };
+      await reconcile();
+      await reconcile();
+      expect(await order()).toMatchObject({ status: 'created', escrowId: null });
+      // Once: the rejected escrow is remembered.
+      expect(reconciled).toEqual([
+        { reason: 'terms_mismatch', orderId: id, escrowId: 'C1:7', fields: [field] },
+      ]);
+    }
+  });
+
+  it('continues with the other orders after one it cannot settle', async () => {
+    const { persistence, order, id, reads, reconcile, reconciled } = await placed();
+    const first = await order();
+    // An escrow of an earlier deployment of the contract.
+    await persistence.orders.save({ ...first, escrowId: 'old:1', status: 'escrow_locked' });
+    await persistence.orders.save({ ...first, id: 'ord_next', quoteId: 'qte_next' });
+    await reconcile();
+    expect(reconciled).toEqual([{ reason: 'escrow_missing', orderId: id, escrowId: 'old:1' }]);
+    expect(reads).toEqual(['old:1', externalRefOf('ord_next')]);
+  });
+
+  it('reports a chain that cannot be read and changes nothing', async () => {
+    const { order, id, chain, reconcile, reconciled } = await placed();
+    chain.error = new Error('RPC down');
+    await reconcile();
+    expect((await order()).status).toBe('created');
+    expect(reconciled).toEqual([{ reason: 'unreadable', orderId: id, error: chain.error }]);
+  });
+
+  it('runs at once and then on every interval, never two at a time, until stopped', async () => {
+    let running = 0;
+    let peak = 0;
+    let runs = 0;
+    const errors: unknown[] = [];
+    const job = startReconciliation({
+      run: async () => {
+        peak = Math.max(peak, ++running);
+        runs++;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        running--;
+        if (runs === 2) throw new Error('storage down');
+      },
+      intervalMs: 5,
+      onError: (error) => {
+        errors.push(error);
+        throw new Error('broken callback');
+      },
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    job.trigger();
+    job.trigger();
+    await vi.waitFor(() => expect(runs).toBeGreaterThan(4));
+    job.stop();
+    const stopped = runs;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(runs).toBe(stopped);
+    expect(peak).toBe(1);
+    expect(errors).toHaveLength(1);
+    logged.mockRestore();
+  });
+
+  it('runs again without waiting for the interval when events were lost', async () => {
+    let runs = 0;
+    const job = startReconciliation({ run: async () => void runs++, intervalMs: 60_000 });
+    cleanups.push(job.stop);
+    await vi.waitFor(() => expect(runs).toBe(1));
+    job.trigger();
+    await vi.waitFor(() => expect(runs).toBe(2));
+  });
+});
+
 describe('recorded testnet run', () => {
   /** Recorded orders 0 to 5: how each one ended. */
   const OUTCOMES = ['released', 'cancelled', 'expired', 'released', 'cancelled', 'released'];
 
-  it('replays the escrows of testnet through the Stellar reader and resumes after a restart', async () => {
+  /** The recorded escrows and an order for each one, still `created`. */
+  async function recordedOrders() {
     const recorded = await recordedTestnetRpc();
     cleanups.push(recorded.close);
     const persistence = createMemoryPersistence(
       seedOf({ integratorKeys: [], merchantAccounts: [] }),
     );
-    const problems: EventProblem[] = [];
     const errors: unknown[] = [];
     const reader = createStellarSettlementReader({
       chain: CHAIN,
@@ -340,9 +543,22 @@ describe('recorded testnet run', () => {
         paymentDeadline: null,
         escrowId: null,
         status: 'created',
+        createdAt: iso(Date.parse(escrow.paymentDeadline) - (n === 2 ? 60_000 : 3_600_000)),
       } as Order);
     }
 
+    const statuses = async () =>
+      Promise.all(OUTCOMES.map(async (_, n) => (await persistence.orders.get(`ord_${n}`))!.status));
+
+    /** The recorded reference behind the one derived from an order id. */
+    const original = (externalRef: string) =>
+      [...ids].find(([, id]) => externalRefOf(id) === externalRef)![0];
+    return { reader, persistence, errors, statuses, translate, original };
+  }
+
+  it('replays the escrows of testnet through the Stellar reader and resumes after a restart', async () => {
+    const { reader, persistence, errors, statuses, translate } = await recordedOrders();
+    const problems: EventProblem[] = [];
     const process = createEscrowEventProcessor({
       persistence,
       settlement: {
@@ -353,9 +569,6 @@ describe('recorded testnet run', () => {
       },
       report: (problem) => problems.push(problem),
     });
-    const statuses = async () =>
-      Promise.all(OUTCOMES.map(async (_, n) => (await persistence.orders.get(`ord_${n}`))!.status));
-
     // The first run stops halfway, as a restart does; the second one continues from the stored cursor.
     let handled = 0;
     const stop = reader.watch(async (event) => {
@@ -378,5 +591,25 @@ describe('recorded testnet run', () => {
     expect(seen.length).toBeLessThan(18);
     expect(problems).toEqual([]);
     expect(await persistence.ledger.fees('int_wallet')).toHaveLength(3);
+  });
+
+  it('recovers the escrows of testnet without any event', async () => {
+    const { reader, persistence, statuses, translate, original } = await recordedOrders();
+    const problems: ReconciliationProblem[] = [];
+    await reconcileOpenOrders({
+      persistence,
+      settlement: {
+        chain: CHAIN,
+        getEscrow: reader.getEscrow,
+        findEscrow: async (depositor, externalRef) => {
+          const escrow = await reader.findEscrow(depositor, original(externalRef));
+          return escrow && translate(escrow);
+        },
+      },
+      report: (problem) => problems.push(problem),
+    });
+    expect(await statuses()).toEqual(OUTCOMES);
+    expect(await persistence.ledger.fees('int_wallet')).toHaveLength(3);
+    expect(problems).toEqual([]);
   });
 });
