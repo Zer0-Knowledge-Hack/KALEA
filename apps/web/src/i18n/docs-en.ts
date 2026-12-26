@@ -716,7 +716,7 @@ export const docsEn = {
           ],
           [
             'Fee sponsorship',
-            'A relayer pays network fees through Stellar fee-bump transactions and a sponsored Solana fee payer.',
+            'A fee sponsor pays network fees: as the transaction source on Stellar and as the fee payer on Solana.',
             'planned',
           ],
           ['Persistence', 'A database instead of memory.', 'planned'],
