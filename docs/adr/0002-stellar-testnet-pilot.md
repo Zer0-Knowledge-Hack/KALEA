@@ -33,7 +33,7 @@ The pilot runs on Stellar only. That is a configuration choice (`KALEA_CHAINS=st
 
 - The order stores it as a CAIP-10 `AccountRef` on `Order.chain`, fixed like the amounts. On a buy it is the recipient; on a sell it is the depositor.
 - The merchant side is the account linked to the merchant for that chain.
-- `WalletAuthPort.isValidAccount` checks the format. `SettlementPort` gains one domain operation that reports whether an account can receive the order's USDC (a trustline on Stellar, a token account on Solana).
+- `WalletAuthPort.isValidAccount` checks the format. `SettlementPort` gains one domain operation that reports whether an account can receive the order's USDC (a trustline on Stellar, a token account on Solana). The API runs this check at order creation and again right before building `lock`, because the receiving setup can be removed in between.
 - Kalea still holds no end-user key.
 
 ### 3. Build, authorize, submit
@@ -42,7 +42,7 @@ The pilot runs on Stellar only. That is a configuration choice (`KALEA_CHAINS=st
 2. The API checks that the caller's role may take that action and builds it through `SettlementPort`, with the fee sponsor paying.
 3. The owner authorizes it in their wallet (`WalletPort`): the merchant in the web dashboard, the end user in the integrator's app. What the wallet signs is adapter-encoded and covers the action and its arguments, not the chain state it was built against.
 4. The caller returns the authorization. The API accepts it only if it covers exactly the invocation it built for that order and action, and nothing that spends from the sponsor's account.
-5. The adapter rebuilds the transaction against current state, adds the sponsor's signature and submits it. If it fails because the state moved, the adapter rebuilds and resubmits with the same authorization while it is valid; after that the owner signs again.
+5. The adapter rebuilds the transaction against current state, adds the sponsor's signature and submits it. The API enforces a short validity window on every authorization (60 seconds for the pilot, as in the x402 Stellar example) and rejects any authorization that expires later. If submission fails because the state moved, the adapter rebuilds and resubmits with the same authorization only while it is still valid; after that the owner signs again. While a `cancel` authorization can still land, the order tells the payer not to pay.
 6. The order status changes only when the finalized event is observed and reconciled (ADR 0001 section 7). Submitting a transaction changes no status.
 
 `resolve` needs two of the arbiter's three signatures on one authorization. The API submits it only when both are present; how the pilot collects them is an operator tool, not part of the integrator API.
@@ -56,6 +56,10 @@ The simulated escrow moves behind `SettlementPort` as an in-memory adapter, for 
 ### 5. Timers belong to the API, funds belong to the escrow
 
 The API expires `created` orders after `lock_timeout` (nothing is on-chain yet). After a lock, it builds and submits the permissionless transactions (`expire`, and `dispute` after the confirmation timeout) and follows the resulting events.
+
+- A `lock` authorization expires before `lock_timeout`, and the API does not close a `created` order while a `lock` is in flight until its result is known.
+- If the watcher still observes a `lock` for an already closed order (for example, submitted directly without the API), the API keeps the order closed, asks nobody to pay, and submits `expire` after the payment deadline so the depositor is refunded.
+- Because `mark_paid` is rejected after the payment deadline and anyone can submit `expire`, the API stops showing payment details shortly before the payment deadline so the payer has a margin to mark the payment. Handling a payment that is not marked in time (#99) must be decided before real funds.
 
 ### 6. Fee sponsor for the pilot
 
@@ -78,7 +82,7 @@ On Stellar, the sponsor is the source account of the transaction, and the owner 
 1. Specification and testnet redeploy: #63, #101.
 2. Persistence (section 1).
 3. Order accounts (section 2) and the Stellar settlement adapter with its watcher (#64).
-4. Transaction endpoints and merchant signing (section 3).
+4. Transaction endpoints and merchant signing (section 3). Verify early in #113 that Freighter can sign only the authorization entry, since the whole flow depends on it.
 5. Onboarding, timers and disputes.
 6. Hosted environment and an end-to-end pilot run.
 
