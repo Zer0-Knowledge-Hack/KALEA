@@ -12,11 +12,7 @@ import {
   cursorStoreOf,
   type EventProblem,
 } from './settlement-events.js';
-import {
-  reconcileOpenOrders,
-  startReconciliation,
-  type ReconciliationProblem,
-} from './settlement-reconciliation.js';
+import { reconcileOpenOrders, type ReconciliationProblem } from './settlement-reconciliation.js';
 import { END_USER, KEYS, T0, buyBo, setup } from './test-helpers.js';
 
 const CHAIN = 'stellar:testnet';
@@ -546,47 +542,6 @@ describe('reconciliation of open orders', () => {
     await reconcile();
     expect((await order()).status).toBe('created');
     expect(reconciled).toEqual([{ reason: 'unreadable', orderId: id, error: chain.error }]);
-  });
-
-  it('runs at once and then on every interval, never two at a time, until stopped', async () => {
-    let running = 0;
-    let peak = 0;
-    let runs = 0;
-    const errors: unknown[] = [];
-    const job = startReconciliation({
-      run: async () => {
-        peak = Math.max(peak, ++running);
-        runs++;
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        running--;
-        if (runs === 2) throw new Error('storage down');
-      },
-      intervalMs: 5,
-      onError: (error) => {
-        errors.push(error);
-        throw new Error('broken callback');
-      },
-    });
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    job.trigger();
-    job.trigger();
-    await vi.waitFor(() => expect(runs).toBeGreaterThan(4));
-    job.stop();
-    const stopped = runs;
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(runs).toBe(stopped);
-    expect(peak).toBe(1);
-    expect(errors).toHaveLength(1);
-    logged.mockRestore();
-  });
-
-  it('runs again without waiting for the interval when events were lost', async () => {
-    let runs = 0;
-    const job = startReconciliation({ run: async () => void runs++, intervalMs: 60_000 });
-    cleanups.push(job.stop);
-    await vi.waitFor(() => expect(runs).toBe(1));
-    job.trigger();
-    await vi.waitFor(() => expect(runs).toBe(2));
   });
 });
 

@@ -82,7 +82,8 @@ async function catchUp(
 }
 
 /**
- * Checks every open order of the network once. A problem with one order never stops the others. It rejects only when
+ * Checks every open order of the network once. The caller schedules it, and runs it again after an
+ * `EventHistoryGapError`. A problem with one order never stops the others. It rejects only when
  * the storage fails. It can run beside the watcher: both apply a transition only from the status the order has.
  */
 export async function reconcileOpenOrders({
@@ -137,57 +138,4 @@ export async function reconcileOpenOrders({
     });
     if (problem) report(problem);
   }
-}
-
-export interface ReconciliationJob {
-  /** Runs as soon as possible instead of waiting for the interval, for example after an `EventHistoryGapError`. */
-  trigger(): void;
-  stop(): void;
-}
-
-/** Runs at once and then `intervalMs` after each run ends, so two runs never overlap. */
-export function startReconciliation({
-  run,
-  intervalMs,
-  onError = (error) => console.warn('Order reconciliation:', error),
-}: {
-  run: () => Promise<void>;
-  intervalMs: number;
-  onError?: (error: unknown) => void;
-}): ReconciliationJob {
-  let stopped = false;
-  let running = false;
-  let again = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const loop = async () => {
-    running = true;
-    again = false;
-    try {
-      await run();
-    } catch (error) {
-      try {
-        onError(error);
-      } catch (failure) {
-        console.error('Order reconciliation: onError threw', failure, 'while reporting', error);
-      }
-    }
-    running = false;
-    if (!stopped) timer = setTimeout(loop, again ? 0 : intervalMs);
-  };
-  void loop();
-
-  return {
-    trigger() {
-      if (stopped) return;
-      again = true;
-      if (running) return;
-      clearTimeout(timer);
-      void loop();
-    },
-    stop() {
-      stopped = true;
-      clearTimeout(timer);
-    },
-  };
 }
