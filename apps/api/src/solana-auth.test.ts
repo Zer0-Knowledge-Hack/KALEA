@@ -77,6 +77,14 @@ describe('Solana message sign-in', () => {
     expect(res.status).toBe(401);
   });
 
+  it('gives one session when the same challenge is exchanged concurrently', async () => {
+    const { wallet, challenge, exchange } = solanaSetup();
+    const { message, challenge: ch } = await challenge();
+    const signature = signMessage(message, wallet.privateKey);
+    const results = await Promise.all(Array.from({ length: 3 }, () => exchange(ch, signature)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401, 401]);
+  });
+
   it('makes a challenge single use once it produced a session', async () => {
     const { wallet, challenge, exchange } = solanaSetup();
     const first = await challenge();
