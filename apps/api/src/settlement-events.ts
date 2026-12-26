@@ -2,7 +2,13 @@
  * Applies the escrow events of a network to the orders (ADR 0001 decision 7). An event only announces a change: the
  * order moves when the escrow read from the chain is the one the order must have and agrees with the event.
  */
-import type { CursorStore, EscrowState, SettlementEvent, SettlementPort } from '@kalea/settlement';
+import type {
+  CursorStore,
+  EscrowState,
+  LockEscrowInput,
+  SettlementEvent,
+  SettlementPort,
+} from '@kalea/settlement';
 import {
   ORDER_TRANSITIONS,
   canTransition,
@@ -45,9 +51,13 @@ const sameAmount = (a: BaseAmount, b: BaseAmount) =>
 
 /** The terms of the lock that differ from the ones the order must have. */
 function mismatches(order: Order, escrow: EscrowState, lockedAt: string): string[] {
-  // An order without a merchant account was not created to settle on-chain.
-  if (!order.merchantAccount) return ['merchant'];
-  const terms = escrowTermsOf(order);
+  let terms: LockEscrowInput;
+  try {
+    terms = escrowTermsOf(order);
+  } catch {
+    // The order cannot have an escrow: it has no merchant account, or less than the contract minimum.
+    return ['order'];
+  }
   const paymentTimeoutSecs = (Date.parse(escrow.paymentDeadline) - Date.parse(lockedAt)) / 1000;
   const equal = {
     externalRef: escrow.externalRef === terms.externalRef,
@@ -122,6 +132,9 @@ export function createEscrowEventProcessor({
     const known = await persistence.orders.byExternalRef(externalRef);
     const escrow = known && (await settlement.getEscrow(event.escrow));
     if (known && !escrow) throw new Error(`Escrow ${event.escrow.escrowId} is not available yet`);
+    // Events are final and an escrow only moves forward, so an earlier status comes from a node that is behind.
+    if (escrow && escrow.status !== event.status && hasReached(event.status, escrow.status))
+      throw new Error(`The state of escrow ${event.escrow.escrowId} is behind its event`);
 
     const problem = await persistence.transaction<EventProblem | undefined>(async (repos) => {
       if (!(await repos.chainEvents.markApplied(key))) return undefined;

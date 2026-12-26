@@ -138,12 +138,35 @@ describe('escrow events', () => {
     expect(problems).toEqual([]);
   });
 
-  it('ignores an event the chain does not agree with', async () => {
+  it('ignores an event that contradicts the chain', async () => {
     const { order, emit, problems } = await placed();
     await emit('escrow_locked');
-    await emit('released', { now: 'fiat_sent' });
+    await emit('fiat_sent', { now: 'expired' });
     expect((await order()).status).toBe('escrow_locked');
-    expect(problems).toMatchObject([{ reason: 'chain_disagrees' }]);
+    expect(problems).toMatchObject([{ reason: 'chain_disagrees', onChain: 'expired' }]);
+  });
+
+  it('retries an event while the node that answers is behind it', async () => {
+    const { order, chain, emit, process, problems } = await placed();
+    const locked = await emit('escrow_locked');
+    const sent = { ...locked, eventIndex: 9, status: 'fiat_sent' } as const;
+    await expect(process(sent)).rejects.toThrow('behind');
+    chain.escrow = { ...chain.escrow!, status: 'fiat_sent' };
+    await process(sent);
+    expect((await order()).status).toBe('fiat_sent');
+    expect(problems).toEqual([]);
+  });
+
+  it('reports an order that cannot have an escrow instead of failing on every retry', async () => {
+    const { persistence, order, emit, problems } = await placed();
+    const stored = await order();
+    await persistence.orders.save({
+      ...stored,
+      breakdown: { ...stored.breakdown, recipientUsdc: 0.5 },
+    });
+    await emit('escrow_locked');
+    expect((await order()).status).toBe('created');
+    expect(problems).toMatchObject([{ reason: 'terms_mismatch', fields: ['order'] }]);
   });
 
   const other = account();
