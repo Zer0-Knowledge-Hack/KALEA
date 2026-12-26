@@ -97,8 +97,9 @@ export function sorobanLastPrice(options: {
     allowHttp: options.rpcUrl.startsWith('http://'),
     timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   });
-  const source = new Account(Keypair.random().publicKey(), '0');
   return async (oracle, symbol) => {
+    // Made per read: Workers forbid generating random values while the module loads.
+    const source = new Account(Keypair.random().publicKey(), '0');
     const asset = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Other'), xdr.ScVal.scvSymbol(symbol)]);
     const tx = new TransactionBuilder(source, {
       fee: BASE_FEE,

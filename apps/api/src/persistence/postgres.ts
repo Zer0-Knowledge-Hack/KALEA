@@ -237,6 +237,11 @@ function repositoriesOf(sql: Sql): Repositories {
 /** Durable adapter. Applies pending migrations before it is returned. */
 export async function createPostgresPersistence(database: Database): Promise<Persistence> {
   await migrate(database);
+  return postgresPersistence(database);
+}
+
+/** The adapter over an already migrated database, for runtimes that migrate at deploy time. */
+export function postgresPersistence(database: Database): Persistence {
   const transaction = <T>(work: (sql: Sql) => Promise<T>) =>
     database.transaction(async (sql) => {
       await sql.query(WRITE_LOCK);

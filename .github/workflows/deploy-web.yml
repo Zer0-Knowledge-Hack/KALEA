@@ -54,10 +54,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build
         env:
-          # No API is hosted yet. A same-origin path makes the quote widget fall back to its
-          # local demo pricing; the default (localhost) would make browsers ask for local
-          # network access.
-          PUBLIC_API_URL: /api
+          # The hosted API, a variable of the `production` environment (docs/deployment.md).
+          # Unset, a same-origin path makes the quote widget fall back to its local demo pricing;
+          # the default (localhost) would make browsers ask for local network access.
+          PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL || '/api' }}
         run: pnpm --filter @kalea/web build
       - name: Compare with the published site
         id: compare

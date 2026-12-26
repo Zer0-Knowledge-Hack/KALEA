@@ -226,6 +226,7 @@ All prices and offers in the current code are demo data on testnet.
 - [Business model](docs/business-model.md)
 - [Architecture](docs/architecture.md)
 - [Order lifecycle](docs/order-lifecycle.md)
+- [Testnet pilot deployment](docs/deployment.md)
 - [Solana tooling research](docs/solana-research.md)
 - [CoinGecko hackathon submission](docs/hackathon/coingecko-long-tail.md)
 - [Stellar "Build Your Bridge" hackathon record](docs/hackathon/stellar-build-your-bridge.md)
