@@ -130,6 +130,10 @@ importers:
       '@stellar/stellar-sdk':
         specifier: ^17.4.0
         version: 17.4.0
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
 
   packages/rates-reflector:
     dependencies:

@@ -1,0 +1,299 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Networks, TransactionBuilder, scValToNative, type Operation } from '@stellar/stellar-sdk';
+import type { CursorStore, SettlementEvent } from '@kalea/settlement';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EventHistoryGapError, createStellarSettlementReader } from './index';
+// Raw RPC answers of the testnet escrow recorded in contracts/stellar/deployments/testnet.md, captured 2026-12-26.
+import recorded from './fixtures/testnet-escrow.json';
+
+const CHAIN = 'stellar:testnet';
+const MERCHANT = 'stellar:testnet:GB4SR75Q5Q6BPW6ZBOFWPCMCHUDN3FY2L2KPV3ANUZ5SD63FIVPFPMVR';
+const USER = 'stellar:testnet:GBDQ3IJVB5IS5TNGFC4Q3KNRMVLHHLZMBEVD35SSX4EIZY5WP5I2FCR4';
+const ref = (id: number | string) =>
+  ({
+    chain: CHAIN,
+    escrowId: `${recorded.contractId}:${id}`,
+  }) as const;
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const position = (ledger: number) => `${String(BigInt(ledger) << 32n).padStart(19, '0')}`;
+/** The cursor the RPC answers once it has read everything up to and including `ledger`. */
+const endOf = (ledger: number) =>
+  `${String((BigInt(ledger + 1) << 32n) - 1n).padStart(19, '0')}-4294967295`;
+const LATEST = recorded.events.at(-1)!.ledger + 100;
+
+/** An RPC server that answers from the recorded data, so the real SDK does the parsing. */
+async function fakeRpc(overrides: { oldestLedger?: number } = {}) {
+  const state = {
+    events: recorded.events,
+    oldestLedger: overrides.oldestLedger ?? recorded.events[0]!.ledger - 100,
+    orders: recorded.orders as Record<string, string | null>,
+    failNext: 0,
+    pageSize: 100,
+  };
+  const answer = (method: string, params: any) => {
+    const history = { latestLedger: LATEST, oldestLedger: state.oldestLedger };
+    if (method === 'getHealth') return { result: { status: 'healthy', ...history } };
+    if (method === 'getEvents') {
+      const { cursor } = params.pagination;
+      const limit = Math.min(params.pagination.limit, state.pageSize);
+      const start = cursor ? Number(BigInt(cursor.split('-')[0]) >> 32n) : params.startLedger;
+      if (start < state.oldestLedger || start > LATEST)
+        return { error: { code: -32600, message: 'startLedger must be within the ledger range' } };
+      const from = cursor ?? position(start);
+      const events = state.events.filter((e) => e.id > from).slice(0, limit);
+      const next = events.length === limit ? events.at(-1)!.id : endOf(LATEST);
+      return { result: { events, cursor: next, ...history } };
+    }
+    if (method === 'simulateTransaction') {
+      const tx = TransactionBuilder.fromXDR(params.transaction, Networks.TESTNET);
+      const { func } = tx.operations[0] as Operation.InvokeHostFunction;
+      const call = (func as any).invokeContract;
+      const args = typeof call === 'function' ? call.call(func).args() : call.args;
+      const xdr = state.orders[String(scValToNative(args[0]))];
+      if (!xdr)
+        return { result: { error: 'HostError: Error(Contract, #5)', events: [], ...history } };
+      return {
+        result: {
+          transactionData: '',
+          minResourceFee: '1',
+          results: [{ auth: [], xdr }],
+          ...history,
+        },
+      };
+    }
+    throw new Error(`Unexpected ${method}`);
+  };
+  const server: Server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      if (state.failNext > 0) {
+        state.failNext--;
+        res.writeHead(503).end();
+        return;
+      }
+      const { id, method, params } = JSON.parse(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id, ...answer(method, params) }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanups.push(() => new Promise((resolve) => server.close(resolve)));
+  return { state, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+function memoryCursor(initial: string | null = null) {
+  const store = {
+    value: initial,
+    load: async () => store.value,
+    save: async (cursor: string) => void (store.value = cursor),
+  };
+  return store satisfies CursorStore;
+}
+
+async function reader(
+  options: { cursor?: CursorStore; oldestLedger?: number; pollIntervalMs?: number } = {},
+) {
+  const rpc = await fakeRpc(options);
+  const errors: unknown[] = [];
+  const port = createStellarSettlementReader({
+    chain: CHAIN,
+    rpcUrl: rpc.url,
+    escrowContractId: recorded.contractId,
+    cursor: options.cursor ?? memoryCursor(),
+    pollIntervalMs: options.pollIntervalMs ?? 5,
+    onError: (error) => errors.push(error),
+  });
+  /** Watches until the test ends. */
+  const watch = (handler: (event: SettlementEvent) => Promise<void>) => {
+    const stop = port.watch(handler);
+    cleanups.push(stop);
+    return stop;
+  };
+  return { ...rpc, port, errors, watch };
+}
+
+const statuses = (events: SettlementEvent[]) =>
+  events.map((e) => `${e.escrow.escrowId.split(':')[1]} ${e.status}`);
+/** Orders 0 to 5 of the recorded run; resolutions add no status of their own. */
+const HISTORY = [
+  ['0 escrow_locked', '0 fiat_sent', '0 released'],
+  ['1 escrow_locked', '1 cancelled'],
+  ['2 escrow_locked', '2 expired'],
+  ['3 escrow_locked', '3 fiat_sent', '3 disputed', '3 released'],
+  ['4 escrow_locked', '4 fiat_sent', '4 disputed', '4 cancelled'],
+  ['5 escrow_locked', '5 fiat_sent', '5 released'],
+];
+const byOrder = (events: SettlementEvent[]) =>
+  HISTORY.map((_, id) => statuses(events).filter((s) => s.startsWith(`${id} `)));
+const TOTAL = HISTORY.flat().length;
+
+describe('getEscrow', () => {
+  it('returns the parties, amounts and timeouts of a buy order', async () => {
+    const { port } = await reader();
+    const amount = (units: bigint) => ({ units, decimals: 7 });
+    expect(await port.getEscrow(ref(0))).toEqual({
+      ref: ref(0),
+      externalRef: 'f2cf9d1c7104d3a1ce779d285e94303db023f2bb0a18ce811300f5ee9e764b09',
+      status: 'released',
+      depositor: MERCHANT,
+      recipient: USER,
+      merchant: MERCHANT,
+      recipientAmount: amount(30_000_000n),
+      reward: amount(450_000n),
+      insurance: amount(30_000n),
+      paymentDeadline: expect.stringMatching(/^2026-12-25T.*Z$/),
+      confirmationTimeoutSecs: expect.any(Number),
+    });
+  });
+
+  it('returns the merchant as the recipient of a sell order', async () => {
+    const { port } = await reader();
+    expect(await port.getEscrow(ref(5))).toMatchObject({
+      depositor: USER,
+      recipient: MERCHANT,
+      merchant: MERCHANT,
+      recipientAmount: { units: 19_680_000n },
+    });
+  });
+
+  it('maps every final status', async () => {
+    const { port } = await reader();
+    const found = await Promise.all([1, 2, 3, 4].map((id) => port.getEscrow(ref(id))));
+    expect(found.map((e) => e?.status)).toEqual(['cancelled', 'expired', 'released', 'cancelled']);
+  });
+
+  it('returns null for an escrow that does not exist', async () => {
+    const { port } = await reader();
+    expect(await port.getEscrow(ref(6))).toBeNull();
+  });
+
+  it('fails, instead of answering null, when the RPC fails', async () => {
+    const { port, state } = await reader();
+    state.failNext = 1;
+    await expect(port.getEscrow(ref(0))).rejects.toThrow();
+  });
+
+  it('rejects a reference to another contract, another chain or no escrow', async () => {
+    const { port } = await reader();
+    const other = 'CBKPJ3FD7KN6OMY6LRAP7KYHFVOT5UPLTCRW4CQGBU7NC72JUKGUGD2Q:0';
+    await expect(port.getEscrow({ chain: CHAIN, escrowId: other })).rejects.toThrow(TypeError);
+    await expect(port.getEscrow({ ...ref(0), chain: 'stellar:pubnet' })).rejects.toThrow(TypeError);
+    for (const id of ['', '-1', '1.5', '0x1', String(2n ** 64n)])
+      await expect(port.getEscrow(ref(id))).rejects.toThrow(TypeError);
+  });
+});
+
+describe('watch', () => {
+  it('emits the recorded history once, in order, with the reference of each order', async () => {
+    const { port, watch, errors } = await reader();
+    const events: SettlementEvent[] = [];
+    watch(async (event) => void events.push(event));
+    await vi.waitFor(() => expect(events).toHaveLength(TOTAL));
+    await new Promise((resolve) => setTimeout(resolve, 40)); // several more polls
+    expect(events).toHaveLength(TOTAL);
+    expect(byOrder(events)).toEqual(HISTORY);
+    expect(events[0]).toEqual({
+      txHash: 'ae39466213d1f3fb374ea6e294d39f0d39a600f19bf0d594cb8dd0fc4c5cc3a9',
+      eventIndex: 1,
+      escrow: ref(0),
+      externalRef: 'f2cf9d1c7104d3a1ce779d285e94303db023f2bb0a18ce811300f5ee9e764b09',
+      status: 'escrow_locked',
+    });
+    for (const event of events)
+      expect(event.externalRef).toBe((await port.getEscrow(event.escrow))?.externalRef);
+    expect(new Set(events.map((e) => `${e.txHash}:${e.eventIndex}`)).size).toBe(TOTAL);
+    expect(errors).toEqual([]);
+  });
+
+  it('reads every page without waiting for the next poll', async () => {
+    const { port, state } = await reader({ pollIntervalMs: 60_000 });
+    state.pageSize = 3;
+    const events: SettlementEvent[] = [];
+    cleanups.push(port.watch(async (event) => void events.push(event)));
+    await vi.waitFor(() => expect(events).toHaveLength(TOTAL));
+    expect(byOrder(events)).toEqual(HISTORY);
+  });
+
+  it('retries a rejected event before any later one', async () => {
+    const { watch, errors } = await reader();
+    const events: SettlementEvent[] = [];
+    let failures = 2;
+    watch(async (event) => {
+      if (events.length === 4 && failures-- > 0) throw new Error('database down');
+      events.push(event);
+    });
+    await vi.waitFor(() => expect(events).toHaveLength(TOTAL));
+    expect(byOrder(events)).toEqual(HISTORY);
+    expect(errors).toHaveLength(2);
+  });
+
+  it('resumes after the last accepted event', async () => {
+    const cursor = memoryCursor();
+    const first = await reader({ cursor });
+    const before: SettlementEvent[] = [];
+    const stop = first.watch(async (event) => {
+      before.push(event);
+      if (before.length === 5) stop();
+    });
+    await vi.waitFor(() => expect(before).toHaveLength(5));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(before).toHaveLength(5);
+
+    const second = await reader({ cursor });
+    const after: SettlementEvent[] = [];
+    second.watch(async (event) => void after.push(event));
+    await vi.waitFor(() => expect(after).toHaveLength(TOTAL - 5));
+    expect(byOrder([...before, ...after])).toEqual(HISTORY);
+  });
+
+  it('moves the cursor forward while there are no events, so it stays inside the RPC history', async () => {
+    const cursor = memoryCursor(recorded.events.at(-1)!.id);
+    const { watch } = await reader({ cursor });
+    watch(async () => {});
+    await vi.waitFor(() => expect(cursor.value).toBe(endOf(LATEST)));
+  });
+
+  it('reports a cursor older than the RPC history and continues with what is left', async () => {
+    const oldestLedger = recorded.events.at(-1)!.ledger;
+    const kept = recorded.events.filter((e) => e.ledger >= oldestLedger).length;
+    const cursor = memoryCursor(recorded.events[0]!.id);
+    const { watch, errors } = await reader({ cursor, oldestLedger });
+    const events: SettlementEvent[] = [];
+    watch(async (event) => void events.push(event));
+    await vi.waitFor(() => expect(events).toHaveLength(kept));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(EventHistoryGapError);
+    expect(errors[0]).toMatchObject({
+      fromLedger: recorded.events[0]!.ledger,
+      toLedger: oldestLedger,
+    });
+  });
+
+  it('recovers when the RPC fails for a while', async () => {
+    const { watch, errors, state } = await reader();
+    state.failNext = 3;
+    const events: SettlementEvent[] = [];
+    watch(async (event) => void events.push(event));
+    await vi.waitFor(() => expect(events).toHaveLength(TOTAL));
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.some((e) => e instanceof EventHistoryGapError)).toBe(false);
+  });
+
+  it('does not emit an event whose escrow the RPC node does not have yet', async () => {
+    const { watch, errors, state } = await reader();
+    state.orders = {};
+    const events: SettlementEvent[] = [];
+    watch(async (event) => void events.push(event));
+    await vi.waitFor(() => expect(errors.length).toBeGreaterThan(0));
+    expect(events).toEqual([]);
+    state.orders = recorded.orders;
+    await vi.waitFor(() => expect(events).toHaveLength(TOTAL));
+  });
+});

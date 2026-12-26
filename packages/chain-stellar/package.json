@@ -17,5 +17,8 @@
     "@kalea/settlement": "workspace:*",
     "@kalea/shared": "workspace:*",
     "@stellar/stellar-sdk": "^17.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6"
   }
 }

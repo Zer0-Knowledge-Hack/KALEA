@@ -1,0 +1,175 @@
+import {
+  Account,
+  BASE_FEE,
+  Contract,
+  Keypair,
+  StrKey,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+} from '@stellar/stellar-sdk';
+import type {
+  CursorStore,
+  EscrowRef,
+  EscrowState,
+  SettlementEvent,
+  SettlementPort,
+} from '@kalea/settlement';
+import { CHAIN_USDC_DECIMALS, formatAccountRef } from '@kalea/shared';
+import { STELLAR_NETWORK_PASSPHRASE, type StellarChainId } from './auth';
+import { watchEscrowEvents } from './watch';
+
+/** The part of `SettlementPort` that reads the chain. Building and submitting transactions comes separately. */
+export type SettlementReader = Pick<SettlementPort, 'chain' | 'getEscrow' | 'watch'>;
+
+export interface StellarSettlementReaderConfig {
+  chain: StellarChainId;
+  rpcUrl: string;
+  /** The deployed `kalea-escrow` contract (`C...`). */
+  escrowContractId: string;
+  /** Where `watch` persists the position of the last event the handler accepted. */
+  cursor: CursorStore;
+  /** Delay between polls in `watch`. Default 5 s, about one ledger. */
+  pollIntervalMs?: number;
+  /** Per RPC request. Default 10 s. */
+  timeoutMs?: number;
+  /**
+   * Receives every error `watch` recovers from by polling again. On an `EventHistoryGapError` the caller has to
+   * reconcile its open orders through `getEscrow`, because events are missing.
+   */
+  onError?: (error: unknown) => void;
+}
+
+type EscrowStatus = EscrowState['status'];
+
+const STATUS: Readonly<Record<string, EscrowStatus>> = {
+  EscrowLocked: 'escrow_locked',
+  FiatSent: 'fiat_sent',
+  Disputed: 'disputed',
+  Released: 'released',
+  Cancelled: 'cancelled',
+  Expired: 'expired',
+};
+
+/** The contract's `Status`, a unit enum: `['EscrowLocked']` once decoded. */
+function statusOf(value: unknown): EscrowStatus {
+  const name = Array.isArray(value) ? String(value[0]) : '';
+  if (!Object.hasOwn(STATUS, name)) throw new Error(`Unknown escrow status: ${name}`);
+  return STATUS[name]!;
+}
+
+/**
+ * The escrow and status an event names, or null for events that change no order. `resolved` is one of those:
+ * the contract also emits the `released` or `refunded` event of that resolution.
+ */
+function transitionOf(event: rpc.Api.EventResponse): { id: bigint; status: EscrowStatus } | null {
+  const [name, id] = event.topic.map((topic) => scValToNative(topic));
+  switch (name) {
+    case 'locked':
+      return { id, status: 'escrow_locked' };
+    case 'fiat_sent':
+    case 'disputed':
+    case 'released':
+      return { id, status: name };
+    case 'refunded':
+      return { id, status: statusOf(scValToNative(event.value).status) };
+    default:
+      return null;
+  }
+}
+
+const MAX_U64 = 2n ** 64n - 1n;
+/** `OrderNotFound` in the escrow contract. */
+const ORDER_NOT_FOUND = /^HostError: Error\(Contract, #5\)/;
+
+/**
+ * Reads the escrow contract of one Stellar network. An `escrowId` is `<contract>:<id>`, because the contract
+ * numbers its orders from 0 and a new deployment would reuse the numbers.
+ */
+export function createStellarSettlementReader(
+  config: StellarSettlementReaderConfig,
+): SettlementReader {
+  const { chain, escrowContractId } = config;
+  if (!StrKey.isValidContract(escrowContractId))
+    throw new TypeError(`Invalid escrow contract: ${escrowContractId}`);
+  const server = new rpc.Server(config.rpcUrl, {
+    allowHttp: config.rpcUrl.startsWith('http://'),
+    timeout: config.timeoutMs ?? 10_000,
+  });
+  const contract = new Contract(escrowContractId);
+  const decimals = CHAIN_USDC_DECIMALS[chain];
+  const refOf = (id: bigint): EscrowRef => ({ chain, escrowId: `${escrowContractId}:${id}` });
+
+  function idOf(ref: EscrowRef): bigint {
+    const [contractId, id = '', ...rest] = ref.escrowId.split(':');
+    const valid = ref.chain === chain && contractId === escrowContractId && rest.length === 0;
+    if (!valid || !/^\d{1,20}$/.test(id) || BigInt(id) > MAX_U64)
+      throw new TypeError(`Not an escrow of ${escrowContractId} on ${chain}: ${ref.escrowId}`);
+    return BigInt(id);
+  }
+
+  async function read(id: bigint): Promise<EscrowState | null> {
+    // A simulated call signs and sends nothing, so any account can be its source.
+    const source = new Account(Keypair.random().publicKey(), '0');
+    const tx = new TransactionBuilder(source, {
+      fee: BASE_FEE,
+      networkPassphrase: STELLAR_NETWORK_PASSPHRASE[chain],
+    })
+      .addOperation(contract.call('get_order', nativeToScVal(id, { type: 'u64' })))
+      .setTimeout(30)
+      .build();
+    const result = await server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(result)) {
+      if (ORDER_NOT_FOUND.test(result.error)) return null;
+      throw new Error(`Could not read escrow ${id}: ${result.error}`);
+    }
+    if (!result.result) throw new Error(`Could not read escrow ${id}: empty result`);
+    const order = scValToNative(result.result.retval);
+    const amount = (units: bigint) => ({ units, decimals });
+    return {
+      ref: refOf(id),
+      externalRef: Buffer.from(order.external_ref).toString('hex'),
+      status: statusOf(order.status),
+      depositor: formatAccountRef(chain, order.depositor),
+      recipient: formatAccountRef(chain, order.recipient),
+      merchant: formatAccountRef(chain, order.merchant),
+      recipientAmount: amount(order.recipient_amount),
+      reward: amount(order.reward),
+      insurance: amount(order.insurance),
+      paymentDeadline: new Date(Number(order.payment_deadline) * 1000).toISOString(),
+      confirmationTimeoutSecs: Number(order.confirmation_timeout),
+    };
+  }
+
+  async function decode(event: rpc.Api.EventResponse): Promise<SettlementEvent | null> {
+    const transition = transitionOf(event);
+    if (!transition) return null;
+    // Only `locked` carries the external reference, so every event takes it from the escrow.
+    const escrow = await read(transition.id);
+    if (!escrow) throw new Error(`Escrow ${transition.id} is not available yet`);
+    return {
+      txHash: event.txHash,
+      // Event ids are `<position of the operation>-<index>`, and a contract transaction has one operation.
+      eventIndex: Number(event.id.split('-')[1]),
+      escrow: escrow.ref,
+      externalRef: escrow.externalRef,
+      status: transition.status,
+    };
+  }
+
+  return {
+    chain,
+    getEscrow: async (ref) => read(idOf(ref)),
+    watch: (handler) =>
+      watchEscrowEvents({
+        server,
+        contractId: escrowContractId,
+        cursor: config.cursor,
+        decode,
+        handler,
+        pollIntervalMs: config.pollIntervalMs ?? 5_000,
+        onError: config.onError ?? ((error) => console.warn('Stellar escrow watcher:', error)),
+      }),
+  };
+}

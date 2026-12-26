@@ -7,3 +7,9 @@ export {
   type StellarChainId,
   type StellarWalletAuthConfig,
 } from './auth';
+export {
+  createStellarSettlementReader,
+  type SettlementReader,
+  type StellarSettlementReaderConfig,
+} from './settlement';
+export { EventHistoryGapError } from './watch';
