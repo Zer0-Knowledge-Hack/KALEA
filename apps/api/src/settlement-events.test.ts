@@ -481,6 +481,18 @@ describe('reconciliation of open orders', () => {
     expect(problems.map((p) => p.reason)).toEqual(['order_closed', 'order_closed']);
   });
 
+  it.each(['fiat_sent', 'disputed'] as const)(
+    'reports %s on an order the API cancelled after its lock',
+    async (status) => {
+      const { call, id, order, emit, problems } = await placed();
+      await emit('escrow_locked');
+      await call(`/v1/orders/${id}/cancel`, { method: 'POST', key: KEYS.wallet });
+      await emit(status);
+      expect((await order()).status).toBe('cancelled');
+      expect(problems.map((p) => p.reason)).toEqual(['order_closed']);
+    },
+  );
+
   it('respects a change made to the order while the escrow was being read', async () => {
     const moved = await placed();
     moved.chain.onRead = async () =>

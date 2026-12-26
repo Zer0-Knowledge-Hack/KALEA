@@ -116,8 +116,13 @@ async function apply(
   }
   // Already there, or further along the same history when the order was reconciled before this event arrived.
   if (order.status === status) return undefined;
-  if (!lock && order.rejectedEscrowId !== escrowId && hasReached(order.status, status))
-    return undefined;
+  // A closed order counts only if its escrow closed the same way: the API can have cancelled it on its own.
+  const included =
+    !lock &&
+    order.rejectedEscrowId !== escrowId &&
+    hasReached(order.status, status) &&
+    (!isTerminalStatus(order.status) || hasReached(escrow.status, order.status));
+  if (included) return undefined;
   if (isTerminalStatus(order.status)) {
     // The funds are in an escrow the order no longer expects: keep it, so that it can be expired. The lock can be
     // older than the closing, so its time could move `updatedAt` back.
