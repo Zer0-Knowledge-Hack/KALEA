@@ -112,6 +112,20 @@ function trustedProxies(): number {
   return n;
 }
 
+export const DEFAULT_LOCK_TIMEOUT_SECONDS = 300;
+export const DEFAULT_PAYMENT_TIMEOUT_SECONDS = 300;
+export const DEFAULT_CONFIRMATION_TIMEOUT_SECONDS = 900;
+
+/** Parses a positive integer env var (in seconds), failing fast on malformed values. */
+export function positiveIntEnv(name: string, raw: string | undefined, fallback: number): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  const n = Number(trimmed);
+  if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(n) || n <= 0)
+    throw new Error(`${name}: expected a positive integer (seconds)`);
+  return n;
+}
+
 const MIN_JWT_SECRET_LENGTH = 32;
 
 /**
@@ -172,4 +186,22 @@ export const env = {
   demoData: demoData(),
   coingecko: coingeckoConfig(),
   reflector: reflectorConfig(),
+  /** Global order timeout thresholds (seconds). Defaults are for testnet pilot. */
+  timeouts: {
+    lockTimeoutSeconds: positiveIntEnv(
+      'LOCK_TIMEOUT_SECONDS',
+      process.env.LOCK_TIMEOUT_SECONDS,
+      DEFAULT_LOCK_TIMEOUT_SECONDS,
+    ),
+    paymentTimeoutSeconds: positiveIntEnv(
+      'PAYMENT_TIMEOUT_SECONDS',
+      process.env.PAYMENT_TIMEOUT_SECONDS,
+      DEFAULT_PAYMENT_TIMEOUT_SECONDS,
+    ),
+    confirmationTimeoutSeconds: positiveIntEnv(
+      'CONFIRMATION_TIMEOUT_SECONDS',
+      process.env.CONFIRMATION_TIMEOUT_SECONDS,
+      DEFAULT_CONFIRMATION_TIMEOUT_SECONDS,
+    ),
+  },
 };

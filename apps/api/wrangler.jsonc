@@ -17,6 +17,8 @@
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "1170", "simple": { "limit": 120, "period": 60 } },
   ],
+  // Run order timeouts every minute.
+  "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "NODE_ENV": "production",
     // The pilot runs on Stellar testnet only.

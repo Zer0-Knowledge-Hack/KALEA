@@ -45,13 +45,13 @@ stateDiagram-v2
 
 ## Timeouts (configurable parameters)
 
-| Parameter | Applies in | On expiry |
-| --- | --- | --- |
-| `lock_timeout` | `created` | `expired`, nothing to refund |
-| `payment_timeout` | `escrow_locked` | `expired`, USDC refunded to the depositor |
-| `confirmation_timeout` | `fiat_sent` | `disputed` (the escrow is never released or refunded automatically after fiat is marked sent) |
+| Parameter | Env var | Testnet default | Applies in | On expiry |
+| --- | --- | --- | --- | --- |
+| `lock_timeout` | `LOCK_TIMEOUT_SECONDS` | `300` (5 min) | `created` | `expired`, nothing to refund (reserved merchant capacity and integrator fee are released) |
+| `payment_timeout` | `PAYMENT_TIMEOUT_SECONDS` | `300` (5 min) | `escrow_locked` | `expired`, USDC refunded to the depositor |
+| `confirmation_timeout` | `CONFIRMATION_TIMEOUT_SECONDS` | `900` (15 min) | `fiat_sent` | `disputed` (the escrow is never released or refunded automatically after fiat is marked sent) |
 
-Values are set per country and rail. TODO (open decision): default values.
+All three env vars accept positive integers (in seconds) and are configured globally in the API. Per-country/rail overrides are deferred; production defaults remain open. On Cloudflare Workers, the `scheduled` handler runs every minute (`* * * * *`) with a PostgreSQL advisory lock so concurrent instances do not duplicate work.
 
 ## Buy (on-ramp: end user pays fiat, receives USDC)
 
