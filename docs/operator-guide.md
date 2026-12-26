@@ -41,3 +41,9 @@ local development for example. Demo rows already stored are not removed.
 
 `INTEGRATOR_API_KEYS` and `MERCHANT_*` still work and are replaced on every start. Keys and links made with these
 commands are kept.
+
+The variables only add keys and account links; they do not create their integrator or merchant. If it is not stored,
+the API starts and logs a warning that names it: an integrator key is rejected with `401 invalid_api_key`, and a
+merchant account cannot use the API. With `DATABASE_URL` set, ids such as `int_wallet` or `mer_andes` exist only with
+`SEED_DEMO_DATA=true` or after they were stored. After creating a missing integrator, restart the API so that its
+configured key is loaded.

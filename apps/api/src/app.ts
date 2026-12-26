@@ -126,6 +126,24 @@ export const seedOf = (
   merchantAccounts: config.merchantAccounts,
 });
 
+/** Names the configured keys and account links that cannot work because their owner is not stored. */
+async function warnMissingOwners(
+  persistence: Persistence,
+  { integratorKeys, merchantAccounts }: Pick<Seed, 'integratorKeys' | 'merchantAccounts'>,
+) {
+  for (const id of new Set(integratorKeys.map((k) => k.integratorId)))
+    if (!(await persistence.integrators.get(id)))
+      console.warn(
+        `INTEGRATOR_API_KEYS: integrator "${id}" is not stored, so its key will be rejected.`,
+      );
+  const stored = new Set((await persistence.merchants.list()).map((m) => m.id));
+  for (const id of new Set(merchantAccounts.map((a) => a.merchantId)))
+    if (!stored.has(id))
+      console.warn(
+        `MERCHANT_* accounts: merchant "${id}" is not stored, so its account cannot use the API.`,
+      );
+}
+
 /** Seeds a persistence, rejecting conflicting account links before anything is stored. */
 export async function seedPersistence(
   persistence: Persistence,
@@ -139,6 +157,7 @@ export async function seedPersistence(
   );
   assertMerchantLinks([...made, ...added], config.defaultChain);
   await persistence.seed(seedOf(config));
+  await warnMissingOwners(persistence, config);
 }
 
 export function createApp(overrides: Partial<AppConfig> = {}) {

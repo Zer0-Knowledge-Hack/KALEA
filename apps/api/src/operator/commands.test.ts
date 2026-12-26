@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS } from '@kalea/shared';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createApp, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
 import { env } from '../env.js';
@@ -134,6 +134,48 @@ describe.each(adapters)('operator commands on %s persistence', (_name, open) => 
     await expect(linkAccount(p, env, { ...link, account: OTHER_ACCOUNT })).rejects.toThrow(
       'Duplicate',
     );
+    expect(await p.merchants.accounts()).toEqual([link]);
+  });
+
+  it('warns about configured keys and accounts whose owner is not stored', async () => {
+    const p = await started();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const keyHash = hashApiKey('kalea_test_wallet_0123456789abcdef');
+    await seedPersistence(p, {
+      ...hosted,
+      integratorKeys: [
+        { integratorId: 'int_wallet', keyHash },
+        { integratorId: 'int_wallet', keyHash: hashApiKey('kalea_test_rotated_0123456789abc') },
+      ],
+      merchantAccounts: [link],
+    });
+    const messages = warn.mock.calls.map((args) => args.join(' '));
+    warn.mockRestore();
+    expect(messages).toEqual([
+      expect.stringContaining('integrator "int_wallet"'),
+      expect.stringContaining('merchant "mer_pilot"'),
+    ]);
+    expect(messages.join()).not.toContain(keyHash);
+    expect(messages.join()).not.toContain(ACCOUNT);
+  });
+
+  it('accepts configured keys and accounts of stored owners without a warning', async () => {
+    const p = await started();
+    await createIntegrator(p, { id: 'int_pilot', name: 'Pilot', feeBps: 30 });
+    await createMerchant(p, env.chainRegistry, merchant);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const apiKey = 'k'.repeat(32);
+    const config = {
+      ...hosted,
+      integratorKeys: [{ integratorId: 'int_pilot', keyHash: hashApiKey(apiKey) }],
+      merchantAccounts: [link],
+    };
+    await seedPersistence(p, config);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    const app = createApp({ ...config, persistence: p });
+    const response = await app.request('/v1/balance', { headers: { 'x-api-key': apiKey } });
+    expect(response.status).toBe(200);
     expect(await p.merchants.accounts()).toEqual([link]);
   });
 
