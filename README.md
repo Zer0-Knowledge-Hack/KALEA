@@ -95,7 +95,7 @@ The command:
 
 The Pix payment is simulated. The API is not involved: it does not use the escrow yet (see [Limits](#limits)).
 
-This way of sponsoring fees is provisional: it follows the design proposed in [#119](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/119), which is still under review.
+This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), whose status is still `Proposed`.
 
 ### Check an order
 
