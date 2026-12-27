@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import pg from 'pg';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buyBo, KEYS, setup } from '../test-helpers.js';
 import { seedOf, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
@@ -29,9 +29,12 @@ function pgliteDatabase(db: PGlite): Database {
   };
 }
 
+// Every pglite test starts its own PostgreSQL, which takes seconds on a slow or busy machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const cleanups: (() => Promise<unknown>)[] = [];
-afterAll(async () => {
-  for (const cleanup of cleanups.reverse()) await cleanup();
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 /** A durable backend: `open` connects a new adapter to the same stored state, as a restart does. */

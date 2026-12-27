@@ -735,7 +735,7 @@ export const docsEs: DocsDictionary = {
           ],
           [
             'Patrocinio de comisiones',
-            'Un relayer paga las comisiones de red con transacciones fee-bump de Stellar y un fee payer patrocinado en Solana.',
+            'Un patrocinador paga las comisiones de red: como cuenta de origen de la transacción en Stellar y como fee payer en Solana.',
             'planned',
           ],
           ['Persistencia', 'Una base de datos en lugar de memoria.', 'planned'],

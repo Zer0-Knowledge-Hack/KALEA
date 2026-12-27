@@ -734,7 +734,7 @@ export const docsPtBr: DocsDictionary = {
           ],
           [
             'Patrocínio de taxas',
-            'Um relayer paga as taxas de rede com transações fee-bump da Stellar e um fee payer patrocinado na Solana.',
+            'Um patrocinador paga as taxas de rede: como conta de origem da transação na Stellar e como fee payer na Solana.',
             'planned',
           ],
           ['Persistência', 'Um banco de dados no lugar da memória.', 'planned'],
