@@ -13,9 +13,8 @@
 //! - **depositor**: provides the USDC and receives the fiat (the merchant on a buy, the end user on a sell).
 //!   Only the depositor can confirm fiat receipt and release.
 //! - **recipient**: receives the USDC and pays the fiat (the end user on a buy, the merchant on a sell).
-//!   Marks the fiat as sent.
+//!   Marks the fiat as sent, and is the only one who can cancel before that.
 //! - **merchant**: whichever of the two is the liquidity provider; earns the reward.
-//! - **operator**: Kalea's API key, acting for integrators (it can cancel before fiat is sent).
 //! - **arbiter**: resolves disputes. **admin**: configuration and time-locked code upgrades; it cannot redirect
 //!   the funds of a locked order.
 //!
@@ -52,8 +51,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN,
-    ContractExecutable, Env,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
+    Address, BytesN, ContractExecutable, Env,
 };
 
 #[cfg(test)]
@@ -105,6 +104,7 @@ pub enum Error {
     ArbiterIsParty = 19,
     OrdersOpen = 20,
     ConfigChanged = 21,
+    SameVaults = 22,
 }
 
 #[contracttype]
@@ -155,7 +155,6 @@ impl Order {
 pub struct Config {
     pub admin: Address,
     pub arbiter: Address,
-    pub operator: Address,
     pub token: Address,
     pub reward_vault: Address,
     pub insurance_fund: Address,
@@ -264,7 +263,6 @@ pub struct Disputed {
 pub struct ConfigChanged {
     pub admin: Address,
     pub arbiter: Address,
-    pub operator: Address,
     pub reward_vault: Address,
     pub insurance_fund: Address,
     pub paused: bool,
@@ -308,12 +306,19 @@ fn save_config(env: &Env, c: &Config) {
     ConfigChanged {
         admin: c.admin.clone(),
         arbiter: c.arbiter.clone(),
-        operator: c.operator.clone(),
         reward_vault: c.reward_vault.clone(),
         insurance_fund: c.insurance_fund.clone(),
         paused: c.paused,
     }
     .publish(env);
+}
+
+/// The reward vault and the insurance fund hold different money, so they are never the same account.
+fn check_vaults(c: &Config) -> Result<(), Error> {
+    if c.reward_vault == c.insurance_fund {
+        return Err(Error::SameVaults);
+    }
+    Ok(())
 }
 
 fn load(env: &Env, id: u64) -> Result<Order, Error> {
@@ -428,7 +433,6 @@ impl KaleaEscrow {
         env: Env,
         admin: Address,
         arbiter: Address,
-        operator: Address,
         token: Address,
         reward_vault: Address,
         insurance_fund: Address,
@@ -436,12 +440,14 @@ impl KaleaEscrow {
         let c = Config {
             admin,
             arbiter,
-            operator,
             token,
             reward_vault,
             insurance_fund,
             paused: false,
         };
+        if let Err(e) = check_vaults(&c) {
+            panic_with_error!(&env, e);
+        }
         env.storage().instance().set(&Key::Config, &c);
         env.storage().instance().set(&Key::NextId, &0u64);
         env.storage()
@@ -595,13 +601,13 @@ impl KaleaEscrow {
         Ok(())
     }
 
-    /// `escrow_locked -> cancelled`: the counterparty (the recipient) or the operator acting for the integrator
-    /// cancels before fiat is sent. The full total goes back to the depositor.
+    /// `escrow_locked -> cancelled`: the recipient cancels before fiat is sent. Nobody else can, because only
+    /// the fiat payer knows whether the payment has left. The full total goes back to the depositor.
     pub fn cancel(env: Env, id: u64, caller: Address) -> Result<(), Error> {
         caller.require_auth();
         let c = config(&env);
         let mut o = load(&env, id)?;
-        if caller != o.recipient && caller != c.operator {
+        if caller != o.recipient {
             return Err(Error::NotAllowed);
         }
         if o.status != Status::EscrowLocked {
@@ -690,25 +696,22 @@ impl KaleaEscrow {
         save_config(&env, &c);
     }
 
-    pub fn set_operator(env: Env, operator: Address) {
-        let mut c = config(&env);
-        c.admin.require_auth();
-        c.operator = operator;
-        save_config(&env, &c);
-    }
-
-    pub fn set_reward_vault(env: Env, reward_vault: Address) {
+    pub fn set_reward_vault(env: Env, reward_vault: Address) -> Result<(), Error> {
         let mut c = config(&env);
         c.admin.require_auth();
         c.reward_vault = reward_vault;
+        check_vaults(&c)?;
         save_config(&env, &c);
+        Ok(())
     }
 
-    pub fn set_insurance_fund(env: Env, insurance_fund: Address) {
+    pub fn set_insurance_fund(env: Env, insurance_fund: Address) -> Result<(), Error> {
         let mut c = config(&env);
         c.admin.require_auth();
         c.insurance_fund = insurance_fund;
+        check_vaults(&c)?;
         save_config(&env, &c);
+        Ok(())
     }
 
     /// Step 1 of the admin transfer: the current admin proposes.
