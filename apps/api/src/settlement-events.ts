@@ -57,7 +57,7 @@ function mismatches(order: Order, escrow: EscrowState, lockedAt: string): string
   try {
     terms = escrowTermsOf(order);
   } catch {
-    // The order cannot have an escrow: it has no merchant account, or less than the contract minimum.
+    // The order cannot have an escrow: one of its accounts is missing, or it has less than the contract minimum.
     return ['order'];
   }
   const paymentTimeoutSecs = (Date.parse(escrow.paymentDeadline) - Date.parse(lockedAt)) / 1000;
