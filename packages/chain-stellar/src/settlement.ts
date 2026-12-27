@@ -102,6 +102,8 @@ export const usdcContract = (chain: StellarChainId) =>
 const AUTHORIZED = 1;
 
 const MAX_U64 = 2n ** 64n - 1n;
+/** Bounds the memory of a process that keeps running. */
+const MAX_REFERENCES = 10_000;
 /** `OrderNotFound` in the escrow contract. */
 const ORDER_NOT_FOUND = /^HostError: Error\(Contract, #5\)/;
 
@@ -192,18 +194,30 @@ export function openEscrow(config: StellarSettlementReaderConfig) {
     };
   }
 
+  /** The reference of each escrow, which never changes. A Worker run has few requests, so none is read twice. */
+  const references = new Map<bigint, string>();
+
+  async function referenceOf(id: bigint, event: rpc.Api.EventResponse): Promise<string> {
+    // Only `locked` carries it.
+    const { external_ref: carried } = scValToNative(event.value);
+    const known = carried ? Buffer.from(carried).toString('hex') : references.get(id);
+    const reference = known ?? (await read(id))?.externalRef;
+    if (reference === undefined) throw new Error(`Escrow ${id} is not available yet`);
+    if (references.size >= MAX_REFERENCES) references.clear();
+    references.set(id, reference);
+    return reference;
+  }
+
   async function decode(event: rpc.Api.EventResponse): Promise<SettlementEvent | null> {
     const transition = transitionOf(event);
     if (!transition) return null;
-    // Only `locked` carries the external reference, so every event takes it from the escrow.
-    const escrow = await read(transition.id);
-    if (!escrow) throw new Error(`Escrow ${transition.id} is not available yet`);
+    const externalRef = await referenceOf(transition.id, event);
     return {
       txHash: event.txHash,
       // Event ids are `<position of the operation>-<index>`, and a contract transaction has one operation.
       eventIndex: Number(event.id.split('-')[1]),
-      escrow: escrow.ref,
-      externalRef: escrow.externalRef,
+      escrow: refOf(transition.id),
+      externalRef,
       status: transition.status,
       at: new Date(event.ledgerClosedAt).toISOString(),
     };
