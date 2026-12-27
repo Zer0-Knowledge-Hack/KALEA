@@ -48,6 +48,19 @@ describe('env.coingecko', () => {
   });
 });
 
+describe('env.yadio', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is off unless YADIO_RATES is true, and rejects other values', async () => {
+    expect((await loadEnv({ YADIO_RATES: '' })).yadio).toBe(false);
+    expect((await loadEnv({ YADIO_RATES: 'false' })).yadio).toBe(false);
+    expect((await loadEnv({ YADIO_RATES: ' true ' })).yadio).toBe(true);
+    await expect(loadEnv({ YADIO_RATES: 'yes' })).rejects.toThrow(
+      'YADIO_RATES must be true or false',
+    );
+  });
+});
+
 describe('env.escrow', () => {
   afterEach(() => vi.unstubAllEnvs());
   const ESCROW_CONTRACT_ID = 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH';

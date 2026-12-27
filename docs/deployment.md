@@ -39,7 +39,7 @@ Cloudflare Pages. The pilot uses Stellar testnet only: never use mainnet keys or
    | --- | --- |
    | `JWT_SECRET` | Required. At least 32 random characters, for example from `openssl rand -hex 32` |
    | `SERVER_SIGNING_SECRET` | Required. Secret key of a new testnet account that only signs SEP-10 challenges |
-   | `COINGECKO_API_KEY` | Optional. Without it, quotes use demo rates |
+   | `COINGECKO_API_KEY` | Optional. Without it, BRL and MXN quotes use demo rates. BOB and PEN come from Yadio, which `YADIO_RATES` in `wrangler.jsonc` turns on without a key |
    | `PRIVY_APP_ID`, `PRIVY_VERIFICATION_KEY` | Optional, set both or neither |
 
    Never commit them.

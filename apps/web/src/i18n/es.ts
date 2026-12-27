@@ -219,6 +219,7 @@ export const es: Dictionary = {
     sourceLive: 'Cotización en vivo · API demo en testnet',
     sourceDemo: 'Precios demo · valores ilustrativos',
     rateRefLive: 'Referencia de precio medio de mercado de CoinGecko',
+    rateRefYadio: 'Referencia de mercado libre de Yadio',
     rateUpdated: ', actualizada a las {time}',
     rateRefDemo: 'Tasa de referencia de demostración; no es un dato de mercado en vivo',
     poweredBy: 'Con tecnología de',

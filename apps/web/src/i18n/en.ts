@@ -216,6 +216,7 @@ export const en = {
     sourceLive: 'Live quote · testnet demo API',
     sourceDemo: 'Demo pricing · illustrative values',
     rateRefLive: 'Mid-market reference from CoinGecko',
+    rateRefYadio: 'Free-market reference from Yadio',
     rateUpdated: ', updated {time}',
     rateRefDemo: 'Demo reference rate, not live market data',
     poweredBy: 'Powered by',

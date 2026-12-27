@@ -216,6 +216,7 @@ export const ptBr: Dictionary = {
     sourceLive: 'Cotação ao vivo · API de demonstração em testnet',
     sourceDemo: 'Preços de demonstração · valores ilustrativos',
     rateRefLive: 'Referência de preço médio de mercado da CoinGecko',
+    rateRefYadio: 'Referência de mercado livre do Yadio',
     rateUpdated: ', atualizada às {time}',
     rateRefDemo: 'Taxa de referência de demonstração; não é um dado de mercado ao vivo',
     poweredBy: 'Com tecnologia',

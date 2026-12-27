@@ -54,13 +54,16 @@ const MIN_API_KEY_LENGTH = 24;
 export const isPrivyDid = (value: string) => /^did:privy:[A-Za-z0-9]+$/.test(value);
 const databaseUrl = process.env.DATABASE_URL?.trim() || undefined;
 
-/** Demo data is on for the in-memory default and off with a database, unless SEED_DEMO_DATA says otherwise. */
-function demoData(): boolean {
-  const raw = process.env.SEED_DEMO_DATA?.trim();
-  if (!raw) return !databaseUrl;
-  if (raw !== 'true' && raw !== 'false') throw new Error('SEED_DEMO_DATA must be true or false');
+function flag(name: string): boolean | undefined {
+  const raw = process.env[name]?.trim();
+  if (!raw) return undefined;
+  if (raw !== 'true' && raw !== 'false') throw new Error(`${name} must be true or false`);
   return raw === 'true';
 }
+
+/** Demo data is on for the in-memory default and off with a database, unless SEED_DEMO_DATA says otherwise. */
+const demoData = (): boolean => flag('SEED_DEMO_DATA') ?? !databaseUrl;
+
 const homeDomain = process.env.HOME_DOMAIN ?? 'localhost';
 const enabledChains = parseChains(process.env.KALEA_CHAINS, defaultStellarChain);
 const chainRegistry = createChainRegistry(buildAdapters(enabledChains, homeDomain));
@@ -203,6 +206,8 @@ export const env = {
   databaseUrl,
   demoData: demoData(),
   coingecko: coingeckoConfig(),
+  /** Live free-market rates from Yadio, which needs no key. Off unless YADIO_RATES is true. */
+  yadio: flag('YADIO_RATES') ?? false,
   reflector: reflectorConfig(),
   escrow: escrowConfig(),
 };

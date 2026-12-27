@@ -40,7 +40,8 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 | `JWT_SECRET` | Merchant sessions that survive a restart | Random at every start |
 | `SERVER_SIGNING_SECRET` | A fixed account that signs the SEP-10 challenges | Random at every start |
 | `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
-| `REFLECTOR_NETWORK=testnet` | Cross-check of the live rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
+| `YADIO_RATES=true` | Live free-market reference rates for BOB and PEN from Yadio, no key | Demo rates, labelled as such |
+| `REFLECTOR_NETWORK=testnet` | Cross-check of the CoinGecko rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
 | `ESCROW_CONTRACT_ID` | The API follows the events of that Stellar escrow. `STELLAR_RPC_URL` sets the RPC server: optional on testnet, required on `stellar:pubnet` | No escrow watcher; orders move only through the simulated lifecycle |
 | `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
 
@@ -179,21 +180,30 @@ Buy, sell, cancel, expiry and both dispute outcomes are verified on devnet with 
 
 ## Reference rates
 
-Kalea prices every order the same way on every settlement network: one all-in price over a mid-market reference rate. The rate comes from CoinGecko and can be cross-checked against Reflector. The network only changes the decimals of the settled USDC amounts.
+Kalea prices every order the same way on every settlement network: one all-in price over a mid-market reference rate. Each currency has its own source: CoinGecko, which can be cross-checked against Reflector, or [Yadio](https://yadio.io). The network only changes the decimals of the settled USDC amounts.
 
 ### How CoinGecko API is used
 
-Quotes are priced over a mid-market reference rate. For BRL and MXN the API takes it live from the [CoinGecko API](https://www.coingecko.com/en/api) (`simple/price` for USDC); BOB and PEN, which CoinGecko does not quote, keep their demo rates. Every priced response carries `rateSource` (`coingecko` or `demo`) and `rateAsOf`. If a live rate is unavailable or older than 10 minutes, `/v1/quotes` for that corridor answers `503 reference_rate_unavailable` instead of pricing on a demo value. Set `COINGECKO_API_KEY` and `COINGECKO_API_PLAN` in `apps/api/.env` (git-ignored, never committed; see `apps/api/.env.example`) to turn it on; without a key every corridor uses its demo rate.
+Quotes are priced over a mid-market reference rate. For BRL and MXN the API takes it live from the [CoinGecko API](https://www.coingecko.com/en/api) (`simple/price` for USDC); BOB and PEN, which CoinGecko does not quote, come from [Yadio](#free-market-rates-from-yadio). Every priced response carries `rateSource` (`coingecko`, `yadio` or `demo`) and `rateAsOf`. If a live rate is unavailable or older than 10 minutes, `/v1/quotes` for that corridor answers `503 reference_rate_unavailable` instead of pricing on a demo value. Set `COINGECKO_API_KEY` and `COINGECKO_API_PLAN` in `apps/api/.env` (git-ignored, never committed; see `apps/api/.env.example`) to turn it on; without a key BRL and MXN use their demo rates.
 
-The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. The public site uses the hosted API, which prices Brazil and Mexico from live rates cross-checked with Reflector, and Bolivia and Peru from demo rates. If the API cannot be reached, the widget falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
+The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a CoinGecko rate, a link to yadio.io next to a Yadio rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. The public site uses the hosted API, which prices Brazil and Mexico from live rates cross-checked with Reflector, and Bolivia and Peru from Yadio. If the API cannot be reached, the widget falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
 
 | Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
 | --- | --- | --- |
 | ![Quote widget for Brazil with the CoinGecko reference rate](docs/screenshots/coingecko-rate/br-coingecko-en.png) | ![Quote widget for Mexico in Spanish with the CoinGecko reference rate](docs/screenshots/coingecko-rate/mx-coingecko-es.png) | ![Quote widget for Bolivia labelled with a demo reference rate](docs/screenshots/coingecko-rate/bo-demo-en.png) |
 
+### Free-market rates from Yadio
+
+With `YADIO_RATES=true`, BOB and PEN are priced from [Yadio](https://yadio.io), a public API without a key that follows the free market of each country. It quotes 17 Latin American currencies in one request, so a new corridor does not need a new source: every currency except BRL, MXN and USD is read from it.
+
+- Yadio quotes the US dollar, and Kalea takes 1 USDC as 1 USD for these rates. They do not follow USDC if it loses its peg.
+- It updates every 5 minutes. A rate older than 15 minutes, or more than 30% away from the demo value, is not used: `/v1/quotes` answers `503 reference_rate_unavailable`.
+- No second source checks these rates yet.
+- [Its terms](https://yadio.io/terms.html) require naming and linking yadio.io wherever a rate is used or shown, and access can end without notice.
+
 ### Reflector cross-check
 
-With `REFLECTOR_NETWORK=testnet`, each live rate is also cross-checked against the [Reflector](https://reflector.network) price oracles on Stellar, whichever network the order settles on. Quotes carry `rateCheckedBy`: `reflector`, or `null` when no fresh oracle price was available. A difference above `REFLECTOR_MAX_DIVERGENCE` (default 2%) degrades the corridor, which answers the same `503 reference_rate_unavailable`.
+With `REFLECTOR_NETWORK=testnet`, each CoinGecko rate is also cross-checked against the [Reflector](https://reflector.network) price oracles on Stellar, whichever network the order settles on. Quotes carry `rateCheckedBy`: `reflector`, or `null` when no fresh oracle price was available. A difference above `REFLECTOR_MAX_DIVERGENCE` (default 2%) degrades the corridor, which answers the same `503 reference_rate_unavailable`.
 
 ## CoinGecko hackathon submission
 
@@ -281,7 +291,7 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
 | Regulation | Out of MVP scope | Licensing requirements will be assessed per country |
 
-Integrators, merchants and offers in the current code are demo data on testnet. Prices use demo rates, except BRL and MXN when a CoinGecko key is set.
+Integrators, merchants and offers in the current code are demo data on testnet. Prices use demo rates unless a live source is configured: CoinGecko for BRL and MXN, Yadio for BOB and PEN.
 
 ## Documentation
 
