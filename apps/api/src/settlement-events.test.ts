@@ -532,6 +532,51 @@ describe('reconciliation of open orders', () => {
     expect(reads).toEqual(['old:1', externalRefOf('ord_next')]);
   });
 
+  it('ignores the escrows of the API simulation', async () => {
+    const { persistence, order, reads, reconcile, reconciled } = await placed();
+    await persistence.orders.save(
+      {
+        ...(await order()),
+        escrowId: 'sim_escrow_1',
+        status: 'escrow_locked',
+      },
+      SEEDED,
+    );
+    await reconcile();
+    expect(reads).toEqual([]);
+    expect(reconciled).toEqual([]);
+  });
+
+  it('checks at most the given number of orders, and reaches all of them over several runs', async () => {
+    const { persistence, order } = await placed();
+    const first = await order();
+    for (const n of [1, 2])
+      await persistence.orders.save({ ...first, id: `ord_${n}`, quoteId: `qte_${n}` }, SEEDED);
+    const reads: string[] = [];
+    const run = (limit: number, signal?: AbortSignal) =>
+      reconcileOpenOrders({
+        persistence,
+        settlement: {
+          chain: CHAIN,
+          getEscrow: async () => null,
+          findEscrow: async (_, externalRef) => {
+            reads.push(externalRef);
+            return null;
+          },
+        },
+        limit,
+        ...(signal ? { signal } : {}),
+      });
+    await run(2);
+    expect(new Set(reads).size).toBe(2);
+    expect(reads).toHaveLength(2);
+    for (let i = 0; i < 80; i++) await run(1);
+    expect(reads).toHaveLength(82);
+    expect(new Set(reads).size).toBe(3);
+    await run(3, AbortSignal.abort());
+    expect(reads).toHaveLength(82);
+  });
+
   it('checks every order even if the report callback throws', async () => {
     const { persistence, order, chain } = await placed();
     await persistence.orders.save(

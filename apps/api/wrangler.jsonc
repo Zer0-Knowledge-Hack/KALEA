@@ -17,7 +17,7 @@
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "1170", "simple": { "limit": 120, "period": 60 } },
   ],
-  // Run order timeouts every minute.
+  // Reads the escrow events, then runs the order timeouts. Every tenth run also checks the open orders.
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "NODE_ENV": "production",
@@ -25,6 +25,8 @@
     "STELLAR_NETWORK": "testnet",
     "KALEA_CHAINS": "stellar:testnet",
     "REFLECTOR_NETWORK": "testnet",
+    // contracts/stellar/deployments/testnet.md
+    "ESCROW_CONTRACT_ID": "CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH",
     "WEB_ORIGIN": "https://getkalea.pages.dev",
     // Cloudflare appends the client address to X-Forwarded-For.
     "TRUST_PROXY": "1",
