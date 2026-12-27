@@ -22,16 +22,19 @@ export function createTimeoutActions({
 }: TimeoutActionsConfig): TimeoutActionPort {
   const refOf = ({ escrowId }: Order) => ({ chain: settlement.chain, escrowId: escrowId! });
 
-  async function send(built: UnsignedTx): Promise<void> {
+  async function send({ id }: Order, action: 'expire' | 'dispute', built: UnsignedTx) {
     const signed = { chain: built.chain, signedPayload: built.payload };
-    await settlement.submit(await sponsor.sponsor(signed, built));
+    const { txHash } = await settlement.submit(await sponsor.sponsor(signed, built));
+    // What links the order to the transaction the sponsor paid for.
+    console.log('Order timeout submitted:', { orderId: id, action, txHash });
   }
 
   return {
     handles: ({ chain, escrowId }) =>
       chain === settlement.chain && !!escrowId?.startsWith(`${escrowContractId}:`),
-    submitExpire: async (order) => send(await settlement.buildExpire(refOf(order))),
+    submitExpire: async (order) =>
+      send(order, 'expire', await settlement.buildExpire(refOf(order))),
     submitDispute: async (order) =>
-      send(await settlement.buildDispute(refOf(order), sponsorAccount)),
+      send(order, 'dispute', await settlement.buildDispute(refOf(order), sponsorAccount)),
   };
 }

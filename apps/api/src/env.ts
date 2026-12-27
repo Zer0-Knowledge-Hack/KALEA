@@ -1,5 +1,5 @@
 import { importSPKI } from 'jose';
-import { createStellarAdapter, type StellarChainId } from '@kalea/chain-stellar';
+import { createStellarAdapter, stellarAccountOf, type StellarChainId } from '@kalea/chain-stellar';
 import { createChainRegistry, type ChainAdapter } from '@kalea/settlement';
 import { isChainId, type ChainId } from '@kalea/shared';
 import { hashApiKey, isSolanaAccount } from './auth.js';
@@ -127,8 +127,12 @@ function escrowConfig() {
 function feeSponsorSecret(): string | null {
   const secret = process.env.FEE_SPONSOR_SECRET?.trim();
   if (!secret) return null;
-  if (!/^S[A-Z2-7]{55}$/.test(secret))
+  try {
+    // It checks the checksum too; the network does not matter here.
+    stellarAccountOf('stellar:testnet', secret);
+  } catch {
     throw new Error('FEE_SPONSOR_SECRET: expected a Stellar secret key (S...)');
+  }
   if (!process.env.ESCROW_CONTRACT_ID?.trim())
     throw new Error('FEE_SPONSOR_SECRET needs ESCROW_CONTRACT_ID');
   return secret;

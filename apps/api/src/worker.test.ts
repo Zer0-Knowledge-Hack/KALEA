@@ -67,6 +67,20 @@ describe('Worker entry', () => {
         expect(options).toMatchObject({ limit: 15, signal: expect.any(AbortSignal) });
     }, 30_000);
 
+    it('leaves part of the request limit to the timeouts it submits', async () => {
+      const sync = vi.fn(async () => {});
+      vi.doMock('./settlement-live.js', () => ({
+        liveSettlementSync: () => sync,
+        liveEscrowLookup: () => undefined,
+        liveTimeoutActions: () => ({}),
+      }));
+      vi.resetModules();
+      const configured = (await import('./worker.js')).default;
+      vi.doUnmock('./settlement-live.js');
+      await configured.scheduled({ scheduledTime: 0 }, env);
+      expect(sync).toHaveBeenCalledWith(expect.objectContaining({ limit: 8 }));
+    }, 30_000);
+
     it('fails when the pass fails, so that Cloudflare marks the run as an error', async () => {
       vi.stubEnv('ESCROW_CONTRACT_ID', 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH');
       vi.resetModules();

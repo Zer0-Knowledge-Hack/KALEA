@@ -1,3 +1,4 @@
+import { createStellarKeypair } from '@kalea/chain-stellar';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 async function loadEnv(vars: Record<string, string | undefined>) {
@@ -77,8 +78,7 @@ describe('env.escrow', () => {
 describe('env.feeSponsorSecret', () => {
   afterEach(() => vi.unstubAllEnvs());
   const ESCROW_CONTRACT_ID = 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH';
-  // The shape of a secret seed, not a key.
-  const FEE_SPONSOR_SECRET = `S${'A'.repeat(55)}`;
+  const FEE_SPONSOR_SECRET = createStellarKeypair().secret;
 
   it('is null unless set', async () => {
     expect((await loadEnv({ FEE_SPONSOR_SECRET: ' ' })).feeSponsorSecret).toBeNull();
@@ -97,6 +97,11 @@ describe('env.feeSponsorSecret', () => {
     );
     expect(error?.message).toContain('FEE_SPONSOR_SECRET');
     expect(error?.message).not.toContain('not-a-key');
+    // The right shape with a wrong checksum.
+    const typo = `S${'A'.repeat(55)}`;
+    await expect(loadEnv({ FEE_SPONSOR_SECRET: typo, ESCROW_CONTRACT_ID })).rejects.toThrow(
+      'FEE_SPONSOR_SECRET',
+    );
   });
 });
 

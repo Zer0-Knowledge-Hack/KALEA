@@ -29,8 +29,9 @@ export function liveTimeoutActions(persistence: Persistence): TimeoutActionPort 
   const { chain, rpcUrl, contractId: escrowContractId } = env.escrow;
   const secret = env.feeSponsorSecret;
   const sponsorAccount = stellarAccountOf(chain, secret);
-  // A pass must end before the next minute takes its place, and every check of the result is a request.
-  const submission = { retryDelayMs: 3_000 };
+  // A pass has 50 requests and a minute, and every check of a result is a request. A ledger closes every 5 s or so, so
+  // one submission takes at most three checks; one still without a result is left for its event.
+  const submission = { retryDelayMs: 5_000 };
   return createTimeoutActions({
     escrowContractId,
     sponsorAccount,
@@ -47,7 +48,7 @@ export function liveTimeoutActions(persistence: Persistence): TimeoutActionPort 
       escrowContractId,
       cursor: cursorStoreOf(persistence, chain),
       sponsor: sponsorAccount,
-      resultTimeoutMs: 30_000,
+      resultTimeoutMs: 15_000,
       ...submission,
     }),
   });

@@ -53,6 +53,18 @@ describe('createTimeoutActions', () => {
     expect(submitted).toEqual([{ chain: CHAIN, signedPayload: `sponsored ${built}` }]);
   });
 
+  it('logs the transaction it paid for', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await ports().actions.submitExpire(order());
+
+    expect(log).toHaveBeenCalledWith('Order timeout submitted:', {
+      orderId: 'ord_1',
+      action: 'expire',
+      txHash: 'ab'.repeat(32),
+    });
+    log.mockRestore();
+  });
+
   it('disputes with the fee sponsor as the caller', async () => {
     const { actions, submitted } = ports();
     await actions.submitDispute(order());
