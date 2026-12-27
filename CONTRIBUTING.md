@@ -26,7 +26,7 @@ Pull requests that skip step 1 may be closed without review, even if the code is
 
 ## Setup
 
-Requirements: Node.js 22 and pnpm 11 (pinned in `package.json`).
+Requirements: Node.js 22.23.4 or later and pnpm 11 (pinned in `package.json`).
 
 ```bash
 pnpm install
