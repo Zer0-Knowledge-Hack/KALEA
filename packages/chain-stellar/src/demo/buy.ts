@@ -182,33 +182,41 @@ async function fundWithFriendbot(publicKey: string): Promise<void> {
 
 async function sendHorizonTx(
   horizon: Horizon.Server,
-  sourceKeypair: Keypair,
+  sponsor: Keypair,
+  opSigners: Keypair[],
   operations: xdr.Operation[],
 ): Promise<string> {
-  const account = await horizon.loadAccount(sourceKeypair.publicKey());
+  const account = await horizon.loadAccount(sponsor.publicKey());
   const builder = new TransactionBuilder(account, {
     fee: BASE_FEE,
     networkPassphrase: STELLAR_DEMO_CONFIG.networkPassphrase,
   });
   for (const op of operations) builder.addOperation(op);
   const tx = builder.setTimeout(60).build();
-  tx.sign(sourceKeypair);
+  tx.sign(sponsor, ...opSigners);
   const result = await horizon.submitTransaction(tx);
   return result.hash;
 }
 
 async function addUsdcTrustlines(
   horizon: Horizon.Server,
+  sponsor: Keypair,
   usdcAsset: Asset,
   accounts: Keypair[],
 ): Promise<void> {
   for (const account of accounts) {
-    await sendHorizonTx(horizon, account, [Operation.changeTrust({ asset: usdcAsset })]);
+    await sendHorizonTx(
+      horizon,
+      sponsor,
+      [account],
+      [Operation.changeTrust({ asset: usdcAsset, source: account.publicKey() })],
+    );
   }
 }
 
 async function acquireCircleUsdcViaSdex(
   horizon: Horizon.Server,
+  sponsor: Keypair,
   merchant: Keypair,
   usdcAsset: Asset,
   neededUsdc: bigint,
@@ -237,16 +245,22 @@ async function acquireCircleUsdcViaSdex(
   );
 
   try {
-    return await sendHorizonTx(horizon, merchant, [
-      Operation.pathPaymentStrictReceive({
-        sendAsset: Asset.native(),
-        sendMax: maxXlm,
-        destination: merchant.publicKey(),
-        destAsset: usdcAsset,
-        destAmount,
-        path,
-      }),
-    ]);
+    return await sendHorizonTx(
+      horizon,
+      sponsor,
+      [merchant],
+      [
+        Operation.pathPaymentStrictReceive({
+          sendAsset: Asset.native(),
+          sendMax: maxXlm,
+          destination: merchant.publicKey(),
+          destAsset: usdcAsset,
+          destAmount,
+          path,
+          source: merchant.publicKey(),
+        }),
+      ],
+    );
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     throw formatSdexLiquidityError(neededUsdc, msg);
@@ -440,15 +454,21 @@ async function run(): Promise<void> {
   log('   All 3 accounts funded with testnet XLM.');
 
   log('');
-  log('4. Adding Circle testnet USDC trustlines...');
-  await addUsdcTrustlines(horizon, usdcAsset, [merchant, user]);
+  log('4. Adding Circle testnet USDC trustlines (sponsor pays fee; classic op signatures)...');
+  await addUsdcTrustlines(horizon, sponsor, usdcAsset, [merchant, user]);
   log('   Trustlines added for merchant and user.');
 
   log('');
   log(
-    `5. Acquiring ${formatStroops(split.totalLocked)} Circle testnet USDC for merchant via SDEX...`,
+    `5. Acquiring ${formatStroops(split.totalLocked)} Circle testnet USDC for merchant via SDEX (sponsor pays fee; classic op signature)...`,
   );
-  const swapHash = await acquireCircleUsdcViaSdex(horizon, merchant, usdcAsset, split.totalLocked);
+  const swapHash = await acquireCircleUsdcViaSdex(
+    horizon,
+    sponsor,
+    merchant,
+    usdcAsset,
+    split.totalLocked,
+  );
   log(`   SDEX path-payment complete: ${swapHash}`);
 
   log('');
