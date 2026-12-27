@@ -112,17 +112,13 @@ function trustedProxies(): number {
   return n;
 }
 
-export const DEFAULT_LOCK_TIMEOUT_SECONDS = 300;
-export const DEFAULT_PAYMENT_TIMEOUT_SECONDS = 300;
-export const DEFAULT_CONFIRMATION_TIMEOUT_SECONDS = 900;
-
-/** Parses a positive integer env var (in seconds), failing fast on malformed values. */
-export function positiveIntEnv(name: string, raw: string | undefined, fallback: number): number {
-  const trimmed = raw?.trim();
-  if (!trimmed) return fallback;
-  const n = Number(trimmed);
-  if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(n) || n <= 0)
-    throw new Error(`${name}: expected a positive integer (seconds)`);
+/** A timeout in seconds, from 60 seconds to 7 days: the bounds both escrow contracts accept. */
+function timeoutSecs(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 60 || n > 604_800)
+    throw new Error(`${name}: expected a whole number of seconds from 60 to 604800`);
   return n;
 }
 
@@ -156,6 +152,10 @@ export const env = {
   stellarNetwork: network,
   defaultChain: enabledChains[0],
   chainRegistry,
+  /** How long an order waits for its escrow before it expires. */
+  lockTimeoutSecs: timeoutSecs('LOCK_TIMEOUT_SECS', 5 * 60),
+  paymentTimeoutSecs: timeoutSecs('PAYMENT_TIMEOUT_SECS', 5 * 60),
+  confirmationTimeoutSecs: timeoutSecs('CONFIRMATION_TIMEOUT_SECS', 15 * 60),
   // Dev fallback rotates on restart; set JWT_SECRET in .env for stable sessions.
   jwtSecret: new TextEncoder().encode(jwtSecret()),
   /** Raw keys are hashed here and never kept in memory. Unset means no integrator can authenticate. */
@@ -186,22 +186,4 @@ export const env = {
   demoData: demoData(),
   coingecko: coingeckoConfig(),
   reflector: reflectorConfig(),
-  /** Global order timeout thresholds (seconds). Defaults are for testnet pilot. */
-  timeouts: {
-    lockTimeoutSeconds: positiveIntEnv(
-      'LOCK_TIMEOUT_SECONDS',
-      process.env.LOCK_TIMEOUT_SECONDS,
-      DEFAULT_LOCK_TIMEOUT_SECONDS,
-    ),
-    paymentTimeoutSeconds: positiveIntEnv(
-      'PAYMENT_TIMEOUT_SECONDS',
-      process.env.PAYMENT_TIMEOUT_SECONDS,
-      DEFAULT_PAYMENT_TIMEOUT_SECONDS,
-    ),
-    confirmationTimeoutSeconds: positiveIntEnv(
-      'CONFIRMATION_TIMEOUT_SECONDS',
-      process.env.CONFIRMATION_TIMEOUT_SECONDS,
-      DEFAULT_CONFIRMATION_TIMEOUT_SECONDS,
-    ),
-  },
 };

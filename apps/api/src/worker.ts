@@ -1,30 +1,17 @@
 // Cloudflare Workers entry. `index.ts` is the Node one. Deployment: docs/deployment.md
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createApp } from './app.js';
-import {
-  DEFAULT_CONFIRMATION_TIMEOUT_SECONDS,
-  DEFAULT_LOCK_TIMEOUT_SECONDS,
-  DEFAULT_PAYMENT_TIMEOUT_SECONDS,
-  positiveIntEnv,
-} from './env.js';
+import { env as config } from './env.js';
 import { createPgDatabase, type Database } from './persistence/database.js';
 import { postgresPersistence } from './persistence/postgres.js';
 import { liveRates } from './rates/live.js';
-import {
-  createPgTimeoutClaimStore,
-  runOrderTimeouts,
-  type RunWithLock,
-  type TimeoutConfig,
-} from './timeouts.js';
+import { runOrderTimeouts } from './timeouts.js';
 
 interface Bindings {
   HYPERDRIVE: { connectionString: string };
   /** Per client limit over every route, shared by the instances of a Cloudflare location. */
   LIMITER: { limit(options: { key: string }): Promise<{ success: boolean }> };
   WEB_ORIGIN?: string;
-  LOCK_TIMEOUT_SECONDS?: string;
-  PAYMENT_TIMEOUT_SECONDS?: string;
-  CONFIRMATION_TIMEOUT_SECONDS?: string;
 }
 
 interface ScheduledEvent {
@@ -34,44 +21,6 @@ interface ScheduledEvent {
 
 interface Context {
   waitUntil(promise: Promise<unknown>): void;
-}
-
-function timeoutConfigOf(env: Bindings): TimeoutConfig {
-  return {
-    lockTimeoutSeconds: positiveIntEnv(
-      'LOCK_TIMEOUT_SECONDS',
-      env.LOCK_TIMEOUT_SECONDS,
-      DEFAULT_LOCK_TIMEOUT_SECONDS,
-    ),
-    paymentTimeoutSeconds: positiveIntEnv(
-      'PAYMENT_TIMEOUT_SECONDS',
-      env.PAYMENT_TIMEOUT_SECONDS,
-      DEFAULT_PAYMENT_TIMEOUT_SECONDS,
-    ),
-    confirmationTimeoutSeconds: positiveIntEnv(
-      'CONFIRMATION_TIMEOUT_SECONDS',
-      env.CONFIRMATION_TIMEOUT_SECONDS,
-      DEFAULT_CONFIRMATION_TIMEOUT_SECONDS,
-    ),
-  };
-}
-
-function pgAdvisoryLock(db: Database): RunWithLock {
-  return async (key, work) => {
-    // Only acquire the transaction-scoped advisory lock once at the job level to avoid
-    // nesting multiple checked-out connections per scheduled run.
-    if (key !== 'kalea:order-timeouts:job') {
-      return { acquired: true as const, value: await work() };
-    }
-    return db.transaction(async (sql) => {
-      const { rows } = await sql.query(
-        'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked',
-        [key],
-      );
-      if (!rows[0]?.locked) return { acquired: false as const };
-      return { acquired: true as const, value: await work() };
-    });
-  };
 }
 
 // A Worker cannot reuse a connection across requests, while the app (and its rate limit
@@ -132,10 +81,8 @@ export default {
       await connections.run(database, () =>
         runOrderTimeouts({
           persistence,
-          config: timeoutConfigOf(env),
+          lockTimeoutSecs: config.lockTimeoutSecs,
           now: () => event.scheduledTime,
-          withLock: pgAdvisoryLock(database),
-          claims: createPgTimeoutClaimStore(database, () => event.scheduledTime),
         }),
       );
     } finally {

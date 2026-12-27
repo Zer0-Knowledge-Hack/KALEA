@@ -1,39 +1,22 @@
 import { PGlite } from '@electric-sql/pglite';
-import { describe, expect, it, vi } from 'vitest';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order, type OrderStatus } from '@kalea/shared';
-import {
-  DEFAULT_CONFIRMATION_TIMEOUT_SECONDS,
-  DEFAULT_LOCK_TIMEOUT_SECONDS,
-  DEFAULT_PAYMENT_TIMEOUT_SECONDS,
-  positiveIntEnv,
-} from './env.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Database, Sql } from './persistence/database.js';
 import { createMemoryPersistence } from './persistence/memory.js';
 import { createPostgresPersistence } from './persistence/postgres.js';
 import {
+  CLAIM_LEASE_MS,
   createPgTimeoutClaimStore,
-  noopTimeoutActions,
   runOrderTimeouts,
-  type RunWithLock,
   type TimeoutActionPort,
   type TimeoutClaimStore,
-  type TimeoutConfig,
 } from './timeouts.js';
 
-const BASE_TIME = Date.parse('2026-12-26T12:00:00.000Z');
-const CONFIG: TimeoutConfig = {
-  lockTimeoutSeconds: DEFAULT_LOCK_TIMEOUT_SECONDS,
-  paymentTimeoutSeconds: DEFAULT_PAYMENT_TIMEOUT_SECONDS,
-  confirmationTimeoutSeconds: DEFAULT_CONFIRMATION_TIMEOUT_SECONDS,
-};
+const T0 = Date.parse('2026-12-26T12:00:00.000Z');
+const LOCK_TIMEOUT_SECS = 300;
+const iso = (ms: number) => new Date(ms).toISOString();
 
-function makeOrder(
-  id: string,
-  status: OrderStatus,
-  overrides: { createdAt?: string; updatedAt?: string } = {},
-): Order {
-  const createdAt = overrides.createdAt ?? new Date(BASE_TIME).toISOString();
-  const updatedAt = overrides.updatedAt ?? createdAt;
+function makeOrder(id: string, status: OrderStatus, overrides: Partial<Order> = {}): Order {
   return {
     id,
     quoteId: `q_${id}`,
@@ -56,36 +39,26 @@ function makeOrder(
       recipientUsdc: 100,
       integratorFeeUsdc: 0.3,
     },
-    escrowId: status === 'created' ? null : `sim_escrow_${id}`,
+    paymentTimeoutSecs: 600,
+    confirmationTimeoutSecs: 1200,
+    paymentDeadline: status === 'created' ? null : iso(T0 + 600_000),
+    escrowId: status === 'created' ? null : `escrow_${id}`,
     status,
-    createdAt,
-    updatedAt,
+    createdAt: iso(T0),
+    updatedAt: iso(T0),
+    ...overrides,
   };
 }
 
-function makeMemoryPersistence() {
-  return createMemoryPersistence({
+const memory = () =>
+  createMemoryPersistence({
     integrators: DEMO_INTEGRATORS,
     merchants: DEMO_MERCHANTS,
     integratorKeys: [],
     merchantAccounts: [],
   });
-}
 
-function makeSharedLock(): RunWithLock {
-  const held = new Set<string>();
-  return async (key, work) => {
-    if (held.has(key)) return { acquired: false };
-    held.add(key);
-    try {
-      return { acquired: true, value: await work() };
-    } finally {
-      held.delete(key);
-    }
-  };
-}
-
-function makeSharedClaims(): TimeoutClaimStore {
+function claimStore(): TimeoutClaimStore {
   const claimed = new Set<string>();
   return {
     async claim(key) {
@@ -99,319 +72,179 @@ function makeSharedClaims(): TimeoutClaimStore {
   };
 }
 
-describe('timeout env validation', () => {
-  it('uses documented testnet defaults when unset or blank', () => {
-    expect(DEFAULT_LOCK_TIMEOUT_SECONDS).toBe(300);
-    expect(DEFAULT_PAYMENT_TIMEOUT_SECONDS).toBe(300);
-    expect(DEFAULT_CONFIRMATION_TIMEOUT_SECONDS).toBe(900);
-    expect(positiveIntEnv('LOCK_TIMEOUT_SECONDS', undefined, 300)).toBe(300);
-    expect(positiveIntEnv('PAYMENT_TIMEOUT_SECONDS', '   ', 300)).toBe(300);
-    expect(positiveIntEnv('CONFIRMATION_TIMEOUT_SECONDS', '600', 900)).toBe(600);
-  });
-
-  it('rejects zero, negative, fractional, and non-numeric values', () => {
-    for (const bad of ['0', '-5', '12.5', '300.0', '1e3', 'abc']) {
-      expect(() => positiveIntEnv('LOCK_TIMEOUT_SECONDS', bad, 300)).toThrow(
-        'LOCK_TIMEOUT_SECONDS: expected a positive integer (seconds)',
-      );
-    }
-  });
+const actions = () => ({
+  submitExpire: vi.fn<TimeoutActionPort['submitExpire']>(async () => {}),
+  submitDispute: vi.fn<TimeoutActionPort['submitDispute']>(async () => {}),
 });
 
+const databases: PGlite[] = [];
+afterEach(async () => {
+  for (const db of databases.splice(0)) await db.close();
+});
+
+async function postgres() {
+  const raw = new PGlite();
+  databases.push(raw);
+  const toSql = (client: Pick<PGlite, 'query'>): Sql => ({
+    query: (text, params) => client.query<any>(text, params),
+  });
+  const db: Database = {
+    ...toSql(raw),
+    transaction: (work) => raw.transaction((tx) => work(toSql(tx as unknown as PGlite))) as any,
+    close: async () => {},
+  };
+  const persistence = await createPostgresPersistence(db);
+  return { db, persistence };
+}
+
 describe('runOrderTimeouts', () => {
-  it('expires created orders past lock_timeout and releases reserved capacity and fee', async () => {
-    const persistence = makeMemoryPersistence();
-    const order = makeOrder('ord_lock', 'created');
-    await persistence.orders.save(order);
-
-    expect(await persistence.orders.committedUsdc('mer_andes')).toBe(101.6);
-    expect(await persistence.orders.reservedFeesUsdc('int_wallet')).toBe(0.3);
-
-    const actions: TimeoutActionPort = {
-      submitExpire: vi.fn(async () => {}),
-      submitDispute: vi.fn(async () => {}),
-    };
-
-    const result = await runOrderTimeouts({
+  const run = (
+    persistence: ReturnType<typeof memory>,
+    now: number,
+    settlement?: { actions: TimeoutActionPort; claims: TimeoutClaimStore },
+    report?: (problem: { orderId: string; error: unknown }) => void,
+  ) =>
+    runOrderTimeouts({
       persistence,
-      config: CONFIG,
-      actions,
-      now: () => BASE_TIME + CONFIG.lockTimeoutSeconds * 1000,
+      lockTimeoutSecs: LOCK_TIMEOUT_SECS,
+      now: () => now,
+      ...(settlement ? { settlement } : {}),
+      ...(report ? { report } : {}),
     });
 
-    expect(result.expiredCreated).toEqual(['ord_lock']);
-    expect(result.expireSubmitted).toEqual([]);
-    expect(result.disputeSubmitted).toEqual([]);
-    expect(actions.submitExpire).not.toHaveBeenCalled();
-    expect(actions.submitDispute).not.toHaveBeenCalled();
+  it('expires a created order past lock_timeout and releases its capacity and fee', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_c', 'created'));
 
-    const updated = await persistence.orders.get('ord_lock');
-    expect(updated?.status).toBe('expired');
-    expect(updated?.updatedAt).toBe(new Date(BASE_TIME + 300_000).toISOString());
+    expect((await run(persistence, T0 + 299_999)).expiredCreated).toEqual([]);
+    expect((await run(persistence, T0 + 300_000)).expiredCreated).toEqual(['ord_c']);
+
+    expect(await persistence.orders.get('ord_c')).toMatchObject({
+      status: 'expired',
+      updatedAt: iso(T0 + 300_000),
+    });
     expect(await persistence.orders.committedUsdc('mer_andes')).toBe(0);
     expect(await persistence.orders.reservedFeesUsdc('int_wallet')).toBe(0);
   });
 
-  it('calls submitExpire for escrow_locked orders past payment_timeout', async () => {
-    const persistence = makeMemoryPersistence();
-    const lockedAt = new Date(BASE_TIME).toISOString();
-    const order = makeOrder('ord_pay', 'escrow_locked', { updatedAt: lockedAt });
-    await persistence.orders.save(order);
+  it('submits expire from the payment deadline of the order', async () => {
+    const persistence = memory();
+    await persistence.orders.save(
+      makeOrder('ord_e', 'escrow_locked', { paymentDeadline: iso(T0 + 100_000) }),
+    );
+    const port = actions();
+    const settlement = { actions: port, claims: claimStore() };
 
-    const submitExpire = vi.fn(async () => {});
-    const submitDispute = vi.fn(async () => {});
-
-    const result = await runOrderTimeouts({
-      persistence,
-      config: CONFIG,
-      actions: { submitExpire, submitDispute },
-      now: () => BASE_TIME + CONFIG.paymentTimeoutSeconds * 1000,
-    });
-
-    expect(result.expiredCreated).toEqual([]);
-    expect(result.expireSubmitted).toEqual(['ord_pay']);
-    expect(result.disputeSubmitted).toEqual([]);
-    expect(submitExpire).toHaveBeenCalledTimes(1);
-    expect(submitExpire).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord_pay' }));
-    expect(submitDispute).not.toHaveBeenCalled();
+    await run(persistence, T0 + 99_999, settlement);
+    expect(port.submitExpire).not.toHaveBeenCalled();
+    expect((await run(persistence, T0 + 100_000, settlement)).expireSubmitted).toEqual(['ord_e']);
+    expect((await run(persistence, T0 + 100_000, settlement)).expireSubmitted).toEqual([]);
+    expect(port.submitExpire).toHaveBeenCalledTimes(1);
   });
 
-  it('calls submitDispute for fiat_sent orders past confirmation_timeout', async () => {
-    const persistence = makeMemoryPersistence();
-    const sentAt = new Date(BASE_TIME).toISOString();
-    const order = makeOrder('ord_confirm', 'fiat_sent', { updatedAt: sentAt });
-    await persistence.orders.save(order);
+  it('submits dispute after the confirmation timeout of the order', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_f', 'fiat_sent', { confirmationTimeoutSecs: 60 }));
+    const port = actions();
+    const settlement = { actions: port, claims: claimStore() };
 
-    const submitExpire = vi.fn(async () => {});
-    const submitDispute = vi.fn(async () => {});
-
-    const result = await runOrderTimeouts({
-      persistence,
-      config: CONFIG,
-      actions: { submitExpire, submitDispute },
-      now: () => BASE_TIME + CONFIG.confirmationTimeoutSeconds * 1000,
-    });
-
-    expect(result.expiredCreated).toEqual([]);
-    expect(result.expireSubmitted).toEqual([]);
-    expect(result.disputeSubmitted).toEqual(['ord_confirm']);
-    expect(submitDispute).toHaveBeenCalledTimes(1);
-    expect(submitDispute).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord_confirm' }));
-    expect(submitExpire).not.toHaveBeenCalled();
+    await run(persistence, T0 + 59_999, settlement);
+    expect(port.submitDispute).not.toHaveBeenCalled();
+    expect((await run(persistence, T0 + 60_000, settlement)).disputeSubmitted).toEqual(['ord_f']);
   });
 
-  it('leaves orders that have not yet reached their timeout untouched', async () => {
-    const persistence = makeMemoryPersistence();
-    await persistence.orders.save(makeOrder('ord_c', 'created'));
+  it('claims nothing while there is nothing to submit with', async () => {
+    const persistence = memory();
     await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
     await persistence.orders.save(makeOrder('ord_f', 'fiat_sent'));
 
-    const actions: TimeoutActionPort = {
-      submitExpire: vi.fn(async () => {}),
-      submitDispute: vi.fn(async () => {}),
-    };
-
-    const result = await runOrderTimeouts({
-      persistence,
-      config: CONFIG,
-      actions,
-      now: () => BASE_TIME + CONFIG.lockTimeoutSeconds * 1000 - 1,
-    });
-
-    expect(result).toEqual({
+    expect(await run(persistence, T0 + 3_600_000)).toEqual({
       expiredCreated: [],
       expireSubmitted: [],
       disputeSubmitted: [],
-      skipped: [],
+      failed: [],
     });
-    expect((await persistence.orders.get('ord_c'))?.status).toBe('created');
-    expect((await persistence.orders.get('ord_e'))?.status).toBe('escrow_locked');
-    expect((await persistence.orders.get('ord_f'))?.status).toBe('fiat_sent');
-    expect(actions.submitExpire).not.toHaveBeenCalled();
-    expect(actions.submitDispute).not.toHaveBeenCalled();
+
+    const port = actions();
+    const later = await run(persistence, T0 + 3_600_000, { actions: port, claims: claimStore() });
+    expect(later.expireSubmitted).toEqual(['ord_e']);
+    expect(later.disputeSubmitted).toEqual(['ord_f']);
   });
 
-  it('is idempotent across repeated sequential runs', async () => {
-    const persistence = makeMemoryPersistence();
-    await persistence.orders.save(makeOrder('ord_c', 'created'));
-    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
-    await persistence.orders.save(makeOrder('ord_f', 'fiat_sent'));
+  it('continues after an order that fails, reports it and retries it', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_bad', 'escrow_locked'));
+    await persistence.orders.save(makeOrder('ord_good', 'escrow_locked'));
+    const port = actions();
+    port.submitExpire.mockRejectedValueOnce(new Error('rpc down'));
+    const report = vi.fn();
+    const settlement = { actions: port, claims: claimStore() };
 
-    const actions: TimeoutActionPort = {
-      submitExpire: vi.fn(async () => {}),
-      submitDispute: vi.fn(async () => {}),
-    };
-    const now = () => BASE_TIME + CONFIG.confirmationTimeoutSeconds * 1000;
+    const first = await run(persistence, T0 + 600_000, settlement, report);
+    expect(first.failed).toEqual(['ord_bad']);
+    expect(first.expireSubmitted).toEqual(['ord_good']);
+    expect(report).toHaveBeenCalledWith({ orderId: 'ord_bad', error: expect.any(Error) });
 
-    const first = await runOrderTimeouts({ persistence, config: CONFIG, actions, now });
-    const second = await runOrderTimeouts({ persistence, config: CONFIG, actions, now });
-
-    expect(first.expiredCreated).toEqual(['ord_c']);
-    expect(first.expireSubmitted).toEqual(['ord_e']);
-    expect(first.disputeSubmitted).toEqual(['ord_f']);
-
-    expect(second.expiredCreated).toEqual([]);
-    expect(second.expireSubmitted).toEqual([]);
-    expect(second.disputeSubmitted).toEqual([]);
-    expect(actions.submitExpire).toHaveBeenCalledTimes(1);
-    expect(actions.submitDispute).toHaveBeenCalledTimes(1);
+    const second = await run(persistence, T0 + 600_000, settlement, report);
+    expect(second.expireSubmitted).toEqual(['ord_bad']);
   });
 
-  it('prevents duplicate actions when two instances run concurrently', async () => {
-    const persistence = makeMemoryPersistence();
+  it('submits once when two passes overlap', async () => {
+    const persistence = memory();
     await persistence.orders.save(makeOrder('ord_c', 'created'));
     await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
-    await persistence.orders.save(makeOrder('ord_f', 'fiat_sent'));
-
-    const sharedLock = makeSharedLock();
-    const sharedClaims = makeSharedClaims();
-    const actions: TimeoutActionPort = {
-      submitExpire: vi.fn(async () => {
-        await new Promise((r) => setTimeout(r, 10));
-      }),
-      submitDispute: vi.fn(async () => {
-        await new Promise((r) => setTimeout(r, 10));
-      }),
-    };
-    const now = () => BASE_TIME + CONFIG.confirmationTimeoutSeconds * 1000;
+    const port = actions();
+    const settlement = { actions: port, claims: claimStore() };
 
     const [a, b] = await Promise.all([
-      runOrderTimeouts({
-        persistence,
-        config: CONFIG,
-        actions,
-        now,
-        withLock: sharedLock,
-        claims: sharedClaims,
-      }),
-      runOrderTimeouts({
-        persistence,
-        config: CONFIG,
-        actions,
-        now,
-        withLock: sharedLock,
-        claims: sharedClaims,
-      }),
+      run(persistence, T0 + 600_000, settlement),
+      run(persistence, T0 + 600_000, settlement),
     ]);
 
     expect([...a.expiredCreated, ...b.expiredCreated]).toEqual(['ord_c']);
     expect([...a.expireSubmitted, ...b.expireSubmitted]).toEqual(['ord_e']);
-    expect([...a.disputeSubmitted, ...b.disputeSubmitted]).toEqual(['ord_f']);
-    expect(actions.submitExpire).toHaveBeenCalledTimes(1);
-    expect(actions.submitDispute).toHaveBeenCalledTimes(1);
+    expect(port.submitExpire).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('supports default no-op actions safely and releases claim on transient failure', async () => {
-    const persistence = makeMemoryPersistence();
+describe('PostgreSQL claims', () => {
+  it('keeps a claim for its lease, so a stopped pass does not lose the action', async () => {
+    const { db } = await postgres();
+    let now = T0;
+    const first = createPgTimeoutClaimStore(db, () => now);
+    const second = createPgTimeoutClaimStore(db, () => now);
+
+    expect(await first.claim('a')).toBe(true);
+    expect(await second.claim('a')).toBe(false);
+    now = T0 + CLAIM_LEASE_MS;
+    expect(await second.claim('a')).toBe(false);
+    now = T0 + CLAIM_LEASE_MS + 1;
+    expect(await second.claim('a')).toBe(true);
+    expect(await first.claim('a')).toBe(false);
+
+    await second.release('a');
+    expect(await first.claim('a')).toBe(true);
+  }, 30_000);
+
+  it('expires and submits over a real schema', async () => {
+    const { db, persistence } = await postgres();
+    await persistence.seed({
+      integrators: DEMO_INTEGRATORS,
+      merchants: DEMO_MERCHANTS,
+      integratorKeys: [],
+      merchantAccounts: [],
+    });
+    await persistence.orders.save(makeOrder('ord_c', 'created'));
     await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
 
-    // Default no-op path
-    const noopRun = await runOrderTimeouts({
+    const result = await runOrderTimeouts({
       persistence,
-      config: CONFIG,
-      actions: noopTimeoutActions,
-      now: () => BASE_TIME + CONFIG.paymentTimeoutSeconds * 1000,
+      lockTimeoutSecs: LOCK_TIMEOUT_SECS,
+      now: () => T0 + 600_000,
+      settlement: { actions: actions(), claims: createPgTimeoutClaimStore(db, () => T0) },
     });
-    expect(noopRun.expireSubmitted).toEqual(['ord_e']);
 
-    // Separate order verifies failed submission releases claim for retry
-    const retryPersistence = makeMemoryPersistence();
-    await retryPersistence.orders.save(makeOrder('ord_retry', 'escrow_locked'));
-
-    const submitExpire = vi
-      .fn(async () => {})
-      .mockRejectedValueOnce(new Error('rpc down'))
-      .mockResolvedValueOnce(undefined);
-
-    const now = () => BASE_TIME + CONFIG.paymentTimeoutSeconds * 1000;
-    await expect(
-      runOrderTimeouts({
-        persistence: retryPersistence,
-        config: CONFIG,
-        actions: { submitExpire, submitDispute: async () => {} },
-        now,
-      }),
-    ).rejects.toThrow('rpc down');
-
-    const retry = await runOrderTimeouts({
-      persistence: retryPersistence,
-      config: CONFIG,
-      actions: { submitExpire, submitDispute: async () => {} },
-      now,
-    });
-    expect(retry.expireSubmitted).toEqual(['ord_retry']);
-    expect(submitExpire).toHaveBeenCalledTimes(2);
-  });
-
-  it('persists claims in PostgreSQL across separate instances/restarts and releases on failure', async () => {
-    const raw = new PGlite();
-    const toSql = (client: Pick<PGlite, 'query'>): Sql => ({
-      query: (text, params) => client.query<any>(text, params),
-    });
-    const db: Database = {
-      ...toSql(raw),
-      transaction: (work) => raw.transaction((tx) => work(toSql(tx as unknown as PGlite))) as any,
-      close: async () => raw.close(),
-    };
-    try {
-      // Simulate two independent instances/restarts with separate Persistence wrappers over the same DB.
-      const instanceA = await createPostgresPersistence(db);
-      const instanceB = await createPostgresPersistence(db);
-      await instanceA.seed({
-        integrators: DEMO_INTEGRATORS,
-        merchants: DEMO_MERCHANTS,
-        integratorKeys: [],
-        merchantAccounts: [],
-      });
-      await instanceA.orders.save(makeOrder('ord_pg_c', 'created'));
-      await instanceA.orders.save(makeOrder('ord_pg_e', 'escrow_locked'));
-      await instanceA.orders.save(makeOrder('ord_pg_f', 'fiat_sent'));
-      await instanceA.orders.save(makeOrder('ord_pg_retry', 'escrow_locked'));
-
-      const now = () => BASE_TIME + CONFIG.confirmationTimeoutSeconds * 1000;
-      const submitExpire = vi.fn(async () => {});
-      const submitDispute = vi.fn(async () => {});
-
-      // Instance A runs first
-      const first = await runOrderTimeouts({
-        persistence: instanceA,
-        config: CONFIG,
-        actions: { submitExpire, submitDispute },
-        now,
-        claims: createPgTimeoutClaimStore(db, now),
-      });
-      expect(first.expiredCreated).toEqual(['ord_pg_c']);
-      expect(first.expireSubmitted).toEqual(expect.arrayContaining(['ord_pg_e', 'ord_pg_retry']));
-      expect(first.disputeSubmitted).toEqual(['ord_pg_f']);
-
-      // Instance B (separate Persistence wrapper, fresh in-memory state) runs later
-      const second = await runOrderTimeouts({
-        persistence: instanceB,
-        config: CONFIG,
-        actions: { submitExpire, submitDispute },
-        now,
-        claims: createPgTimeoutClaimStore(db, now),
-      });
-      expect(second.expiredCreated).toEqual([]);
-      expect(second.expireSubmitted).toEqual([]);
-      expect(second.disputeSubmitted).toEqual([]);
-      expect(submitExpire).toHaveBeenCalledTimes(2);
-      expect(submitDispute).toHaveBeenCalledTimes(1);
-
-      // Verify release() deletes the durable claim so a failed action can be retried by another instance
-      const claimStore = createPgTimeoutClaimStore(db, now);
-      await claimStore.release('kalea:order-timeout:ord_pg_retry:expire');
-      const third = await runOrderTimeouts({
-        persistence: instanceB,
-        config: CONFIG,
-        actions: { submitExpire, submitDispute },
-        now,
-        claims: claimStore,
-      });
-      expect(third.expireSubmitted).toEqual(['ord_pg_retry']);
-      expect(submitExpire).toHaveBeenCalledTimes(3);
-    } finally {
-      await db.close();
-    }
-  }, 20_000);
+    expect(result.expiredCreated).toEqual(['ord_c']);
+    expect(result.expireSubmitted).toEqual(['ord_e']);
+  }, 30_000);
 });

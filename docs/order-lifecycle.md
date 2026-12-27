@@ -45,13 +45,17 @@ stateDiagram-v2
 
 ## Timeouts (configurable parameters)
 
-| Parameter | Env var | Testnet default | Applies in | On expiry |
-| --- | --- | --- | --- | --- |
-| `lock_timeout` | `LOCK_TIMEOUT_SECONDS` | `300` (5 min) | `created` | `expired`, nothing to refund (reserved merchant capacity and integrator fee are released) |
-| `payment_timeout` | `PAYMENT_TIMEOUT_SECONDS` | `300` (5 min) | `escrow_locked` | `expired`, USDC refunded to the depositor |
-| `confirmation_timeout` | `CONFIRMATION_TIMEOUT_SECONDS` | `900` (15 min) | `fiat_sent` | `disputed` (the escrow is never released or refunded automatically after fiat is marked sent) |
+| Parameter | Applies in | On expiry |
+| --- | --- | --- |
+| `lock_timeout` | `created` | `expired`, nothing to refund (merchant capacity and integrator fee are released) |
+| `payment_timeout` | `escrow_locked` | `expired`, USDC refunded to the depositor |
+| `confirmation_timeout` | `fiat_sent` | `disputed` (the escrow is never released or refunded automatically after fiat is marked sent) |
 
-All three env vars accept positive integers (in seconds) and are configured globally in the API. Per-country/rail overrides are deferred; production defaults remain open. On Cloudflare Workers, the `scheduled` handler runs every minute (`* * * * *`) with a PostgreSQL advisory lock so concurrent instances do not duplicate work.
+`lock_timeout` is global, set with `LOCK_TIMEOUT_SECS` (default 5 minutes). `payment_timeout` defaults to 5 minutes and `confirmation_timeout` to 15 minutes, set with `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`. An order keeps the values it was created with (`paymentTimeoutSecs`, `confirmationTimeoutSecs`), and its escrow must be locked with the same ones. `paymentDeadline` holds the exact end of the payment window once the escrow is locked.
+
+On Cloudflare Workers, the `scheduled` handler runs every minute and expires the `created` orders past `lock_timeout`. Submitting `expire` and `dispute` waits for transaction building ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
+
+TODO (open decision): values per country and rail, and production defaults.
 
 ## Buy (on-ramp: end user pays fiat, receives USDC)
 
@@ -94,5 +98,9 @@ A QR payment is a sell order where the merchant pays a third-party local QR code
 ## Rules for every transition
 
 - An order takes its price and amounts from an unexpired quote (valid for five minutes) and they never change afterwards. A quote creates at most one order.
+- An order names two different accounts on its network, fixed at creation: the end user's, supplied by the integrator, and the one linked to the merchant. The end user's account must be able to receive USDC.
 - Every transition records the actor, timestamp, evidence and, when on-chain, the transaction hash.
 - Retries are idempotent: repeating a transition returns the same order state, and repeating an order request with the same quote returns the original order.
+- An on-chain event moves an order only if the escrow read from the network has the order's parties, amounts, timeouts and reference, and has reached the status the event names. Otherwise the event is recorded and reported, and the order does not change.
+- Only the escrow of the accepted lock can move the order afterwards. An escrow with the same reference and other terms cannot cancel or expire it.
+- A closed order never reopens. If its lock lands late, the order keeps the escrow id so that the escrow can be expired and refunded.

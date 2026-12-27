@@ -154,6 +154,19 @@ function findMerchantLink(
   });
 }
 
+/** The account linked to a merchant on `chain`. Privy ids and raw Solana wallets name no network, so they never match. */
+export function merchantAccountOn(
+  accounts: readonly MerchantAccount[],
+  merchantId: string,
+  chain: ChainId,
+  defaultChain: ChainId,
+): AccountRef | undefined {
+  const link = accounts.find(
+    (a) => a.merchantId === merchantId && chainOfEntry(a.account, defaultChain) === chain,
+  );
+  return link && toAccountRef(link.account, chain);
+}
+
 /**
  * One linked account per (merchantId, chain) and unique account ownership. The kind of entry is detected first:
  * Privy DIDs are not on any chain and raw Solana wallets are not on the default chain, so neither may be turned

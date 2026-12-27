@@ -2,11 +2,13 @@ import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import pg from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buyBo, KEYS, setup } from '../test-helpers.js';
+import { END_USER, buyBo, KEYS, setup } from '../test-helpers.js';
 import { seedOf, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
+import { escrowTermsOf, externalRefOf } from '../escrow-terms.js';
 import { createPgDatabase, type Database, type Sql } from './database.js';
 import { createMemoryPersistence } from './memory.js';
+import { migrate } from './migrations.js';
 import type { Persistence, Repositories, Seed } from './port.js';
 import { createPostgresPersistence } from './postgres.js';
 
@@ -121,6 +123,15 @@ describe.each(adapters)('%s persistence', (name, create) => {
     await persistence.seed(seed);
     return persistence;
   };
+
+  it('finds an order by its escrow reference', async () => {
+    const p = await seeded();
+    await p.orders.save(order('a', 'created'));
+    await p.orders.save(order('b', 'created'));
+    await p.orders.save(order('b', 'cancelled'));
+    expect(await p.orders.byExternalRef(externalRefOf('b'))).toEqual(order('b', 'cancelled'));
+    expect(await p.orders.byExternalRef(externalRefOf('c'))).toBeUndefined();
+  });
 
   it('keeps balances on reseed and replaces keys and account links', async () => {
     const p = await seeded();
@@ -284,7 +295,10 @@ describe.each(adapters)('%s persistence', (name, create) => {
     (await (await ctx.call('/v1/quotes', { key: KEYS.wallet, body: buyBo })).json()).quote.id;
 
   const orderFrom = (ctx: Awaited<ReturnType<typeof apiWith>>, quoteId: string) =>
-    ctx.call('/v1/orders', { key: KEYS.wallet, body: { quoteId, endUserRef: 'u' } });
+    ctx.call('/v1/orders', {
+      key: KEYS.wallet,
+      body: { quoteId, endUserRef: 'u', endUserAccount: END_USER },
+    });
 
   const race = async (ctx: Awaited<ReturnType<typeof apiWith>>) => {
     const quotes = [];
@@ -445,4 +459,39 @@ describe.each(durable)('%s restart', (_name, backend) => {
     expect(await second.merchants.list()).toEqual(DEMO_MERCHANTS);
     expect(await second.integrators.keys()).toEqual(seed.integratorKeys);
   });
+});
+
+it('gives stored orders their escrow reference and timeouts when upgrading', async () => {
+  const db = new PGlite();
+  cleanups.push(() => db.close());
+  const database = pgliteDatabase(db);
+  await migrate(database, 3);
+  // The previous schema had neither the timeouts nor the accounts, and nothing can fill the accounts.
+  const {
+    paymentTimeoutSecs,
+    confirmationTimeoutSecs,
+    paymentDeadline,
+    endUserAccount: _,
+    merchantAccount: __,
+    ...stored
+  } = {
+    ...order('ord_old', 'created'),
+    paymentTimeoutSecs: 300,
+    confirmationTimeoutSecs: 900,
+    paymentDeadline: null,
+  };
+  await db.query(
+    `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data)
+     VALUES ($1, 'int_wallet', 'mer_andes', 'created', 1, 1, $2)`,
+    [stored.id, JSON.stringify(stored)],
+  );
+  const p = await createPostgresPersistence(database);
+  const upgraded = await p.orders.byExternalRef(externalRefOf(stored.id));
+  expect(upgraded).toEqual({
+    ...stored,
+    paymentTimeoutSecs,
+    confirmationTimeoutSecs,
+    paymentDeadline,
+  });
+  expect(() => escrowTermsOf(upgraded!)).toThrow('ord_old has no');
 });

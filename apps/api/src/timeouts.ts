@@ -1,64 +1,49 @@
 /**
- * Periodic order timeout runner (docs/order-lifecycle.md).
+ * One pass over the order timeouts (docs/order-lifecycle.md).
  *
- * - `created` past `lockTimeoutSeconds`: transitioned to `expired` off-chain inside a
- *   transaction (which automatically releases reserved merchant capacity and integrator fee
- *   because those queries exclude terminal statuses).
- * - `escrow_locked` past `paymentTimeoutSeconds`: invokes `actions.submitExpire(order)`.
- * - `fiat_sent` past `confirmationTimeoutSeconds`: invokes `actions.submitDispute(order)`.
+ * - `created` past `lockTimeoutSecs`: expired off-chain, which releases the reserved merchant capacity and
+ *   integrator fee.
+ * - `escrow_locked` past its `paymentDeadline`: `submitExpire`.
+ * - `fiat_sent` past its `confirmationTimeoutSecs`: `submitDispute`.
  *
- * Until real Stellar settlement is wired (#64), the default action port is a safe no-op.
+ * The last two only run when `settlement` is given: the order then follows the on-chain event.
  */
-import { canTransition, type Order } from '@kalea/shared';
+import type { Order } from '@kalea/shared';
+import { applyTransition } from './lifecycle.js';
 import type { Sql } from './persistence/database.js';
 import type { Persistence } from './persistence/port.js';
-
-export interface TimeoutConfig {
-  lockTimeoutSeconds: number;
-  paymentTimeoutSeconds: number;
-  confirmationTimeoutSeconds: number;
-}
 
 export interface TimeoutActionPort {
   submitExpire(order: Order): Promise<void>;
   submitDispute(order: Order): Promise<void>;
 }
 
-export const noopTimeoutActions: TimeoutActionPort = {
-  async submitExpire() {},
-  async submitDispute() {},
-};
-
-/**
- * Optional lock wrapper for multi-instance coordination (for example PostgreSQL
- * `pg_try_advisory_xact_lock`). When the lock is already held by another instance,
- * returns `{ acquired: false }` without executing `work`.
- */
-export type RunWithLock = <T>(
-  key: string,
-  work: () => Promise<T>,
-) => Promise<{ acquired: true; value: T } | { acquired: false }>;
-
 export interface TimeoutClaimStore {
-  /** Atomically claims `key`; returns `true` only for the first caller. */
+  /** Claims `key`; false while another claim on it is still valid. */
   claim(key: string): Promise<boolean>;
-  /** Releases `key` so a failed action can be retried on a subsequent run. */
+  /** Releases `key`, so that a failed action is retried by the next pass. */
   release(key: string): Promise<void>;
 }
 
-/** Durable PostgreSQL-backed claim store safe across Worker restarts and multiple instances. */
+/** After this long a claim can be taken again, so a pass stopped before submitting does not lose the action. */
+export const CLAIM_LEASE_MS = 5 * 60_000;
+
+/** Claims in PostgreSQL, shared by every instance and kept across restarts. */
 export function createPgTimeoutClaimStore(
   sql: Sql,
   now: () => number = Date.now,
 ): TimeoutClaimStore {
   return {
     async claim(key) {
+      const at = now();
+      // Both times are ISO 8601 in UTC, so they compare as text.
       const { rows } = await sql.query(
         `INSERT INTO order_timeout_claims (claim_key, claimed_at)
          VALUES ($1, $2)
-         ON CONFLICT (claim_key) DO NOTHING
+         ON CONFLICT (claim_key) DO UPDATE SET claimed_at = $2
+         WHERE order_timeout_claims.claimed_at < $3
          RETURNING claim_key`,
-        [key, new Date(now()).toISOString()],
+        [key, new Date(at).toISOString(), new Date(at - CLAIM_LEASE_MS).toISOString()],
       );
       return rows.length === 1;
     },
@@ -70,177 +55,92 @@ export function createPgTimeoutClaimStore(
 
 export interface RunOrderTimeoutsOptions {
   persistence: Persistence;
-  config: TimeoutConfig;
-  actions?: TimeoutActionPort;
+  lockTimeoutSecs: number;
+  /** Submits `expire` and `dispute`. Without it those orders are left alone and nothing is claimed. */
+  settlement?: { actions: TimeoutActionPort; claims: TimeoutClaimStore };
   now?: () => number;
-  /** Optional distributed lock wrapper (e.g. Postgres advisory lock). */
-  withLock?: RunWithLock;
-  /** Optional shared claim store to guard external actions across instances. */
-  claims?: TimeoutClaimStore;
+  report?: (problem: { orderId: string; error: unknown }) => void;
 }
 
 export interface TimeoutRunResult {
   expiredCreated: string[];
   expireSubmitted: string[];
   disputeSubmitted: string[];
-  skipped: string[];
+  failed: string[];
 }
 
-const defaultClaims = new WeakMap<Persistence, Set<string>>();
-
-function getDefaultClaimStore(persistence: Persistence): TimeoutClaimStore {
-  let set = defaultClaims.get(persistence);
-  if (!set) {
-    set = new Set<string>();
-    defaultClaims.set(persistence, set);
-  }
-  const claimed = set;
-  return {
-    async claim(key) {
-      if (claimed.has(key)) return false;
-      claimed.add(key);
-      return true;
-    },
-    async release(key) {
-      claimed.delete(key);
-    },
-  };
-}
-
-const defaultWithLock: RunWithLock = async (_key, work) => ({
-  acquired: true,
-  value: await work(),
-});
-
-async function listCandidateOrders(persistence: Persistence): Promise<Order[]> {
-  const merchants = await persistence.merchants.list();
-  const seen = new Set<string>();
+async function openOrders(persistence: Persistence): Promise<Order[]> {
   const orders: Order[] = [];
-  for (const merchant of merchants) {
-    for (const order of await persistence.orders.byMerchant(merchant.id)) {
-      if (seen.has(order.id)) continue;
-      if (
-        order.status === 'created' ||
-        order.status === 'escrow_locked' ||
-        order.status === 'fiat_sent'
-      ) {
-        seen.add(order.id);
-        orders.push(order);
-      }
-    }
-  }
+  for (const merchant of await persistence.merchants.list())
+    for (const order of await persistence.orders.byMerchant(merchant.id))
+      if (['created', 'escrow_locked', 'fiat_sent'].includes(order.status)) orders.push(order);
   return orders;
 }
 
-const isPast = (isoTimestamp: string, timeoutSeconds: number, nowMs: number): boolean => {
-  const sinceMs = Date.parse(isoTimestamp);
-  return Number.isFinite(sinceMs) && nowMs - sinceMs >= timeoutSeconds * 1000;
-};
+const isPast = (since: string, timeoutSecs: number, now: number): boolean =>
+  now >= Date.parse(since) + timeoutSecs * 1000;
 
+/** The action that is due on the escrow of an order, if any. */
+function dueAction(order: Order, now: number): 'expire' | 'dispute' | undefined {
+  if (order.status === 'escrow_locked' && order.paymentDeadline)
+    return isPast(order.paymentDeadline, 0, now) ? 'expire' : undefined;
+  if (order.status === 'fiat_sent')
+    return isPast(order.updatedAt, order.confirmationTimeoutSecs, now) ? 'dispute' : undefined;
+  return undefined;
+}
+
+/** A failing order is reported and the others continue. It rejects only when the orders cannot be listed. */
 export async function runOrderTimeouts({
   persistence,
-  config,
-  actions = noopTimeoutActions,
+  lockTimeoutSecs,
+  settlement,
   now = Date.now,
-  withLock = defaultWithLock,
-  claims = getDefaultClaimStore(persistence),
+  report = (problem) => console.warn('Order timeout not applied:', problem),
 }: RunOrderTimeoutsOptions): Promise<TimeoutRunResult> {
   const result: TimeoutRunResult = {
     expiredCreated: [],
     expireSubmitted: [],
     disputeSubmitted: [],
-    skipped: [],
+    failed: [],
+  };
+  const at = now();
+
+  const expireUnlocked = (orderId: string) =>
+    persistence.transaction(async (repos) => {
+      const order = await repos.orders.get(orderId);
+      if (order?.status !== 'created' || !isPast(order.createdAt, lockTimeoutSecs, at)) return;
+      await applyTransition(repos, order, 'expired', at);
+      result.expiredCreated.push(orderId);
+    });
+
+  const submit = async (
+    orderId: string,
+    { actions, claims }: NonNullable<RunOrderTimeoutsOptions['settlement']>,
+  ) => {
+    // Read again: the order can have moved since it was listed.
+    const order = await persistence.orders.get(orderId);
+    const action = order && dueAction(order, at);
+    if (!order || !action) return;
+    const key = `kalea:order-timeout:${orderId}:${action}`;
+    if (!(await claims.claim(key))) return;
+    try {
+      if (action === 'expire') await actions.submitExpire(order);
+      else await actions.submitDispute(order);
+    } catch (error) {
+      await claims.release(key);
+      throw error;
+    }
+    (action === 'expire' ? result.expireSubmitted : result.disputeSubmitted).push(orderId);
   };
 
-  const jobRun = await withLock('kalea:order-timeouts:job', async () => {
-    const candidates = await listCandidateOrders(persistence);
-    const nowMs = now();
-    const at = new Date(nowMs).toISOString();
-
-    for (const candidate of candidates) {
-      if (candidate.status === 'created') {
-        if (!isPast(candidate.createdAt, config.lockTimeoutSeconds, nowMs)) continue;
-
-        const locked = await withLock(`kalea:order-timeout:${candidate.id}:lock`, async () =>
-          persistence.transaction(async (repos) => {
-            const current = await repos.orders.get(candidate.id);
-            if (!current || current.status !== 'created') return false;
-            if (!isPast(current.createdAt, config.lockTimeoutSeconds, nowMs)) return false;
-            if (!canTransition(current.status, 'expired')) return false;
-
-            const next: Order = { ...current, status: 'expired', updatedAt: at };
-            await repos.orders.save(next);
-            return true;
-          }),
-        );
-
-        if (locked.acquired && locked.value) {
-          result.expiredCreated.push(candidate.id);
-        } else {
-          result.skipped.push(candidate.id);
-        }
-        continue;
-      }
-
-      if (candidate.status === 'escrow_locked') {
-        if (!isPast(candidate.updatedAt, config.paymentTimeoutSeconds, nowMs)) continue;
-
-        const claimKey = `kalea:order-timeout:${candidate.id}:expire`;
-        const locked = await withLock(claimKey, async () => {
-          const current = await persistence.orders.get(candidate.id);
-          if (!current || current.status !== 'escrow_locked') return false;
-          if (!isPast(current.updatedAt, config.paymentTimeoutSeconds, nowMs)) return false;
-          if (!canTransition(current.status, 'expired')) return false;
-
-          if (!(await claims.claim(claimKey))) return false;
-          try {
-            await actions.submitExpire(current);
-            return true;
-          } catch (error) {
-            await claims.release(claimKey);
-            throw error;
-          }
-        });
-
-        if (locked.acquired && locked.value) {
-          result.expireSubmitted.push(candidate.id);
-        } else {
-          result.skipped.push(candidate.id);
-        }
-        continue;
-      }
-
-      if (candidate.status === 'fiat_sent') {
-        if (!isPast(candidate.updatedAt, config.confirmationTimeoutSeconds, nowMs)) continue;
-
-        const claimKey = `kalea:order-timeout:${candidate.id}:dispute`;
-        const locked = await withLock(claimKey, async () => {
-          const current = await persistence.orders.get(candidate.id);
-          if (!current || current.status !== 'fiat_sent') return false;
-          if (!isPast(current.updatedAt, config.confirmationTimeoutSeconds, nowMs)) return false;
-          if (!canTransition(current.status, 'disputed')) return false;
-
-          if (!(await claims.claim(claimKey))) return false;
-          try {
-            await actions.submitDispute(current);
-            return true;
-          } catch (error) {
-            await claims.release(claimKey);
-            throw error;
-          }
-        });
-
-        if (locked.acquired && locked.value) {
-          result.disputeSubmitted.push(candidate.id);
-        } else {
-          result.skipped.push(candidate.id);
-        }
-      }
+  for (const { id, status } of await openOrders(persistence)) {
+    try {
+      if (status === 'created') await expireUnlocked(id);
+      else if (settlement) await submit(id, settlement);
+    } catch (error) {
+      result.failed.push(id);
+      report({ orderId: id, error });
     }
-  });
-
-  if (!jobRun.acquired) {
-    return result;
   }
   return result;
 }
