@@ -94,7 +94,7 @@ The repository enforces a structured three-tier testing strategy:
   pnpm test:e2e            # Runs Playwright E2E suite locally against dev server
   ```
 
-  *(Note: E2E is currently a local verification tier before opening web-affecting PRs).*
+  *(Runs in CI via [`.github/workflows/e2e-web.yml`](.github/workflows/e2e-web.yml) on pull requests and pushes to `main` touching `apps/web/**`, `packages/shared/**`, `package.json`, `pnpm-lock.yaml`, or the workflow itself. Fails on flaky tests and uploads the Playwright report and traces as an artifact on failure.)*
 
 ### 4.4 All checks combined
 
