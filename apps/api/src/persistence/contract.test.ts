@@ -1,11 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import pg from 'pg';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { END_USER, buyBo, KEYS, setup } from '../test-helpers.js';
 import { seedOf, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
-import { externalRefOf } from '../escrow-terms.js';
+import { escrowTermsOf, externalRefOf } from '../escrow-terms.js';
 import { createPgDatabase, type Database, type Sql } from './database.js';
 import { createMemoryPersistence } from './memory.js';
 import { migrate } from './migrations.js';
@@ -31,9 +31,12 @@ function pgliteDatabase(db: PGlite): Database {
   };
 }
 
+// Every pglite test starts its own PostgreSQL, which takes seconds on a slow or busy machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const cleanups: (() => Promise<unknown>)[] = [];
-afterAll(async () => {
-  for (const cleanup of cleanups.reverse()) await cleanup();
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 /** A durable backend: `open` connects a new adapter to the same stored state, as a restart does. */
@@ -475,7 +478,15 @@ it('gives stored orders their escrow reference and timeouts when upgrading', asy
   cleanups.push(() => db.close());
   const database = pgliteDatabase(db);
   await migrate(database, 3);
-  const { paymentTimeoutSecs, confirmationTimeoutSecs, paymentDeadline, ...stored } = {
+  // The previous schema had neither the timeouts nor the accounts, and nothing can fill the accounts.
+  const {
+    paymentTimeoutSecs,
+    confirmationTimeoutSecs,
+    paymentDeadline,
+    endUserAccount: _,
+    merchantAccount: __,
+    ...stored
+  } = {
     ...order('ord_old', 'created'),
     paymentTimeoutSecs: 300,
     confirmationTimeoutSecs: 900,
@@ -487,10 +498,12 @@ it('gives stored orders their escrow reference and timeouts when upgrading', asy
     [stored.id, JSON.stringify(stored)],
   );
   const p = await createPostgresPersistence(database);
-  expect(await p.orders.byExternalRef(externalRefOf(stored.id))).toEqual({
+  const upgraded = await p.orders.byExternalRef(externalRefOf(stored.id));
+  expect(upgraded).toEqual({
     ...stored,
     paymentTimeoutSecs,
     confirmationTimeoutSecs,
     paymentDeadline,
   });
+  expect(() => escrowTermsOf(upgraded!)).toThrow('ord_old has no');
 });

@@ -26,7 +26,11 @@ const logConnectionError = (error: Error) =>
 export function createPgDatabase(config: pg.PoolConfig): Database {
   const pool = new pg.Pool({ ...TIMEOUTS, ...config });
   // An idle connection dropping must not crash the process; the next query reconnects.
-  pool.on('error', logConnectionError);
+  // Errors raised while the pool closes are expected (Workers report the closed socket).
+  let closing = false;
+  pool.on('error', (error) => {
+    if (!closing) logConnectionError(error);
+  });
   return {
     query: (text, params) => pool.query(text, params),
     async transaction(work) {
@@ -47,6 +51,9 @@ export function createPgDatabase(config: pg.PoolConfig): Database {
         client.release(broken);
       }
     },
-    close: () => pool.end(),
+    close: () => {
+      closing = true;
+      return pool.end();
+    },
   };
 }

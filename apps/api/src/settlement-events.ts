@@ -64,7 +64,7 @@ export function mismatches(
   try {
     terms = escrowTermsOf(order);
   } catch {
-    // The order cannot have an escrow: it has no merchant account, or less than the contract minimum.
+    // The order cannot have an escrow: one of its accounts is missing, or it has less than the contract minimum.
     return ['order'];
   }
   const equal = {

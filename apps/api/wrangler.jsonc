@@ -1,0 +1,32 @@
+// Testnet pilot API on Cloudflare Workers, with PostgreSQL on Neon through Hyperdrive.
+// Setup and recovery: docs/deployment.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kalea-pilot-api",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  // Run near the database instead of near the caller: a request makes several sequential queries.
+  "placement": { "mode": "smart" },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  // Replace the id with the one `wrangler hyperdrive create` prints.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "ad11338ff3c24afd8aa2aa7cf840749e" }],
+  // Requests per client address and minute, on top of the app's own limits.
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "1170", "simple": { "limit": 120, "period": 60 } },
+  ],
+  "vars": {
+    "NODE_ENV": "production",
+    // The pilot runs on Stellar testnet only.
+    "STELLAR_NETWORK": "testnet",
+    "KALEA_CHAINS": "stellar:testnet",
+    "REFLECTOR_NETWORK": "testnet",
+    "WEB_ORIGIN": "https://getkalea.pages.dev",
+    // Cloudflare appends the client address to X-Forwarded-For.
+    "TRUST_PROXY": "1",
+    // Replace with the host name of the deployed Worker, without https://.
+    "HOME_DOMAIN": "kalea-pilot-api.moisescisnerosdl.workers.dev",
+  },
+}

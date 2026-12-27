@@ -46,9 +46,10 @@ export function escrowBaseUnits(
 export const externalRefOf = (orderId: string): string =>
   createHash('sha256').update(orderId).digest('hex');
 
-/** Throws for an order without a merchant account: its network does not settle on-chain. */
+/** Throws for an order without both accounts: it was not created to settle on-chain. */
 export function escrowTermsOf(order: Order): LockEscrowInput {
   const { id, side, chain, endUserAccount, merchantAccount, breakdown } = order;
+  if (!endUserAccount) throw new Error(`Order ${id} has no end-user account to settle with`);
   if (!merchantAccount) throw new Error(`Order ${id} has no merchant account to settle with`);
   const decimals = CHAIN_USDC_DECIMALS[chain];
   const { recipientAmount, reward, insurance } = escrowBaseUnits(chain, breakdown);

@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS } from '@kalea/shared';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
 import { env } from '../env.js';
@@ -30,9 +30,12 @@ function pgliteDatabase(db: PGlite): Database {
   };
 }
 
+// Every pglite test starts its own PostgreSQL, which takes seconds on a slow or busy machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const databases: PGlite[] = [];
-afterAll(async () => {
-  for (const db of databases) await db.close();
+afterEach(async () => {
+  for (const db of databases.splice(0)) await db.close();
 });
 
 const adapters: [string, () => Promise<Persistence>][] = [

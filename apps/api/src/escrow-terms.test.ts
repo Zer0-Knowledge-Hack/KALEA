@@ -70,8 +70,18 @@ describe('escrowTermsOf', () => {
     });
   });
 
-  it('refuses an order without a merchant account, which cannot have an escrow', async () => {
-    const { merchantAccount: _, ...order } = await placed(buyBo);
-    expect(() => escrowTermsOf(order)).toThrow(order.id);
-  });
+  it.each([
+    ['endUserAccount', 'end-user'],
+    ['merchantAccount', 'merchant'],
+  ] as const)(
+    'refuses an order without its %s, which cannot have an escrow',
+    async (field, party) => {
+      for (const input of [buyBo, sellBo]) {
+        const order = await placed(input);
+        expect(() => escrowTermsOf({ ...order, [field]: undefined })).toThrow(
+          `Order ${order.id} has no ${party} account to settle with`,
+        );
+      }
+    },
+  );
 });
