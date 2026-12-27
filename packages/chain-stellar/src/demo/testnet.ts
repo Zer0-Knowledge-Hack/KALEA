@@ -50,11 +50,22 @@ export const print = (text: string) => console.log(withoutSeeds(text));
 export const txLink = (hash: string) => `${EXPLORER}/tx/${hash}`;
 export const contractLink = (contractId: string) => `${EXPLORER}/contract/${contractId}`;
 
-/** Runs a demo command: an error ends it with a readable message and a failed exit code. */
+/** The message of an error, and one line for each of its causes. */
+function describeError(error: unknown): string {
+  const seen = new Set<unknown>();
+  const messages: string[] = [];
+  for (let next = error; next !== undefined && !seen.has(next);) {
+    seen.add(next);
+    messages.push(next instanceof Error ? next.message : String(next));
+    next = next instanceof Error ? next.cause : undefined;
+  }
+  return messages.join('\n  Cause: ');
+}
+
+/** Runs a demo command: an error ends it with a readable message, its causes and a failed exit code. */
 export function runDemo(main: () => Promise<unknown>): void {
   main().catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(withoutSeeds(`\nThe demo stopped: ${message}`));
+    console.error(withoutSeeds(`\nThe demo stopped: ${describeError(error)}`));
     process.exitCode = 1;
   });
 }
