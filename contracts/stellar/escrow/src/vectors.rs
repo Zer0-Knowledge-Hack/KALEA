@@ -7,7 +7,7 @@ const VECTORS: &str = include_str!("../../../../docs/escrow-test-vectors.json");
 /// Every requirement name a vector may use, so a misspelled one cannot silently skip a scenario.
 const KNOWN: [&str; 3] = ["no_operator", "pinned_config", "arbiter_not_party"];
 /// Rules of the specification that this contract implements. A vector that requires another one is skipped.
-const IMPLEMENTED: [&str; 2] = ["pinned_config", "arbiter_not_party"];
+const IMPLEMENTED: [&str; 3] = ["no_operator", "pinned_config", "arbiter_not_party"];
 
 /// Decimal USDC to base units (7 decimals).
 fn units(v: &Value) -> i128 {
@@ -23,6 +23,8 @@ struct Run {
     s: S<'static>,
     side: std::string::String,
     stranger: Address,
+    /// Holds no role: the contract has no operator (specification, section 2.1).
+    operator: Address,
     new_arbiter: Address,
     old_vault: Address,
     old_fund: Address,
@@ -53,7 +55,7 @@ impl Run {
             "arbiter" => self.s.arbiter.clone(),
             "new_arbiter" => self.new_arbiter.clone(),
             "admin" => self.s.admin.clone(),
-            "operator" => self.s.operator.clone(),
+            "operator" => self.operator.clone(),
             "stranger" => self.stranger.clone(),
             other => panic!("unknown role {other}"),
         }
@@ -206,6 +208,7 @@ fn shared_vectors() {
         let mut run = Run {
             side: v["side"].as_str().unwrap().into(),
             stranger: Address::generate(&s.env),
+            operator: Address::generate(&s.env),
             new_arbiter: Address::generate(&s.env),
             old_vault: s.vault.clone(),
             old_fund: s.fund.clone(),
