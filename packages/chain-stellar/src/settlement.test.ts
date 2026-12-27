@@ -248,6 +248,37 @@ describe('poll', () => {
     expect(state.requests.getEvents).toBe(1);
   });
 
+  it('does not repeat a first read that failed for another reason while the oldest ledger moved', async () => {
+    const { port, state } = await reader();
+    state.dropsAfterHealth = 20;
+    state.failEvents = () => ({ code: -32603, message: 'request timed out' });
+    await expect(port.poll(async () => {})).rejects.toMatchObject({ message: 'request timed out' });
+    expect(state.requests.getEvents).toBe(1);
+  });
+
+  it('gives up after three first reads outside the ledger range', async () => {
+    const { port, state } = await reader();
+    state.dropsAfterHealth = 20;
+    await expect(port.poll(async () => {})).rejects.toMatchObject({
+      message: expect.stringContaining('ledger range'),
+    });
+    expect(state.requests.getEvents).toBe(3);
+  });
+
+  it('does not start again after it is aborted', async () => {
+    const { port, state } = await reader();
+    const stop = new AbortController();
+    state.dropsAfterHealth = 20;
+    state.failEvents = () => {
+      stop.abort();
+      return { code: -32600, message: 'startLedger must be within the ledger range: 2 - 3' };
+    };
+    await expect(port.poll(async () => {}, { signal: stop.signal })).rejects.toMatchObject({
+      message: expect.stringContaining('ledger range'),
+    });
+    expect(state.requests.getEvents).toBe(1);
+  });
+
   it('reads an escrow at most once, and none whose lock is among the events', async () => {
     const first = await reader();
     await first.port.poll(async () => {});

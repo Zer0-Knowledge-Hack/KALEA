@@ -30,6 +30,8 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
     pageSize: 100,
     /** How many of the next `getHealth` answers are followed by the network dropping its oldest ledger. */
     dropsAfterHealth: 0,
+    /** Called for each `getEvents` while it is set; the request fails with the error it returns. */
+    failEvents: null as (() => { code: number; message: string }) | null,
     /** Requests received, by method. */
     requests: {} as Record<string, number>,
     /** The answers to `getLedgerEntries`: entry by key, both as base64 XDR. */
@@ -45,12 +47,18 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
       return { result: { status: 'healthy', ...history } };
     }
     if (method === 'getEvents') {
+      if (state.failEvents) return { error: state.failEvents() };
       if (state.pageSize < 1) return { error: { code: -32602, message: 'limit must be positive' } };
       const { cursor } = params.pagination;
       const limit = Math.min(params.pagination.limit, state.pageSize);
       const start = cursor ? Number(BigInt(cursor.split('-')[0]) >> 32n) : params.startLedger;
       if (start < state.oldestLedger || start > LATEST)
-        return { error: { code: -32600, message: 'startLedger must be within the ledger range' } };
+        return {
+          error: {
+            code: -32600,
+            message: `startLedger must be within the ledger range: ${state.oldestLedger} - ${LATEST}`,
+          },
+        };
       const from = cursor ?? position(start);
       const events = state.events.filter((e) => e.id > from).slice(0, limit);
       const next = events.length === limit ? events.at(-1)!.id : endOf(LATEST);

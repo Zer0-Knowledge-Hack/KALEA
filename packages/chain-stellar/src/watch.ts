@@ -34,6 +34,15 @@ export interface WatchOptions extends Omit<PollOptions, 'onGap' | 'signal'> {
 
 const PAGE = 100;
 
+/** Requests for the oldest events in one poll, before the failure is left to the next one. */
+const MAX_FIRST_READS = 3;
+
+/** The RPC uses the same code for every invalid request, and the SDK throws its answer as a plain object. */
+const isLedgerRangeError = (error: unknown) =>
+  String((error as { message?: unknown } | null)?.message).includes(
+    'must be within the ledger range',
+  );
+
 /** RPC cursors start with the ledger in the high 32 bits of a 64-bit position. */
 const ledgerOf = (cursor: string) => Number(BigInt(cursor.split('-')[0]!) >> 32n);
 
@@ -49,14 +58,21 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
 
   const oldestLedger = async () => (await server.getHealth()).oldestLedger;
 
-  /** The network drops its oldest ledger every few seconds, so `startLedger` can be gone when it is read. */
+  /**
+   * The network drops its oldest ledger every few seconds, so `startLedger` can be gone when it is read. Only that
+   * failure is repeated: a slow one always finds a newer oldest ledger, and would never end.
+   */
   async function readFrom(startLedger: number): Promise<[rpc.Api.GetEventsResponse, number]> {
-    try {
-      return [await server.getEvents({ filters, startLedger, limit: PAGE }), startLedger];
-    } catch (error) {
-      const oldest = await oldestLedger();
-      if (oldest <= startLedger) throw error;
-      return readFrom(oldest);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return [await server.getEvents({ filters, startLedger, limit: PAGE }), startLedger];
+      } catch (error) {
+        if (!isLedgerRangeError(error) || attempt === MAX_FIRST_READS || signal?.aborted)
+          throw error;
+        const oldest = await oldestLedger();
+        if (oldest <= startLedger) throw error;
+        startLedger = oldest;
+      }
     }
   }
 
