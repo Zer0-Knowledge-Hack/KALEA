@@ -93,6 +93,8 @@ Kalea is non-custodial for USDC: it holds no key that can sign for a depositor o
 | `resolve`           | `arbiter` role                             | See the open decision below      |
 | Config and upgrades | `admin` role (multisig)                    | Never moves order funds          |
 
+> **Update, 26 December 2026:** [docs/escrow-spec.md](../escrow-spec.md) settled the `operator` decision: the role is removed and only the recipient can cancel (section 2.1).
+
 Open decisions, to be closed in `docs/escrow-spec.md` (rollout step 4) before real settlement (step 5):
 
 - **`operator`:** both contracts currently define it as "Kalea's API key, acting for integrators", allowed to cancel before fiat is sent; a cancel can only refund the depositor. The specification decides whether the integrator holds this key instead, or whether the role is removed.

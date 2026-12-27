@@ -1,6 +1,47 @@
 # Testnet deployments
 
-## Escrow v1 with review fixes (current)
+## Escrow v1 without the operator role (current)
+
+Date: 2026-12-26. soroban-sdk 30.1.0, stellar-cli 30.1.0. Built from `7395f6b` (#147); the WASM fetched from the contract matches that build.
+
+WASM SHA-256: `758163113f6168ca892b61ba0c36b54cd5b54c002695184d8e33b0ab1509c491`
+([upload](https://stellar.expert/explorer/testnet/tx/df24fe74f3df50fe3f1afc60bb23f7623d6d28c829b21fce626d8ace3de87398) ·
+[deploy](https://stellar.expert/explorer/testnet/tx/0c07ebd5ea9ac26af905c5b32cde0563639e758c8cd70ce32a2d68d0b2bdf594))
+
+| Piece | Address |
+|---|---|
+| Escrow | [CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH](https://stellar.expert/explorer/testnet/contract/CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH) |
+| Circle testnet USDC (SAC, issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) | [CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+| Admin | GAOBZSXVAEI4OK6ANW2BXKI227LNCALZQQ7GKFO64YXX7RSTUDO42VLB |
+| Arbiter | GABUUFGKW2DJOQUMY4JWOTIX7ITWNA2QFOXCKSCZGZPLNZREDXND755U |
+| Reward vault (plain account until the vault contract exists) | GA3BC3ZWDYGAJVE3IR7BKXWI5YLFP4TOUT4IHFGNYXJCOKMP2THF6KAH |
+| Insurance fund (plain account until the fund contract exists) | GDFUJOX3RISYU33X5JSHBR26VS57ZMK47SADXDZ6ZPA6BFU3GFSUMJLP |
+
+The token and the role accounts are the same as in the previous deployment; there is no operator.
+
+The amounts of orders 0 to 3 are priced with the Reflector testnet oracles (BR, PIX, mid rate 5.65 BRL). Orders 7 and 8 lock the same USDC amounts as orders 0 to 2:
+
+| Orders | Quote | Recipient | Reward | Insurance | Locked |
+|---|---|---|---|---|---|
+| 0 to 2 | buy 3 USDC at 5.76 BRL (17.29 BRL) | 3 | 0.045 | 0.003 | 3.048 |
+| 3 | sell 2 USDC at 5.56 BRL (11.12 BRL) | 1.968 | 0.03 | 0.002 | 2 |
+
+| Order | Flow | Transactions |
+|---|---|---|
+| 0 | Buy: merchant locks, user marks fiat paid, merchant releases (three-way split) | [lock](https://stellar.expert/explorer/testnet/tx/d5f95f2d95f6d8a5de12acd625dc3527c1f5a99867b5511ea2e51936e1c7ae83) · [mark_paid](https://stellar.expert/explorer/testnet/tx/03df35f2ec84e4554a6890f828945e715f4c522c15e51b355c71e7cda2a4fb79) · [release](https://stellar.expert/explorer/testnet/tx/1102bcb285403911c27a0b0d3c45d85e9239d11907758922e645a95c52202fa0) |
+| 1 | Expire: 60 s payment timeout, nobody marks paid, refunded to the merchant | [lock](https://stellar.expert/explorer/testnet/tx/cd6e1007b666b874cf7f1759ce3d7de3c94b620eda8fe821e48233d617a74fc5) · [expire](https://stellar.expert/explorer/testnet/tx/4b3a7058c85e43a238f251a3f74f686242dde1018c8f93335602da8582add231) |
+| 2 | Cancel: the user cancels before fiat is sent, full refund | [lock](https://stellar.expert/explorer/testnet/tx/47b7c50b4230b116e359105053bf70e265b574e78c9fe685bb7b3eb312209e70) · [cancel](https://stellar.expert/explorer/testnet/tx/5248cf81b8318cd8e42e54356f02b0fca27d179ec87e84a105507a1df7de1aa1) |
+| 3 | Sell: user locks, merchant marks fiat paid, user releases | [lock](https://stellar.expert/explorer/testnet/tx/31d9fffb52a0e6b94a386d51a85681617905b6ffcd32d9a0d8aca4a20fab0e06) · [mark_paid](https://stellar.expert/explorer/testnet/tx/58dfad6efb862c2b0f1ce62923e7d4d92146db546fe7f3f60c4b15bd5d028ffc) · [release](https://stellar.expert/explorer/testnet/tx/5298b48e7a485e8a43fe66340a1b948e3a943e9656370fff7a466d7b79e1073f) |
+| 7 | Dispute: the user disputes, the arbiter releases to the recipient | [lock](https://stellar.expert/explorer/testnet/tx/63a565fe14667f11ecc69a0a4ee43e86313c5339669f6b92fa03ad53a4668ea7) · [mark_paid](https://stellar.expert/explorer/testnet/tx/ce174a15d4f93517fd9a693c96b497c225989d65d3ee43672796a92acf12fa03) · [dispute](https://stellar.expert/explorer/testnet/tx/b4773e0127bbae91022d9d06b53b3b5d3ffb76e367b7ba674526c8e850f86b39) · [resolve](https://stellar.expert/explorer/testnet/tx/35fb5a34c3cfa5bfcc9f27a04062be2e7675eab5f5bdca90dc0ef0283dc42975) |
+| 8 | Dispute: the merchant disputes, the arbiter refunds the depositor | [lock](https://stellar.expert/explorer/testnet/tx/11a02b7cc1c7de0c7d9b2fb58c4e472adfc20c2ab930271cd24bb92bda0d8b15) · [mark_paid](https://stellar.expert/explorer/testnet/tx/10397e57e189154949ea2da76efb2b7f0a5919ed6b3ef6dac23eaeb44912bffe) · [dispute](https://stellar.expert/explorer/testnet/tx/2bcabdba7bce45a6142842fd9ef418e1252fe0dc72b7916abdab852ef4dd3d34) · [resolve](https://stellar.expert/explorer/testnet/tx/f3a359deb8d341d37fb6aada679e01ee1bcde8c4dc5e2f3524bdac88c3112f12) |
+
+Before order 2 was cancelled, a `cancel` signed by the merchant and one signed by an unrelated account were simulated: both were refused with `NotAllowed` (13).
+
+In orders 0 to 3, the merchant and the user are throwaway accounts, one pair for order 0 and another for the rest. They signed only the authorization of each call; a third account sent every transaction and paid its fee. Orders 7 and 8 use the merchant and end user accounts of the previous deployment, below, and each signer sent its own transactions.
+
+Orders 4 to 6 are more buys, run to test the same flow.
+
+## Escrow v1 with review fixes (superseded, had the operator role)
 
 Date: 2026-12-25. soroban-sdk 30.1.0, stellar-cli 30.1.0. Built from `main` at
 `f245015451107ef60140c4387ff1f05c5f724eab`; the WASM fetched from the contract matches that build.

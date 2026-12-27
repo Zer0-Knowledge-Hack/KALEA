@@ -123,7 +123,7 @@ Every transition and configuration change emits an event. Events carry enough fo
 
 | ID | Subject | Stellar (Soroban) | Solana (Anchor) | Outcome |
 | --- | --- | --- | --- | --- |
-| D1 | Cancel authority | Recipient or `operator` | Recipient or `operator` | **Change both**: remove `operator` |
+| D1 | Cancel authority | Recipient | Recipient or `operator` | **Change Solana** ([#139](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/139)): remove `operator` |
 | D2 | Arbiter, vault and fund of an open order | Fixed at lock | Read at settlement | **Change Solana** |
 | D3 | Arbiter as a party | Rejected | Allowed | **Change Solana** |
 | D4 | 7-day reward lock and slashing | Plain account; [#42](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/42) adds a vault contract | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
@@ -135,7 +135,7 @@ Every transition and configuration change emits an event. Events carry enough fo
 | D10 | Fund isolation | One contract balance | One vault per order | Network |
 | D11 | Initialization | Constructor | `initialize` by the upgrade authority | Network |
 | D12 | Order identity and reference reuse | Sequential id; `DuplicateRef` | Address derived from depositor and reference; account already in use | Network |
-| D13 | Reward vault equal to insurance fund | Allowed | Rejected | **Change Stellar**: reject it |
+| D13 | Reward vault equal to insurance fund | Rejected | Rejected | None |
 | D14 | Resolution entry points | `resolve(fiat_was_paid)` | `resolve_release`, `resolve_refund` | Network |
 | D15 | Configuration entry points | One setter per value | `set_roles`, `set_vaults` | Network |
 | D16 | `expire` signature | None needed | Any signer | Network |
