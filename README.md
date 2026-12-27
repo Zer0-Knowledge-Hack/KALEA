@@ -8,7 +8,41 @@ Kalea lets any business add local-currency on-ramps and off-ramps to its product
 
 Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers are the businesses that integrate it.
 
-> **Status:** early stage. The API and escrow lifecycle run as an in-memory simulation on testnet; the reviewed Soroban escrow v1 is deployed on Stellar testnet and its flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)), but the API does not use it yet; the reward vault and insurance fund contracts are pending. See [Current status](#current-status).
+> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and every flow is verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot, but it still simulates the escrow lifecycle and does not call the contract yet. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
+
+## How to run
+
+Requirements: Git, Node.js 22.23.4 or later, and pnpm (the version is pinned in `package.json`; `corepack enable` provides it).
+
+**Run a buy order on Stellar testnet.** One command, with no keys, wallet, Stellar CLI or `.env` file:
+
+```sh
+git clone https://github.com/Zer0-Knowledge-Hack/KALEA.git
+cd KALEA
+pnpm install
+pnpm demo:stellar
+```
+
+It takes about a minute, uses test money only, and prints a link to every transaction. [What it does and what is simulated](#run-a-buy-order-yourself).
+
+**Run the website and the API.** They also start without a `.env` file:
+
+```sh
+pnpm dev          # web on http://localhost:3000, API on http://localhost:8787
+```
+
+To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and set what you need. Use testnet keys only, and never commit the file.
+
+| Variable | What it enables | When unset |
+| --- | --- | --- |
+| `INTEGRATOR_API_KEYS` | Integrators can call `/v1` | No integrator can authenticate; the public demo quotes still work |
+| `MERCHANT_ACCOUNTS` | Merchants can sign in with their Stellar account | No merchant can sign in with Stellar |
+| `SERVER_SIGNING_SECRET`, `JWT_SECRET` | Merchant sign-in that survives a restart | Random values at every start |
+| `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
+| `REFLECTOR_NETWORK=testnet` | Cross-check of live rates against Reflector on Stellar | No cross-check |
+| `DATABASE_URL` | State in PostgreSQL | State in memory, lost on restart |
+
+The remaining variables are in [Local development](#local-development).
 
 ## Who does what
 
@@ -126,7 +160,7 @@ bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
 ### Limits
 
 - Testnet only, and not audited.
-- The API still simulates the order lifecycle in memory; it does not call the escrow yet ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
+- The API still simulates the order lifecycle; it does not call the escrow yet ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)
@@ -149,7 +183,7 @@ Kalea prices every order the same way on every settlement network: one all-in pr
 
 Quotes are priced over a mid-market reference rate. For BRL and MXN the API takes it live from the [CoinGecko API](https://www.coingecko.com/en/api) (`simple/price` for USDC); BOB and PEN, which CoinGecko does not quote, keep their demo rates. Every priced response carries `rateSource` (`coingecko` or `demo`) and `rateAsOf`. If a live rate is unavailable or older than 10 minutes, `/v1/quotes` for that corridor answers `503 reference_rate_unavailable` instead of pricing on a demo value. Set `COINGECKO_API_KEY` and `COINGECKO_API_PLAN` in `apps/api/.env` (git-ignored, never committed; see `apps/api/.env.example`) to turn it on; without a key every corridor uses its demo rate.
 
-The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. No API is hosted yet, so the public site falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
+The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. The public site uses the hosted API, which has no CoinGecko key yet, so it shows demo reference rates. If the API cannot be reached, the widget falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
 
 | Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
 | --- | --- | --- |
@@ -197,13 +231,7 @@ KALEA/
 
 ## Local development
 
-Requirements: Node.js 22 and pnpm (version pinned in `package.json`).
-
-```sh
-pnpm install
-cp apps/api/.env.example apps/api/.env
-pnpm dev          # web on :3000, api on :8787
-```
+The requirements and the first steps are in [How to run](#how-to-run).
 
 | Command | What it does |
 | --- | --- |
@@ -221,7 +249,7 @@ pnpm dev          # web on :3000, api on :8787
 | `pnpm demo:stellar` | Runs a buy order on Stellar testnet ([details](#run-a-buy-order-yourself)) |
 | `pnpm brand:kit` | Regenerates the downloadable brand kit |
 
-The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 challenges) and `JWT_SECRET` (at least 32 random characters, required when `NODE_ENV=production`) in `apps/api/.env`. Use testnet keys only.
+The API reads its settings from `apps/api/.env`. `SERVER_SIGNING_SECRET` is a Stellar secret key used to sign SEP-10 challenges, and `JWT_SECRET` has at least 32 random characters. Locally both are optional; `JWT_SECRET` is required when `NODE_ENV=production`. Use testnet keys only.
 
 Demo credentials use comma-separated `<id>:<value>` pairs:
 
@@ -243,7 +271,7 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 | Area | In code today | Planned |
 | --- | --- | --- |
 | Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle (demo data) | — |
-| API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock, state in memory or PostgreSQL | Real Soroban escrow, webhooks, integrator SDK |
+| API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock, state in memory or PostgreSQL. Hosted for the pilot on Cloudflare Workers with PostgreSQL ([deployment](docs/deployment.md), [health check](https://kalea-pilot-api.moisescisnerosdl.workers.dev/health)) | Real Soroban escrow, webhooks, integrator SDK |
 | Web | B2B landing in English, Spanish and Portuguese, corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
 | Escrow | Soroban escrow v1 with the review fixes, deployed on testnet ([Stellar (testnet)](#stellar-testnet)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
@@ -256,10 +284,12 @@ All prices and offers in the current code are demo data on testnet.
 - [Business model](docs/business-model.md)
 - [Architecture](docs/architecture.md)
 - [Order lifecycle](docs/order-lifecycle.md)
+- [Escrow specification](docs/escrow-spec.md)
 - [Testnet pilot deployment](docs/deployment.md)
 - [Solana tooling research](docs/solana-research.md)
 - [CoinGecko hackathon submission](docs/hackathon/coingecko-long-tail.md)
 - [Stellar "Build Your Bridge" hackathon record](docs/hackathon/stellar-build-your-bridge.md)
+- [Stellar "Full Orbit" hackathon record](docs/hackathon/stellar-full-orbit.md)
 - [Contributing](CONTRIBUTING.md)
 - [Contracts](contracts/README.md)
 - [Legacy prototype](legacy/README.md)
