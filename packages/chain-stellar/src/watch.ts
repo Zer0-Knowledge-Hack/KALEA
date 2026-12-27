@@ -15,13 +15,19 @@ export class EventHistoryGapError extends Error {
   }
 }
 
-export interface WatchOptions {
+export interface PollOptions {
   server: rpc.Server;
   contractId: string;
   cursor: CursorStore;
   /** Null for an event that changes no order. */
   decode: (event: rpc.Api.EventResponse) => Promise<SettlementEvent | null>;
   handler: (event: SettlementEvent) => Promise<void>;
+  /** The cursor stays before the gap until this resolves. */
+  onGap: (gap: EventHistoryGapError) => void | Promise<void>;
+  signal?: AbortSignal | undefined;
+}
+
+export interface WatchOptions extends Omit<PollOptions, 'onGap' | 'signal'> {
   pollIntervalMs: number;
   onError: (error: unknown) => void;
 }
@@ -32,25 +38,14 @@ const PAGE = 100;
 const ledgerOf = (cursor: string) => Number(BigInt(cursor.split('-')[0]!) >> 32n);
 
 /**
- * Polls the contract's events, oldest first. Stellar ledgers are final once closed, so every event is final. The
+ * Reads the contract's new events once, oldest first. Stellar ledgers are final once closed, so every event is final. The
  * cursor moves past an event only after the handler accepted it: a failure is retried on the next poll before any
  * later event, and an event can be delivered more than once (the API deduplicates by `(chain, txHash, eventIndex)`,
  * ADR 0001 decision 7).
  */
-export function watchEscrowEvents(options: WatchOptions): Unsubscribe {
-  const { server, cursor } = options;
+export async function pollEscrowEvents(options: PollOptions): Promise<void> {
+  const { server, cursor, signal } = options;
   const filters: rpc.Api.EventFilter[] = [{ type: 'contract', contractIds: [options.contractId] }];
-  let stopped = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  /** A callback that throws must not end the polling, or a gap would never be passed. */
-  const report = (error: unknown) => {
-    try {
-      options.onError(error);
-    } catch (failure) {
-      console.error('Escrow watcher: onError threw', failure, 'while reporting', error);
-    }
-  };
 
   const fromOldest = async () => {
     const { oldestLedger } = await server.getHealth();
@@ -68,39 +63,52 @@ export function watchEscrowEvents(options: WatchOptions): Unsubscribe {
       const oldest = await fromOldest();
       if (ledgerOf(position) >= oldest.oldestLedger) throw error;
       const page = await oldest.read();
-      report(new EventHistoryGapError(ledgerOf(position), oldest.oldestLedger));
+      await options.onGap(new EventHistoryGapError(ledgerOf(position), oldest.oldestLedger));
       return page;
     }
   }
 
-  async function poll(): Promise<void> {
-    let position = await cursor.load();
-    while (!stopped) {
-      const page = await readPage(position);
-      for (const raw of page.events) {
-        const event = await options.decode(raw);
-        if (stopped) return;
-        if (event) await options.handler(event);
-        await cursor.save(raw.id);
-      }
-      // One request scans a limited range of ledgers, so an empty page does not mean the end was reached.
-      if (page.cursor !== position) await cursor.save(page.cursor);
-      if (page.cursor === position || ledgerOf(page.cursor) >= page.latestLedger) return;
-      position = page.cursor;
+  let position = await cursor.load();
+  while (!signal?.aborted) {
+    const page = await readPage(position);
+    for (const raw of page.events) {
+      const event = await options.decode(raw);
+      if (signal?.aborted) return;
+      if (event) await options.handler(event);
+      await cursor.save(raw.id);
     }
+    // One request scans a limited range of ledgers, so an empty page does not mean the end was reached.
+    if (page.cursor !== position) await cursor.save(page.cursor);
+    if (page.cursor === position || ledgerOf(page.cursor) >= page.latestLedger) return;
+    position = page.cursor;
   }
+}
+
+/** Polls again `pollIntervalMs` after each poll ends, until it is stopped. */
+export function watchEscrowEvents(options: WatchOptions): Unsubscribe {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** A callback that throws must not end the polling, or a gap would never be passed. */
+  const report = (error: unknown) => {
+    try {
+      options.onError(error);
+    } catch (failure) {
+      console.error('Escrow watcher: onError threw', failure, 'while reporting', error);
+    }
+  };
 
   const loop = async () => {
     try {
-      await poll();
+      await pollEscrowEvents({ ...options, onGap: report, signal: stop.signal });
     } catch (error) {
       report(error);
     }
-    if (!stopped) timer = setTimeout(loop, options.pollIntervalMs);
+    if (!stop.signal.aborted) timer = setTimeout(loop, options.pollIntervalMs);
   };
   void loop();
   return () => {
-    stopped = true;
+    stop.abort();
     clearTimeout(timer);
   };
 }
