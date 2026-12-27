@@ -78,13 +78,15 @@ export default {
       idle_in_transaction_session_timeout: undefined,
     });
     try {
-      await connections.run(database, () =>
+      const { failed } = await connections.run(database, () =>
         runOrderTimeouts({
           persistence,
           lockTimeoutSecs: config.lockTimeoutSecs,
           now: () => event.scheduledTime,
         }),
       );
+      // So that the run shows as failed in Cloudflare; the next one retries these orders.
+      if (failed.length > 0) throw new Error(`Order timeouts failed: ${failed.join(', ')}`);
     } finally {
       ctx.waitUntil(database.close());
     }

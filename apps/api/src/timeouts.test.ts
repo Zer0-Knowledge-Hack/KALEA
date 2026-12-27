@@ -205,6 +205,61 @@ describe('runOrderTimeouts', () => {
     expect([...a.expireSubmitted, ...b.expireSubmitted]).toEqual(['ord_e']);
     expect(port.submitExpire).toHaveBeenCalledTimes(1);
   });
+
+  it('opens no transaction for a created order that is not due', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_c', 'created'));
+    const transaction = vi.spyOn(persistence, 'transaction');
+
+    await run(persistence, T0 + 299_999);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not report as expired an order whose commit fails', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_c', 'created'));
+    const transaction = persistence.transaction.bind(persistence);
+    vi.spyOn(persistence, 'transaction').mockImplementation(async (work) => {
+      await transaction(work);
+      throw new Error('commit failed');
+    });
+
+    const result = await run(persistence, T0 + 300_000, undefined, vi.fn());
+    expect(result.expiredCreated).toEqual([]);
+    expect(result.failed).toEqual(['ord_c']);
+  });
+
+  it('reports a locked order that has no payment deadline', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_n', 'escrow_locked', { paymentDeadline: null }));
+    const port = actions();
+    const report = vi.fn();
+
+    const settlement = { actions: port, claims: claimStore() };
+    const result = await run(persistence, T0 + 3_600_000, settlement, report);
+    expect(report).toHaveBeenCalledWith({ orderId: 'ord_n', error: expect.any(Error) });
+    expect(port.submitExpire).not.toHaveBeenCalled();
+    // It cannot be retried into success, so it does not fail every pass.
+    expect(result.failed).toEqual([]);
+  });
+
+  it('submits again only after the lease, while the order has not followed the event', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
+    const { db } = await postgres();
+    const port = actions();
+    let now = T0 + 600_000;
+    const settlement = { actions: port, claims: createPgTimeoutClaimStore(db, () => now) };
+
+    await run(persistence, now, settlement);
+    now += CLAIM_LEASE_MS;
+    await run(persistence, now, settlement);
+    expect(port.submitExpire).toHaveBeenCalledTimes(1);
+
+    now += 1;
+    await run(persistence, now, settlement);
+    expect(port.submitExpire).toHaveBeenCalledTimes(2);
+  }, 30_000);
 });
 
 describe('PostgreSQL claims', () => {

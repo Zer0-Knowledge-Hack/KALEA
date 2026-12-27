@@ -105,13 +105,20 @@ export async function runOrderTimeouts({
   };
   const at = now();
 
-  const expireUnlocked = (orderId: string) =>
-    persistence.transaction(async (repos) => {
-      const order = await repos.orders.get(orderId);
-      if (order?.status !== 'created' || !isPast(order.createdAt, lockTimeoutSecs, at)) return;
+  const isUnlockedTooLong = (order: Order) =>
+    order.status === 'created' && isPast(order.createdAt, lockTimeoutSecs, at);
+
+  const expireUnlocked = async (listed: Order) => {
+    // Before the transaction: every writer shares one lock, so an order that is not due must not take it.
+    if (!isUnlockedTooLong(listed)) return;
+    const expired = await persistence.transaction(async (repos) => {
+      const order = await repos.orders.get(listed.id);
+      if (!order || !isUnlockedTooLong(order)) return false;
       await applyTransition(repos, order, 'expired', at);
-      result.expiredCreated.push(orderId);
+      return true;
     });
+    if (expired) result.expiredCreated.push(listed.id);
+  };
 
   const submit = async (
     orderId: string,
@@ -119,6 +126,9 @@ export async function runOrderTimeouts({
   ) => {
     // Read again: the order can have moved since it was listed.
     const order = await persistence.orders.get(orderId);
+    // Reported and not counted as failed: no retry can fix it.
+    if (order?.status === 'escrow_locked' && !order.paymentDeadline)
+      report({ orderId, error: new Error('escrow_locked order has no payment deadline') });
     const action = order && dueAction(order, at);
     if (!order || !action) return;
     const key = `kalea:order-timeout:${orderId}:${action}`;
@@ -133,9 +143,10 @@ export async function runOrderTimeouts({
     (action === 'expire' ? result.expireSubmitted : result.disputeSubmitted).push(orderId);
   };
 
-  for (const { id, status } of await openOrders(persistence)) {
+  for (const listed of await openOrders(persistence)) {
+    const { id } = listed;
     try {
-      if (status === 'created') await expireUnlocked(id);
+      if (listed.status === 'created') await expireUnlocked(listed);
       else if (settlement) await submit(id, settlement);
     } catch (error) {
       result.failed.push(id);
