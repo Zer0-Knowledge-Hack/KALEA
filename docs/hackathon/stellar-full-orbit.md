@@ -1,6 +1,6 @@
 # Stellar "Full Orbit" hackathon
 
-A record of the Stellar work merged into Kalea from 14 to 29 December 2026, for "Stellar Hacks: Full Orbit". Dates are in UTC. Issue: [#164](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/164).
+A record of the Stellar work merged into Kalea from 14 to 29 December 2026, for "Stellar Hacks: Full Orbit". Dates are in UTC. Last updated: 27 December. Issue: [#164](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/164).
 
 ## What Kalea is
 
@@ -32,9 +32,10 @@ The ["Build Your Bridge" record](stellar-build-your-bridge.md) already covers th
 | Escrow specification | One specification for every network, with shared test vectors ([#132](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/132), [#138](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/138)) |
 | Escrow contract | The `operator` role is removed, so only the party that pays the fiat can cancel a locked order, and the reward vault and insurance fund must be different accounts ([#147](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/147)) |
 | Testnet deployments | A quote and flow script ([#121](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/121)), the deployment of 25 December ([#129](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/129)) and the current one of 26 December ([#147](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/147)) |
-| Stellar adapter | Reads escrows and watches their events from a saved position ([#135](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/135)). Builds, authorizes and sends escrow calls paid by a sponsor account; the owner signs only the Soroban authorization ([#160](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/160)) |
+| Stellar adapter | Reads escrows and watches their events from a saved position ([#135](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/135)). Builds, authorizes and sends `lock`, `mark_paid` and `release`, paid by a sponsor account; the owner signs only the Soroban authorization ([#160](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/160)) |
 | One-command demo | `pnpm demo:stellar` runs a whole buy order on testnet with throwaway accounts ([#161](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/161)) |
 | Orders and quotes | The escrow's minimum of 1 USDC applies to quotes ([#93](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/93)), and an order keeps the price and amounts of its quote ([#94](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/94)) |
+| Orders on-chain | An order records its two on-chain accounts and its escrow timeouts, the adapter checks that an account can receive USDC, and escrow events can be applied to an order after a check against the network. The API does not run the last two yet ([#136](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/136)) |
 | Pilot API | State in PostgreSQL ([#122](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/122)), commands to add integrators and merchants ([#130](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/130)), merchant sessions tied to a chain-qualified account ([#120](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/120)) and hosting on Cloudflare Workers ([#148](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/148)) |
 | Design and documentation | ADR 0002, the design of the testnet pilot, still `Proposed` ([#119](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/119)), the layout of the on-chain code ([#106](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/106)) and the Stellar section of the README ([#133](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/133)) |
 
@@ -63,12 +64,12 @@ All their transactions, the WASM hash and the earlier deployments are in [testne
 ## Stellar tools used
 
 - **Soroban:** the escrow contract, in [contracts/stellar/](../../contracts/stellar/README.md).
-- **Soroban authorization entries:** the owner of an action signs only its authorization, and a sponsor account sends the transaction and pays the fee.
+- **Soroban authorization entries:** in `pnpm demo:stellar` and in the buy, sell, cancel and expire flows above, the owner signs only the authorization, and a sponsor account sends the transaction and pays the fee.
 - **Stellar Asset Contract:** the escrow holds and pays Circle's testnet USDC through it.
-- **Reflector (SEP-40):** its oracles price the demo and cross-check the live rates of the API.
+- **Reflector (SEP-40):** its oracles price the demo, and the API can cross-check its live CoinGecko rates against them. The hosted API has no live rates yet, so it does not run this check.
 - **SEP-10 and Freighter:** merchants sign in to the dashboard with their Stellar account.
 - **Stellar RPC, Friendbot and the testnet exchange:** the adapter reads and sends through the RPC; the demo gets its test XLM and USDC from the other two.
-- **Stellar CLI:** builds and deploys the contract, and runs the flow script.
+- **Stellar CLI:** builds and deploys the contract. The flow script uses it.
 
 ## Simulated or unfinished
 

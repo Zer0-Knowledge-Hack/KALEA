@@ -71,7 +71,7 @@ stellar contract build
 Interactions with `kalea-escrow` (`lock`, `mark_paid`, `release`, `cancel`, `expire`) are designed to be zero-gas for end users and merchants:
 - Users sign only the Soroban authorization entry with their ed25519 key (Freighter or mobile wallet).
 - A sponsor account is the transaction source and pays network fees ([ADR 0002](../../docs/adr/0002-stellar-testnet-pilot.md)).
-- **Current status:** Planned; the flow has been tried on testnet, and no adapter implements it yet.
+- **Current status:** `packages/chain-stellar` implements it for `lock`, `mark_paid` and `release`, and `pnpm demo:stellar` uses it on testnet. The API does not use it yet.
 
 The detailed lifecycle these contracts enforce is documented in [docs/order-lifecycle.md](../../docs/order-lifecycle.md).
 

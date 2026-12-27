@@ -8,11 +8,11 @@ Kalea lets any business add local-currency on-ramps and off-ramps to its product
 
 Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers are the businesses that integrate it.
 
-> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and every flow is verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot, but it still simulates the escrow lifecycle and does not call the contract yet. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
+> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot, but it still simulates the escrow lifecycle and does not call the contract yet. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
 
 ## How to run
 
-Requirements: Git, Node.js 22.23.4 or later, and pnpm (the version is pinned in `package.json`; `corepack enable` provides it).
+Requirements: Git, Node.js 22.23.4 or later, and pnpm (the version is pinned in `package.json`). `corepack enable` provides pnpm on Node.js 22 and 24; later versions do not include Corepack, so use `npm install -g pnpm`.
 
 **Run a buy order on Stellar testnet.** One command, with no keys, wallet, Stellar CLI or `.env` file:
 
@@ -35,14 +35,15 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 
 | Variable | What it enables | When unset |
 | --- | --- | --- |
-| `INTEGRATOR_API_KEYS` | Integrators can call `/v1` | No integrator can authenticate; the public demo quotes still work |
-| `MERCHANT_ACCOUNTS` | Merchants can sign in with their Stellar account | No merchant can sign in with Stellar |
-| `SERVER_SIGNING_SECRET`, `JWT_SECRET` | Merchant sign-in that survives a restart | Random values at every start |
+| `INTEGRATOR_API_KEYS` | Integrators can call `/v1` | Only integrators added with the [operator commands](docs/operator-guide.md) can authenticate; the public demo quotes still work |
+| `MERCHANT_ACCOUNTS` | Merchants can sign in with their Stellar account | Only merchants added with the operator commands can sign in with Stellar |
+| `JWT_SECRET` | Merchant sessions that survive a restart | Random at every start |
+| `SERVER_SIGNING_SECRET` | A fixed account that signs the SEP-10 challenges | Random at every start |
 | `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
-| `REFLECTOR_NETWORK=testnet` | Cross-check of live rates against Reflector on Stellar | No cross-check |
-| `DATABASE_URL` | State in PostgreSQL | State in memory, lost on restart |
+| `REFLECTOR_NETWORK=testnet` | Cross-check of the live rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
+| `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
 
-The remaining variables are in [Local development](#local-development).
+`apps/api/.env.example` describes every variable in it, and [Local development](#local-development) explains the formats.
 
 ## Who does what
 
@@ -259,6 +260,7 @@ Demo credentials use comma-separated `<id>:<value>` pairs:
 - API `MERCHANT_ACCOUNTS`: merchant id and the Stellar public key it signs SEP-10 challenges with, e.g. `mer_andes:G...,mer_rio:G...,mer_azteca:G...`.
 - API `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` (optional, set together): enable `POST /v1/merchants/auth/privy`, which verifies a Privy access token (ES256, issuer and audience pinned) and returns the same merchant JWT as SEP-10. Use the app's public verification key, never the Privy app secret. `MERCHANT_PRIVY_USERS` links merchants to Privy users as `<merchantId>:<did:privy:...>` pairs.
 - API `MERCHANT_SOLANA_ACCOUNTS`: `<merchantId>:<base58 public key>` pairs allowed to sign in with a Solana wallet message (`GET /v1/merchants/auth/solana/challenge`, `POST /v1/merchants/auth/solana/token`). The challenge is single use, expires in 5 minutes and is bound to the account, the home domain and `solana:devnet`. No third party is involved. Set `HOME_DOMAIN` to the host of the web app that shows the sign-in button: the wallet compares it with the page it is signing for and warns when they differ.
+- API `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`: escrow timeouts of new orders in seconds, from 60 to 604800 (defaults `300` and `900`). The first is the time to pay the fiat after the lock, the second the time to confirm it after it was marked as paid.
 - API `TRUST_PROXY`: number of reverse proxies in front of the API (default `0`). Rate limits (demo routes 30/min, `/v1/merchants/auth/*` 60/min, per client address) use the socket address, or with a value above 0 the Nth entry from the right of `X-Forwarded-For`. Set the real number: with `0` behind a proxy every client shares one bucket, and a value larger than the real one lets clients pick their own.
 - Web `PUBLIC_API_URL`: API base URL, inlined at build time (default `http://localhost:8787`). Set it in the environment or in `apps/web/.env`.
 
@@ -277,7 +279,7 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
 | Regulation | Out of MVP scope | Licensing requirements will be assessed per country |
 
-All prices and offers in the current code are demo data on testnet.
+Integrators, merchants and offers in the current code are demo data on testnet. Prices use demo rates, except BRL and MXN when a CoinGecko key is set.
 
 ## Documentation
 

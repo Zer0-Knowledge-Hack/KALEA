@@ -189,6 +189,7 @@ describe('buy lifecycle simulation', () => {
     expect(locked.order).toMatchObject({
       status: 'escrow_locked',
       escrowId: expect.stringMatching(/^sim_/),
+      paymentDeadline: new Date(T0 + 300_000).toISOString(),
     });
     expect((await (await asIntegrator('fiat_sent')).json()).order.status).toBe('fiat_sent');
     const released = await (await asMerchant('released')).json();

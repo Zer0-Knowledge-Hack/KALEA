@@ -102,3 +102,24 @@ describe('env.jwtSecret', () => {
     );
   }, 30_000);
 });
+
+describe('env order timeouts', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('gives 5 minutes to pay and 15 to confirm unless configured', async () => {
+    expect(
+      await loadEnv({ PAYMENT_TIMEOUT_SECS: '', CONFIRMATION_TIMEOUT_SECS: undefined }),
+    ).toMatchObject({ paymentTimeoutSecs: 300, confirmationTimeoutSecs: 900 });
+    expect(
+      await loadEnv({ PAYMENT_TIMEOUT_SECS: ' 60 ', CONFIRMATION_TIMEOUT_SECS: '604800' }),
+    ).toMatchObject({ paymentTimeoutSecs: 60, confirmationTimeoutSecs: 604_800 });
+  });
+
+  it('rejects values the escrow contracts refuse', async () => {
+    for (const name of ['PAYMENT_TIMEOUT_SECS', 'CONFIRMATION_TIMEOUT_SECS'])
+      for (const value of ['59', '604801', '90.5', '5m']) {
+        await expect(loadEnv({ [name]: value })).rejects.toThrow(name);
+        vi.unstubAllEnvs();
+      }
+  });
+});
