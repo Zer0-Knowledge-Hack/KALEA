@@ -1,11 +1,9 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { Networks, TransactionBuilder, scValToNative, type Operation } from '@stellar/stellar-sdk';
+import { Asset, Keypair, xdr } from '@stellar/stellar-sdk';
 import type { CursorStore, SettlementEvent } from '@kalea/settlement';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventHistoryGapError, createStellarSettlementReader } from './index';
-// Raw RPC answers of the testnet escrow recorded in contracts/stellar/deployments/testnet.md, captured 2026-12-26.
 import recorded from './fixtures/testnet-escrow.json';
+import { LATEST, endOf, recordedTestnetRpc } from './testing';
 
 const CHAIN = 'stellar:testnet';
 const MERCHANT = 'stellar:testnet:GB4SR75Q5Q6BPW6ZBOFWPCMCHUDN3FY2L2KPV3ANUZ5SD63FIVPFPMVR';
@@ -16,77 +14,35 @@ const ref = (id: number | string) =>
     escrowId: `${recorded.contractId}:${id}`,
   }) as const;
 
+const USDC = new Asset('USDC', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
+const USER_ID = Keypair.fromPublicKey(USER.split(':')[2]!).xdrAccountId();
+const USDC_TRUSTLINE_KEY = xdr.LedgerKey.trustline(
+  new xdr.LedgerKeyTrustLine({ accountId: USER_ID, asset: USDC.toTrustLineXdrObject() }),
+).toXDR('base64');
+const trustline = (fields: { balance?: bigint; limit?: bigint; flags?: number; buying?: bigint }) =>
+  xdr.LedgerEntryData.trustline(
+    new xdr.TrustLineEntry({
+      accountId: USER_ID,
+      asset: USDC.toTrustLineXdrObject(),
+      balance: fields.balance ?? 0n,
+      limit: fields.limit ?? 1_000n,
+      flags: fields.flags ?? 1,
+      ext:
+        fields.buying === undefined
+          ? xdr.TrustLineEntryExt.v0()
+          : xdr.TrustLineEntryExt.v1(
+              new xdr.TrustLineEntryV1({
+                liabilities: new xdr.Liabilities({ buying: fields.buying, selling: 0n }),
+                ext: xdr.TrustLineEntryV1Ext.v0(),
+              }),
+            ),
+    }),
+  ).toXDR('base64');
+
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-
-const position = (ledger: number) => `${String(BigInt(ledger) << 32n).padStart(19, '0')}`;
-/** The cursor the RPC answers once it has read everything up to and including `ledger`. */
-const endOf = (ledger: number) =>
-  `${String((BigInt(ledger + 1) << 32n) - 1n).padStart(19, '0')}-4294967295`;
-const LATEST = recorded.events.at(-1)!.ledger + 100;
-
-/** An RPC server that answers from the recorded data, so the real SDK does the parsing. */
-async function fakeRpc(overrides: { oldestLedger?: number } = {}) {
-  const state = {
-    events: recorded.events,
-    oldestLedger: overrides.oldestLedger ?? recorded.events[0]!.ledger - 100,
-    orders: recorded.orders as Record<string, string | null>,
-    failNext: 0,
-    pageSize: 100,
-  };
-  const answer = (method: string, params: any) => {
-    const history = { latestLedger: LATEST, oldestLedger: state.oldestLedger };
-    if (method === 'getHealth') return { result: { status: 'healthy', ...history } };
-    if (method === 'getEvents') {
-      const { cursor } = params.pagination;
-      const limit = Math.min(params.pagination.limit, state.pageSize);
-      const start = cursor ? Number(BigInt(cursor.split('-')[0]) >> 32n) : params.startLedger;
-      if (start < state.oldestLedger || start > LATEST)
-        return { error: { code: -32600, message: 'startLedger must be within the ledger range' } };
-      const from = cursor ?? position(start);
-      const events = state.events.filter((e) => e.id > from).slice(0, limit);
-      const next = events.length === limit ? events.at(-1)!.id : endOf(LATEST);
-      return { result: { events, cursor: next, ...history } };
-    }
-    if (method === 'simulateTransaction') {
-      const tx = TransactionBuilder.fromXDR(params.transaction, Networks.TESTNET);
-      const { func } = tx.operations[0] as Operation.InvokeHostFunction;
-      const call = (func as any).invokeContract;
-      const args = typeof call === 'function' ? call.call(func).args() : call.args;
-      const xdr = state.orders[String(scValToNative(args[0]))];
-      if (!xdr)
-        return { result: { error: 'HostError: Error(Contract, #5)', events: [], ...history } };
-      return {
-        result: {
-          transactionData: '',
-          minResourceFee: '1',
-          results: [{ auth: [], xdr }],
-          ...history,
-        },
-      };
-    }
-    throw new Error(`Unexpected ${method}`);
-  };
-  const server: Server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      if (state.failNext > 0) {
-        state.failNext--;
-        res.writeHead(503).end();
-        return;
-      }
-      const { id, method, params } = JSON.parse(body);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id, ...answer(method, params) }));
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  cleanups.push(() => new Promise((resolve) => server.close(resolve)));
-  return { state, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-}
 
 function memoryCursor(initial: string | null = null) {
   const store = {
@@ -98,9 +54,15 @@ function memoryCursor(initial: string | null = null) {
 }
 
 async function reader(
-  options: { cursor?: CursorStore; oldestLedger?: number; pollIntervalMs?: number } = {},
+  options: {
+    cursor?: CursorStore;
+    oldestLedger?: number;
+    pollIntervalMs?: number;
+    onError?: (error: unknown) => void;
+  } = {},
 ) {
-  const rpc = await fakeRpc(options);
+  const rpc = await recordedTestnetRpc(options);
+  cleanups.push(rpc.close);
   const errors: unknown[] = [];
   const port = createStellarSettlementReader({
     chain: CHAIN,
@@ -108,7 +70,10 @@ async function reader(
     escrowContractId: recorded.contractId,
     cursor: options.cursor ?? memoryCursor(),
     pollIntervalMs: options.pollIntervalMs ?? 5,
-    onError: (error) => errors.push(error),
+    onError: (error) => {
+      errors.push(error);
+      options.onError?.(error);
+    },
   });
   /** Watches until the test ends. */
   const watch = (handler: (event: SettlementEvent) => Promise<void>) => {
@@ -190,6 +155,49 @@ describe('getEscrow', () => {
   });
 });
 
+describe('canReceive', () => {
+  const usdc = (units: bigint) => ({ units, decimals: 7 });
+
+  it('is true up to the room the USDC trustline has left', async () => {
+    const { port, state } = await reader();
+    state.ledgerEntries[USDC_TRUSTLINE_KEY] = trustline({ balance: 300n, limit: 1_000n });
+    expect(await port.canReceive(USER, usdc(700n))).toBe(true);
+    expect(await port.canReceive(USER, usdc(701n))).toBe(false);
+    // Open offers that buy USDC already hold part of the room.
+    state.ledgerEntries[USDC_TRUSTLINE_KEY] = trustline({
+      balance: 300n,
+      limit: 1_000n,
+      buying: 200n,
+    });
+    expect(await port.canReceive(USER, usdc(500n))).toBe(true);
+    expect(await port.canReceive(USER, usdc(501n))).toBe(false);
+  });
+
+  it('is false without a USDC trustline or when the issuer has not authorized it', async () => {
+    const { port, state } = await reader();
+    expect(await port.canReceive(USER, usdc(0n))).toBe(false);
+    // 2 = authorized to maintain liabilities only: it cannot receive.
+    for (const flags of [0, 2]) {
+      state.ledgerEntries[USDC_TRUSTLINE_KEY] = trustline({ flags });
+      expect(await port.canReceive(USER, usdc(1n))).toBe(false);
+    }
+  });
+
+  it('throws when the RPC fails instead of answering false', async () => {
+    const { port, state } = await reader();
+    state.failNext = 1;
+    await expect(port.canReceive(USER, usdc(1n))).rejects.toThrow();
+  });
+
+  it('rejects accounts and amounts of another network', async () => {
+    const { port } = await reader();
+    const address = USER.split(':')[2];
+    for (const account of [`stellar:pubnet:${address}`, 'stellar:testnet:nope'] as const)
+      await expect(port.canReceive(account, usdc(1n))).rejects.toThrow(TypeError);
+    await expect(port.canReceive(USER, { units: 1n, decimals: 6 })).rejects.toThrow(TypeError);
+  });
+});
+
 describe('watch', () => {
   it('emits the recorded history once, in order, with the reference of each order', async () => {
     const { port, watch, errors } = await reader();
@@ -205,6 +213,7 @@ describe('watch', () => {
       escrow: ref(0),
       externalRef: 'f2cf9d1c7104d3a1ce779d285e94303db023f2bb0a18ce811300f5ee9e764b09',
       status: 'escrow_locked',
+      at: '2026-12-25T17:19:44.000Z',
     });
     for (const event of events)
       expect(event.externalRef).toBe((await port.getEscrow(event.escrow))?.externalRef);
@@ -274,6 +283,37 @@ describe('watch', () => {
       fromLedger: recorded.events[0]!.ledger,
       toLedger: oldestLedger,
     });
+  });
+
+  it('keeps watching when the error callback throws', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { watch, state } = await reader({
+      onError: () => {
+        throw new Error('broken callback');
+      },
+    });
+    state.failNext = 3;
+    const events: SettlementEvent[] = [];
+    watch(async (event) => void events.push(event));
+    await vi.waitFor(() => expect(events).toHaveLength(TOTAL));
+    expect(logged).toHaveBeenCalled();
+    logged.mockRestore();
+  });
+
+  it('continues after a history gap when the error callback throws', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const oldestLedger = recorded.events.at(-1)!.ledger;
+    const { watch } = await reader({
+      cursor: memoryCursor(recorded.events[0]!.id),
+      oldestLedger,
+      onError: () => {
+        throw new Error('broken callback');
+      },
+    });
+    const events: SettlementEvent[] = [];
+    watch(async (event) => void events.push(event));
+    await vi.waitFor(() => expect(events.length).toBeGreaterThan(0));
+    logged.mockRestore();
   });
 
   it('recovers when the RPC fails for a while', async () => {

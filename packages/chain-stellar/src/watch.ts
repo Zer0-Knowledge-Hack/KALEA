@@ -43,6 +43,15 @@ export function watchEscrowEvents(options: WatchOptions): Unsubscribe {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  /** A callback that throws must not end the polling, or a gap would never be passed. */
+  const report = (error: unknown) => {
+    try {
+      options.onError(error);
+    } catch (failure) {
+      console.error('Escrow watcher: onError threw', failure, 'while reporting', error);
+    }
+  };
+
   const fromOldest = async () => {
     const { oldestLedger } = await server.getHealth();
     return {
@@ -59,7 +68,7 @@ export function watchEscrowEvents(options: WatchOptions): Unsubscribe {
       const oldest = await fromOldest();
       if (ledgerOf(position) >= oldest.oldestLedger) throw error;
       const page = await oldest.read();
-      options.onError(new EventHistoryGapError(ledgerOf(position), oldest.oldestLedger));
+      report(new EventHistoryGapError(ledgerOf(position), oldest.oldestLedger));
       return page;
     }
   }
@@ -85,7 +94,7 @@ export function watchEscrowEvents(options: WatchOptions): Unsubscribe {
     try {
       await poll();
     } catch (error) {
-      options.onError(error);
+      report(error);
     }
     if (!stopped) timer = setTimeout(loop, options.pollIntervalMs);
   };

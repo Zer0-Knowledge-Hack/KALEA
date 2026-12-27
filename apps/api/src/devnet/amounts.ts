@@ -1,4 +1,5 @@
 import { USDC_DECIMALS, type Quote } from '@kalea/shared';
+import type { EscrowAmounts } from '../escrow-terms.js';
 
 /** Decimals of Circle's USDC mint on Solana. Kalea amounts carry `USDC_DECIMALS` (7, from Stellar). */
 export const SOLANA_USDC_DECIMALS = 6;
@@ -15,13 +16,6 @@ export function toSolanaUsdcBaseUnits(amount: number): bigint {
   const scaled = Math.round(amount * 10 ** USDC_DECIMALS);
   if (!Number.isSafeInteger(scaled)) throw new Error(`USDC amount out of range: ${amount}`);
   return BigInt(scaled) / 10n ** BigInt(USDC_DECIMALS - SOLANA_USDC_DECIMALS);
-}
-
-/** The three amounts the Solana escrow's `lock` takes, in base units. */
-export interface EscrowAmounts {
-  recipientAmount: bigint;
-  reward: bigint;
-  insurance: bigint;
 }
 
 /**
