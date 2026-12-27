@@ -47,23 +47,28 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
   const { server, cursor, signal } = options;
   const filters: rpc.Api.EventFilter[] = [{ type: 'contract', contractIds: [options.contractId] }];
 
-  const fromOldest = async () => {
-    const { oldestLedger } = await server.getHealth();
-    return {
-      oldestLedger,
-      read: () => server.getEvents({ filters, startLedger: oldestLedger, limit: PAGE }),
-    };
-  };
+  const oldestLedger = async () => (await server.getHealth()).oldestLedger;
+
+  /** The network drops its oldest ledger every few seconds, so `startLedger` can be gone when it is read. */
+  async function readFrom(startLedger: number): Promise<[rpc.Api.GetEventsResponse, number]> {
+    try {
+      return [await server.getEvents({ filters, startLedger, limit: PAGE }), startLedger];
+    } catch (error) {
+      const oldest = await oldestLedger();
+      if (oldest <= startLedger) throw error;
+      return readFrom(oldest);
+    }
+  }
 
   async function readPage(position: string | null): Promise<rpc.Api.GetEventsResponse> {
-    if (position === null) return (await fromOldest()).read();
+    if (position === null) return (await readFrom(await oldestLedger()))[0];
     try {
       return await server.getEvents({ filters, cursor: position, limit: PAGE });
     } catch (error) {
-      const oldest = await fromOldest();
-      if (ledgerOf(position) >= oldest.oldestLedger) throw error;
-      const page = await oldest.read();
-      await options.onGap(new EventHistoryGapError(ledgerOf(position), oldest.oldestLedger));
+      const oldest = await oldestLedger();
+      if (ledgerOf(position) >= oldest) throw error;
+      const [page, start] = await readFrom(oldest);
+      await options.onGap(new EventHistoryGapError(ledgerOf(position), start));
       return page;
     }
   }

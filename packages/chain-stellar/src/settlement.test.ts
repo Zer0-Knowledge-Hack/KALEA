@@ -232,6 +232,37 @@ describe('poll', () => {
     expect(events).toHaveLength(TOTAL);
   });
 
+  it('starts again when the network drops its oldest ledger between the two requests', async () => {
+    const { port, state } = await reader();
+    state.dropsAfterHealth = 2;
+    const events: SettlementEvent[] = [];
+    await port.poll(async (event) => void events.push(event));
+    expect(byOrder(events)).toEqual(HISTORY);
+    expect(state.requests.getHealth).toBe(3);
+  });
+
+  it('does not repeat a first read that failed for another reason', async () => {
+    const { port, state } = await reader();
+    state.pageSize = -1;
+    await expect(port.poll(async () => {})).rejects.toThrow('limit must be positive');
+    expect(state.requests.getEvents).toBe(1);
+  });
+
+  it('reads an escrow at most once, and none whose lock is among the events', async () => {
+    const first = await reader();
+    await first.port.poll(async () => {});
+    expect(first.state.requests.simulateTransaction).toBeUndefined();
+
+    // After the lock of order 0, which has two more events.
+    const resumed = await reader({ cursor: memoryCursor(recorded.events[0]!.id) });
+    const events: SettlementEvent[] = [];
+    await resumed.port.poll(async (event) => void events.push(event));
+    expect(events).toHaveLength(TOTAL - 1);
+    expect(resumed.state.requests.simulateTransaction).toBe(1);
+    const reference = (await resumed.port.getEscrow(ref(0)))!.externalRef;
+    expect(events.slice(0, 2).map((e) => e.externalRef)).toEqual([reference, reference]);
+  });
+
   it('rejects when the handler or the RPC fails, and the next run retries that event', async () => {
     const { port, state } = await reader();
     const events: SettlementEvent[] = [];
@@ -430,13 +461,14 @@ describe('watch', () => {
   });
 
   it('does not emit an event whose escrow the RPC node does not have yet', async () => {
-    const { watch, errors, state } = await reader();
+    // The lock names the order by itself, and later events need its escrow.
+    const { watch, errors, state } = await reader({ cursor: memoryCursor(recorded.events[0]!.id) });
     state.orders = {};
     const events: SettlementEvent[] = [];
     watch(async (event) => void events.push(event));
     await vi.waitFor(() => expect(errors.length).toBeGreaterThan(0));
     expect(events).toEqual([]);
     state.orders = recorded.orders;
-    await vi.waitFor(() => expect(events).toHaveLength(TOTAL));
+    await vi.waitFor(() => expect(events).toHaveLength(TOTAL - 1));
   });
 });

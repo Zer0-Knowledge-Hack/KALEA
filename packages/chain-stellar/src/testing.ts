@@ -28,13 +28,24 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
     orders: recorded.orders as Record<string, string | null>,
     failNext: 0,
     pageSize: 100,
+    /** How many of the next `getHealth` answers are followed by the network dropping its oldest ledger. */
+    dropsAfterHealth: 0,
+    /** Requests received, by method. */
+    requests: {} as Record<string, number>,
     /** The answers to `getLedgerEntries`: entry by key, both as base64 XDR. */
     ledgerEntries: {} as Record<string, string>,
   };
   const answer = (method: string, params: any) => {
     const history = { latestLedger: LATEST, oldestLedger: state.oldestLedger };
-    if (method === 'getHealth') return { result: { status: 'healthy', ...history } };
+    if (method === 'getHealth') {
+      if (state.dropsAfterHealth > 0) {
+        state.dropsAfterHealth--;
+        state.oldestLedger++;
+      }
+      return { result: { status: 'healthy', ...history } };
+    }
     if (method === 'getEvents') {
+      if (state.pageSize < 1) return { error: { code: -32602, message: 'limit must be positive' } };
       const { cursor } = params.pagination;
       const limit = Math.min(params.pagination.limit, state.pageSize);
       const start = cursor ? Number(BigInt(cursor.split('-')[0]) >> 32n) : params.startLedger;
@@ -95,6 +106,7 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
         return;
       }
       const { id, method, params } = JSON.parse(body);
+      state.requests[method] = (state.requests[method] ?? 0) + 1;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ jsonrpc: '2.0', id, ...answer(method, params) }));
     });
