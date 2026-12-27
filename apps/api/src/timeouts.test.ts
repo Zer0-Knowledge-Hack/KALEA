@@ -326,7 +326,10 @@ describe('created orders that can have an escrow', () => {
       'stellar:testnet:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' as const,
   };
   const due = T0 + LOCK_TIMEOUT_SECS * 1000;
-  const found = (escrowId: string) => ({ ref: { chain: 'stellar:testnet', escrowId } });
+  const found = (escrowId: string, status = 'escrow_locked') => ({
+    ref: { chain: 'stellar:testnet', escrowId },
+    status,
+  });
   const lookup = (answer: () => Promise<unknown> = async () => null) => ({
     chain: 'stellar:testnet' as const,
     findEscrow: vi.fn(answer) as any,
@@ -365,6 +368,18 @@ describe('created orders that can have an escrow', () => {
       expect.stringMatching(/^[0-9a-f]{64}$/),
     );
   });
+
+  it.each(['expired', 'cancelled'])(
+    'expires an order whose escrow is %s, which holds no funds',
+    async (status) => {
+      const { result, statusOf } = await run([order('a')], {
+        lookup: lookup(async () => found('CC:1', status)),
+        eventsRead: true,
+      });
+      expect(await statusOf('a')).toBe('expired');
+      expect(result).toMatchObject({ expiredCreated: ['a'], failed: [] });
+    },
+  );
 
   it('expires an order without an escrow, or whose escrow was rejected', async () => {
     const none = await run([order('a')], { lookup: lookup(), eventsRead: true });

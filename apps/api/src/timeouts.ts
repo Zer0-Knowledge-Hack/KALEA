@@ -2,7 +2,7 @@
  * One pass over the order timeouts (docs/order-lifecycle.md).
  *
  * - `created` past `lockTimeoutSecs`: expired off-chain, which releases the reserved merchant capacity and
- *   integrator fee. With `escrows`, an order of that network is kept while its escrow exists.
+ *   integrator fee. With `escrows`, an order of that network is kept while an escrow holds its funds.
  * - `escrow_locked` past its `paymentDeadline`: `submitExpire`.
  * - `fiat_sent` past its `confirmationTimeoutSecs`: `submitDispute`.
  *
@@ -140,6 +140,8 @@ export async function runOrderTimeouts({
     lookups += 1;
     const escrow = await escrows.lookup.findEscrow(terms.depositor, terms.externalRef);
     if (!escrow || escrow.ref.escrowId === order.rejectedEscrowId) return true;
+    // A closed one with other terms is never accepted nor rejected, so it must not keep the order.
+    if (escrow.status === 'expired' || escrow.status === 'cancelled') return true;
     // Reported and not counted as failed: the events or the reconciliation move the order.
     report({
       orderId: order.id,
