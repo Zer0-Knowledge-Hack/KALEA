@@ -8,7 +8,7 @@ Every change reaches `main` through a reviewed pull request, and the maintainer 
 2. **Branch from `main`** with a typed name: `feat/<topic>`, `fix/<topic>`, `docs/<topic>` or `chore/<topic>`.
 3. **Build with tests first**, commit in small work units using [Conventional Commits](https://www.conventionalcommits.org/).
 4. **Run the checks locally**: `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @kalea/web build`.
-5. **Open a pull request** to `main`, linking the issue. CI (`check`, `contracts`, `scan`) must pass, and the maintainer adds it to the merge queue, which squash-merges it.
+5. **Open a pull request** to `main`, linking the issue. CI (`gate`, `check`, `contracts`, `scan`) must pass, and the maintainer adds it to the merge queue, which squash-merges it.
 
 Pull requests that skip step 1 may be closed without review, even if the code is good. The issue is where scope gets agreed.
 
@@ -145,7 +145,7 @@ The `issue-gate` check compares the pull request with its issue:
 
 - `main` is protected. Every change must enter through a reviewed pull request. Direct pushes and force pushes are blocked (`allow_force_pushes: false`, `enforce_admins: true`).
 - A PR requires **at least 1 review approval from someone other than the author** before merging.
-- All three status checks must be green: `check` (typecheck, tests, web build, AI commit guard), `contracts` (fmt, clippy, cargo test, wasm build), and `scan` (Gitleaks).
+- All required status checks must be green: `gate` (aggregates `changes`, `check`, and `contracts`), `check` (typecheck, tests, web build), `contracts` (fmt, clippy, cargo test, wasm build), and `scan` (Gitleaks).
 - Stale approvals are dismissed if new commits are pushed, and all conversation threads must be resolved.
 - Address review comments with new commits. Do not force-push over a branch that is under review.
 

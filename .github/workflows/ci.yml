@@ -34,9 +34,13 @@ jobs:
         run: bash scripts/check-layout.sh
       - name: Test the Stellar testnet flow script
         run: bash contracts/stellar/scripts/flows.test.sh
+      - uses: pnpm/action-setup@a15d269cd4658e1107c09f1fabf4cbd7bd1f308a # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
       # issue-gate.yml tests the base branch's copy, so test this change's copy here.
       - run: node --test .github/scripts/issue-gate.test.js
       - name: Detect changes
@@ -70,7 +74,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm test
         env:
