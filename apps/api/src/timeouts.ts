@@ -8,7 +8,7 @@
  *
  * The last two only run when `settlement` is given: the order then follows the on-chain event.
  */
-import type { Order } from '@kalea/shared';
+import { CHAIN_IDS, type Order } from '@kalea/shared';
 import { applyTransition } from './lifecycle.js';
 import type { Sql } from './persistence/database.js';
 import type { Persistence } from './persistence/port.js';
@@ -71,8 +71,9 @@ export interface TimeoutRunResult {
 
 async function openOrders(persistence: Persistence): Promise<Order[]> {
   const orders: Order[] = [];
-  for (const merchant of await persistence.merchants.list())
-    for (const order of await persistence.orders.byMerchant(merchant.id))
+  // Every known network, not only the enabled ones: an order keeps its capacity reserved until it closes.
+  for (const chain of CHAIN_IDS)
+    for (const order of await persistence.orders.open(chain))
       if (['created', 'escrow_locked', 'fiat_sent'].includes(order.status)) orders.push(order);
   return orders;
 }

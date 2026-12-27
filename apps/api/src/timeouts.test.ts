@@ -206,6 +206,19 @@ describe('runOrderTimeouts', () => {
     expect(port.submitExpire).toHaveBeenCalledTimes(1);
   });
 
+  it('reads only the open orders, of every network', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_s', 'created'));
+    await persistence.orders.save(
+      makeOrder('ord_o', 'created', { chain: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1' }),
+    );
+    const byMerchant = vi.spyOn(persistence.orders, 'byMerchant');
+
+    const result = await run(persistence, T0 + 300_000);
+    expect(result.expiredCreated.sort()).toEqual(['ord_o', 'ord_s']);
+    expect(byMerchant).not.toHaveBeenCalled();
+  });
+
   it('opens no transaction for a created order that is not due', async () => {
     const persistence = memory();
     await persistence.orders.save(makeOrder('ord_c', 'created'));
