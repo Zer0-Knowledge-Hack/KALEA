@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from './worker.js';
 
 // Nothing listens here, so a request that reaches the database fails instead of answering.
@@ -26,5 +26,24 @@ describe('Worker entry', () => {
     const limit = async () => ({ success: true });
     const res = await worker.fetch(request('/health'), { HYPERDRIVE, LIMITER: { limit } }, ctx);
     expect(res.status).toBe(200);
+  });
+
+  describe('scheduled', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+    const env = { HYPERDRIVE, LIMITER: { limit: async () => ({ success: true }) } };
+
+    it('does nothing without an escrow contract', async () => {
+      await expect(worker.scheduled({ scheduledTime: 0 }, env)).resolves.toBeUndefined();
+    });
+
+    it('fails when the pass fails, so that Cloudflare marks the run as an error', async () => {
+      vi.stubEnv('ESCROW_CONTRACT_ID', 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH');
+      vi.resetModules();
+      const configured = (await import('./worker.js')).default;
+      await expect(configured.scheduled({ scheduledTime: 0 }, env)).rejects.toThrow();
+    }, 30_000);
   });
 });

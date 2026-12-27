@@ -196,6 +196,7 @@ The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 
 Demo credentials use comma-separated `<id>:<value>` pairs:
 
 - API `DATABASE_URL`: PostgreSQL connection string (`postgres://user:password@host:5432/kalea`). Migrations run at startup. Unset keeps state in memory, which a restart loses.
+- API `ESCROW_CONTRACT_ID`: Stellar escrow contract whose events move the orders. Unset runs no watcher. `STELLAR_RPC_URL` sets its RPC server; the public one is the default on testnet, and `stellar:pubnet` requires it.
 - API `SEED_DEMO_DATA`: `true` or `false`. Unset seeds the demo integrators and merchants only without `DATABASE_URL`. See [docs/operator-guide.md](docs/operator-guide.md) to add real pilot users.
 - API `INTEGRATOR_API_KEYS`: integrator id and raw API key (at least 24 characters), e.g. `int_wallet:<key>,int_payments:<key>`. Keys are hashed at startup. The integrator must be stored: with `DATABASE_URL`, `int_wallet` and the other demo ids exist only with `SEED_DEMO_DATA=true`. The same applies to the merchant ids in `MERCHANT_*`. A missing one is named in a startup warning.
 - API `MERCHANT_ACCOUNTS`: merchant id and the Stellar public key it signs SEP-10 challenges with, e.g. `mer_andes:G...,mer_rio:G...,mer_azteca:G...`.

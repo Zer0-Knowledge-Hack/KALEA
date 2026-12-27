@@ -20,12 +20,12 @@ import type {
 } from '@kalea/settlement';
 import { CHAIN_USDC_DECIMALS, formatAccountRef, parseAccountRef } from '@kalea/shared';
 import { STELLAR_NETWORK_PASSPHRASE, type StellarChainId } from './auth';
-import { watchEscrowEvents } from './watch';
+import { pollEscrowEvents, watchEscrowEvents } from './watch';
 
 /** The part of `SettlementPort` that reads the chain. Building and submitting transactions comes separately. */
 export type SettlementReader = Pick<
   SettlementPort,
-  'chain' | 'canReceive' | 'getEscrow' | 'findEscrow' | 'watch'
+  'chain' | 'canReceive' | 'getEscrow' | 'findEscrow' | 'poll' | 'watch'
 >;
 
 export interface StellarSettlementReaderConfig {
@@ -214,6 +214,19 @@ export function createStellarSettlementReader(
         nativeToScVal(Buffer.from(externalRef, 'hex')),
       );
       return id === null ? null : read(id);
+    },
+    async poll(handler, signal) {
+      let missedEvents = false;
+      await pollEscrowEvents({
+        server,
+        contractId: escrowContractId,
+        cursor: config.cursor,
+        decode,
+        handler,
+        signal,
+        onGap: () => (missedEvents = true),
+      });
+      return { missedEvents };
     },
     watch: (handler) =>
       watchEscrowEvents({

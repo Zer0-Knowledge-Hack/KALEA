@@ -48,6 +48,29 @@ describe('env.coingecko', () => {
   });
 });
 
+describe('env.escrow', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const ESCROW_CONTRACT_ID = 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH';
+
+  it('is null without a contract, and uses the public RPC on testnet', async () => {
+    expect((await loadEnv({ ESCROW_CONTRACT_ID: ' ' })).escrow).toBeNull();
+    expect((await loadEnv({ ESCROW_CONTRACT_ID, STELLAR_RPC_URL: '' })).escrow).toEqual({
+      chain: 'stellar:testnet',
+      contractId: ESCROW_CONTRACT_ID,
+      rpcUrl: 'https://soroban-testnet.stellar.org',
+    });
+    const own = { ESCROW_CONTRACT_ID, STELLAR_RPC_URL: 'https://rpc.test' };
+    expect((await loadEnv(own)).escrow?.rpcUrl).toBe('https://rpc.test');
+  });
+
+  it('fails fast on a wrong contract, or without an RPC on the public network', async () => {
+    await expect(loadEnv({ ESCROW_CONTRACT_ID: 'GABC' })).rejects.toThrow('ESCROW_CONTRACT_ID');
+    await expect(
+      loadEnv({ ESCROW_CONTRACT_ID, KALEA_CHAINS: 'stellar:pubnet', STELLAR_RPC_URL: '' }),
+    ).rejects.toThrow('STELLAR_RPC_URL');
+  });
+});
+
 describe('env.reflector', () => {
   afterEach(() => vi.unstubAllEnvs());
 

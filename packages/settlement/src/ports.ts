@@ -103,6 +103,15 @@ export interface SettlementPort {
   getEscrow(ref: EscrowRef): Promise<EscrowState | null>;
   /** The escrow this depositor locked with this 32-byte reference (hex), or null. */
   findEscrow(depositor: AccountRef, externalRef: string): Promise<EscrowState | null>;
+  /**
+   * Reads the finalized events since the persisted cursor once, for schedulers that cannot keep a loop. It rejects when
+   * the network or the handler fails, and the next call continues from the last accepted event. `missedEvents` means
+   * that the network no longer keeps some of them: the caller has to reconcile its open orders.
+   */
+  poll(
+    handler: (event: SettlementEvent) => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<{ missedEvents: boolean }>;
   /** Emits finalized events only, resuming from the adapter's persisted cursor. */
   watch(handler: (event: SettlementEvent) => Promise<void>): Unsubscribe;
 }

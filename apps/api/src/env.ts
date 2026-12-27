@@ -90,7 +90,7 @@ function reflectorConfig() {
   const network = (process.env.REFLECTOR_NETWORK ?? '').trim().toLowerCase();
   if (!network) return null;
   if (network !== 'testnet') throw new Error('REFLECTOR_NETWORK: expected "testnet"');
-  const rpcUrl = process.env.REFLECTOR_RPC_URL?.trim() || 'https://soroban-testnet.stellar.org';
+  const rpcUrl = process.env.REFLECTOR_RPC_URL?.trim() || PUBLIC_TESTNET_RPC;
   const raw = process.env.REFLECTOR_MAX_DIVERGENCE?.trim();
   const maxDivergence = raw ? Number(raw) : 0.02;
   if (!(maxDivergence > 0 && maxDivergence < 1))
@@ -98,6 +98,25 @@ function reflectorConfig() {
       'REFLECTOR_MAX_DIVERGENCE: expected a number between 0 and 1, for example 0.02',
     );
   return { rpcUrl, maxDivergence };
+}
+
+const PUBLIC_TESTNET_RPC = 'https://soroban-testnet.stellar.org';
+
+/** The Stellar escrow whose events move the orders; null (no watcher) unless ESCROW_CONTRACT_ID is set. */
+function escrowConfig() {
+  const contractId = process.env.ESCROW_CONTRACT_ID?.trim();
+  if (!contractId) return null;
+  if (!/^C[A-Z2-7]{55}$/.test(contractId))
+    throw new Error('ESCROW_CONTRACT_ID: expected a Stellar contract address (C...)');
+  const chain = enabledChains.find(
+    (id): id is StellarChainId => id === 'stellar:testnet' || id === 'stellar:pubnet',
+  );
+  if (!chain) throw new Error('ESCROW_CONTRACT_ID needs a Stellar network in KALEA_CHAINS');
+  const rpcUrl =
+    process.env.STELLAR_RPC_URL?.trim() ||
+    (chain === 'stellar:testnet' ? PUBLIC_TESTNET_RPC : undefined);
+  if (!rpcUrl) throw new Error('STELLAR_RPC_URL is required on stellar:pubnet');
+  return { chain, contractId, rpcUrl };
 }
 
 /** Number of reverse proxies in front of the API (TRUST_PROXY). 0 means X-Forwarded-For is ignored. */
@@ -184,4 +203,5 @@ export const env = {
   demoData: demoData(),
   coingecko: coingeckoConfig(),
   reflector: reflectorConfig(),
+  escrow: escrowConfig(),
 };

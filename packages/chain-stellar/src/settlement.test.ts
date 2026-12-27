@@ -217,6 +217,59 @@ describe('canReceive', () => {
   });
 });
 
+describe('poll', () => {
+  it('reads what is new once, resumes from the cursor, and then has nothing to do', async () => {
+    const cursor = memoryCursor();
+    const { port, state } = await reader({ cursor });
+    state.pageSize = 3;
+    const events: SettlementEvent[] = [];
+    const handler = async (event: SettlementEvent) => void events.push(event);
+    expect(await port.poll(handler)).toEqual({ missedEvents: false });
+    expect(byOrder(events)).toEqual(HISTORY);
+    expect(cursor.value).toBe(endOf(LATEST));
+    const next = await reader({ cursor });
+    expect(await next.port.poll(handler)).toEqual({ missedEvents: false });
+    expect(events).toHaveLength(TOTAL);
+  });
+
+  it('rejects when the handler or the RPC fails, and the next run retries that event', async () => {
+    const { port, state } = await reader();
+    const events: SettlementEvent[] = [];
+    let fail = true;
+    const handler = async (event: SettlementEvent) => {
+      if (events.length === 4 && fail) throw new Error('database down');
+      events.push(event);
+    };
+    await expect(port.poll(handler)).rejects.toThrow('database down');
+    fail = false;
+    state.failNext = 1;
+    await expect(port.poll(handler)).rejects.toThrow();
+    await port.poll(handler);
+    expect(byOrder(events)).toEqual(HISTORY);
+  });
+
+  it('stops between events when it is aborted, and loses none', async () => {
+    const { port } = await reader();
+    const stop = new AbortController();
+    const events: SettlementEvent[] = [];
+    await port.poll(async (event) => {
+      events.push(event);
+      if (events.length === 5) stop.abort();
+    }, stop.signal);
+    expect(events).toHaveLength(5);
+    await port.poll(async (event) => void events.push(event));
+    expect(byOrder(events)).toEqual(HISTORY);
+  });
+
+  it('tells when events were lost', async () => {
+    const oldestLedger = recorded.events.at(-1)!.ledger;
+    const cursor = memoryCursor(recorded.events[0]!.id);
+    const { port } = await reader({ cursor, oldestLedger });
+    expect(await port.poll(async () => {})).toEqual({ missedEvents: true });
+    expect(await port.poll(async () => {})).toEqual({ missedEvents: false });
+  });
+});
+
 describe('watch', () => {
   it('emits the recorded history once, in order, with the reference of each order', async () => {
     const { port, watch, errors } = await reader();

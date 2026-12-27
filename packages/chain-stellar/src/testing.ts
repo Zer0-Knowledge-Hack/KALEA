@@ -14,6 +14,7 @@ import recorded from './fixtures/testnet-escrow.json';
 
 const position = (ledger: number) => `${String(BigInt(ledger) << 32n).padStart(19, '0')}`;
 /** The cursor the RPC answers once it has read everything up to and including `ledger`. */
+export { recorded };
 export const endOf = (ledger: number) =>
   `${String((BigInt(ledger + 1) << 32n) - 1n).padStart(19, '0')}-4294967295`;
 export const LATEST = recorded.events.at(-1)!.ledger + 100;
