@@ -49,6 +49,17 @@ export function lockCall(contractId: string, terms: LockTerms): ContractCall {
   return { contractId, method: 'lock', args: [params] };
 }
 
+/** The deposit that `lock` makes from inside: all the USDC of the order, to the escrow. */
+export const depositCall = (contractId: string, terms: LockTerms, token: string): ContractCall => ({
+  contractId: token,
+  method: 'transfer',
+  args: [
+    address(terms.depositor),
+    address(contractId),
+    i128(terms.recipientAmount + terms.reward + terms.insurance),
+  ],
+});
+
 /** `evidence` is the 32-byte hash of the payment receipt. */
 export const markPaidCall = (
   contractId: string,
@@ -64,4 +75,33 @@ export const releaseCall = (contractId: string, id: bigint): ContractCall => ({
   contractId,
   method: 'release',
   args: [u64(id)],
+});
+
+export const cancelCall = (contractId: string, id: bigint, caller: string): ContractCall => ({
+  contractId,
+  method: 'cancel',
+  args: [u64(id), address(caller)],
+});
+
+export const expireCall = (contractId: string, id: bigint): ContractCall => ({
+  contractId,
+  method: 'expire',
+  args: [u64(id)],
+});
+
+export const disputeCall = (contractId: string, id: bigint, caller: string): ContractCall => ({
+  contractId,
+  method: 'dispute',
+  args: [u64(id), address(caller)],
+});
+
+/** `fiatWasPaid` releases the escrow to the recipient; otherwise it goes back to the depositor. */
+export const resolveCall = (
+  contractId: string,
+  id: bigint,
+  fiatWasPaid: boolean,
+): ContractCall => ({
+  contractId,
+  method: 'resolve',
+  args: [u64(id), nativeToScVal(fiatWasPaid)],
 });

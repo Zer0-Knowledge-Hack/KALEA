@@ -18,11 +18,16 @@ import type {
   SettlementEvent,
   SettlementPort,
 } from '@kalea/settlement';
-import { CHAIN_USDC_DECIMALS, formatAccountRef, parseAccountRef } from '@kalea/shared';
+import {
+  CHAIN_USDC_DECIMALS,
+  formatAccountRef,
+  parseAccountRef,
+  type AccountRef,
+} from '@kalea/shared';
 import { STELLAR_NETWORK_PASSPHRASE, type StellarChainId } from './auth';
 import { pollEscrowEvents, watchEscrowEvents } from './watch';
 
-/** The part of `SettlementPort` that reads the chain. Building and submitting transactions comes separately. */
+/** The part of `SettlementPort` that reads the chain, for services that never build a transaction. */
 export type SettlementReader = Pick<
   SettlementPort,
   'chain' | 'canReceive' | 'getEscrow' | 'findEscrow' | 'poll' | 'watch'
@@ -90,6 +95,9 @@ const USDC: Readonly<Record<StellarChainId, Asset>> = {
   'stellar:testnet': new Asset('USDC', 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'),
   'stellar:pubnet': new Asset('USDC', 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'),
 };
+/** The contract that moves that USDC (its Stellar Asset Contract). */
+export const usdcContract = (chain: StellarChainId) =>
+  USDC[chain].contractId(STELLAR_NETWORK_PASSPHRASE[chain]);
 /** Trustline flag: the issuer allows the account to hold and receive the asset. */
 const AUTHORIZED = 1;
 
@@ -97,20 +105,40 @@ const MAX_U64 = 2n ** 64n - 1n;
 /** `OrderNotFound` in the escrow contract. */
 const ORDER_NOT_FOUND = /^HostError: Error\(Contract, #5\)/;
 
+export const createServer = (config: { rpcUrl: string; timeoutMs?: number }) =>
+  new rpc.Server(config.rpcUrl, {
+    allowHttp: config.rpcUrl.startsWith('http://'),
+    timeout: config.timeoutMs ?? 10_000,
+  });
+
+/** The `G...` address of an account of `chain`. */
+export function addressOf(chain: StellarChainId, account: AccountRef): string {
+  const { chain: accountChain, address } = parseAccountRef(account);
+  if (accountChain !== chain || !StrKey.isValidEd25519PublicKey(address))
+    throw new TypeError(`Not an account on ${chain}: ${account}`);
+  return address;
+}
+
+/** The bytes of an order reference or an evidence hash. */
+export function hash32(hex: string): Buffer {
+  if (!/^[0-9a-f]{64}$/.test(hex)) throw new TypeError(`Not a 32-byte reference: ${hex}`);
+  return Buffer.from(hex, 'hex');
+}
+
 /**
  * Reads the escrow contract of one Stellar network. An `escrowId` is `<contract>:<id>`, because the contract
  * numbers its orders from 0 and a new deployment would reuse the numbers.
  */
-export function createStellarSettlementReader(
+export const createStellarSettlementReader = (
   config: StellarSettlementReaderConfig,
-): SettlementReader {
+): SettlementReader => openEscrow(config).reader;
+
+/** The reader with the pieces that the transaction side shares. */
+export function openEscrow(config: StellarSettlementReaderConfig) {
   const { chain, escrowContractId } = config;
   if (!StrKey.isValidContract(escrowContractId))
     throw new TypeError(`Invalid escrow contract: ${escrowContractId}`);
-  const server = new rpc.Server(config.rpcUrl, {
-    allowHttp: config.rpcUrl.startsWith('http://'),
-    timeout: config.timeoutMs ?? 10_000,
-  });
+  const server = createServer(config);
   const contract = new Contract(escrowContractId);
   const decimals = CHAIN_USDC_DECIMALS[chain];
   const onError =
@@ -181,12 +209,10 @@ export function createStellarSettlementReader(
     };
   }
 
-  return {
+  const reader: SettlementReader = {
     chain,
     async canReceive(account, amount) {
-      const { chain: accountChain, address } = parseAccountRef(account);
-      if (accountChain !== chain || !StrKey.isValidEd25519PublicKey(address))
-        throw new TypeError(`Not an account on ${chain}: ${account}`);
+      const address = addressOf(chain, account);
       if (amount.decimals !== decimals)
         throw new TypeError(`USDC has ${decimals} decimals on ${chain}, not ${amount.decimals}`);
       // Not `server.getTrustline`: it reports an RPC failure as a missing trustline.
@@ -206,15 +232,12 @@ export function createStellarSettlementReader(
     },
     getEscrow: async (ref) => read(idOf(ref)),
     async findEscrow(depositor, externalRef) {
-      const { chain: accountChain, address } = parseAccountRef(depositor);
-      if (accountChain !== chain || !StrKey.isValidEd25519PublicKey(address))
-        throw new TypeError(`Not an account on ${chain}: ${depositor}`);
-      if (!/^[0-9a-f]{64}$/.test(externalRef))
-        throw new TypeError(`Not a 32-byte reference: ${externalRef}`);
+      const address = addressOf(chain, depositor);
+      const reference = hash32(externalRef);
       const id = await query(
         'order_by_ref',
         nativeToScVal(address, { type: 'address' }),
-        nativeToScVal(Buffer.from(externalRef, 'hex')),
+        nativeToScVal(reference),
       );
       return id === null ? null : read(id);
     },
@@ -247,4 +270,5 @@ export function createStellarSettlementReader(
         onError,
       }),
   };
+  return { reader, server, query, idOf };
 }

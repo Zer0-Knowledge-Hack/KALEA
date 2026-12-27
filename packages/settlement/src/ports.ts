@@ -5,13 +5,16 @@
  */
 import type { AccountRef, BaseAmount, ChainId, OrderStatus } from '@kalea/shared';
 
-/** Adapter-encoded transaction that no one has signed yet. */
+/**
+ * One order action that no one has signed yet. The payload is adapter-encoded: a transaction, or the call and the
+ * authorizations its owner has to sign when the network lets others build the transaction around them.
+ */
 export interface UnsignedTx {
   chain: ChainId;
   payload: string;
 }
 
-/** Adapter-encoded transaction signed by its owner. */
+/** The same content signed: by its owner, and then by the fee sponsor. An action nobody owns keeps its payload. */
 export interface SignedTx {
   chain: ChainId;
   signedPayload: string;
@@ -86,6 +89,7 @@ export interface CursorStore {
 /** Server side: builds transactions, never signs them for a depositor or recipient. */
 export interface SettlementPort {
   readonly chain: ChainId;
+  /** Every `build` rejects when the network would refuse the action, or when `signer` is not who has to sign it. */
   buildLock(input: LockEscrowInput): Promise<UnsignedTx>;
   /** `evidence` is the 32-byte hash of the payment receipt, as hex. */
   buildMarkFiatSent(ref: EscrowRef, signer: AccountRef, evidence: string): Promise<UnsignedTx>;
@@ -94,6 +98,11 @@ export interface SettlementPort {
   buildExpire(ref: EscrowRef): Promise<UnsignedTx>;
   buildDispute(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
   buildResolve(ref: EscrowRef, outcome: 'release' | 'refund'): Promise<UnsignedTx>;
+  /**
+   * Sends a sponsored transaction. The order still changes only through its event. Rejects with
+   * `TransactionFailedError` when it changed nothing, which also tells if the same signed payload can be sponsored
+   * again, and with `TransactionUnknownError` when it may have run.
+   */
   submit(signed: SignedTx): Promise<TxRef>;
   /**
    * Whether the account can hold USDC and has room for `amount` more of it. Throws when the network cannot be read,
@@ -117,10 +126,16 @@ export interface SettlementPort {
   watch(handler: (event: SettlementEvent) => Promise<void>): Unsubscribe;
 }
 
-/** Server side: pays network fees for a transaction its owner already signed. */
+/** Server side: pays network fees for an action its owner already signed. */
 export interface FeeSponsorPort {
   readonly chain: ChainId;
-  sponsor(signed: SignedTx): Promise<SignedTx>;
+  /**
+   * `built` is what `SettlementPort` returned for that order and action, kept by the caller: never take it from the
+   * signer. Rejects with `SponsorRejectedError` when `signed` differs from it in more than the signatures. Two
+   * transactions sponsored at the same time can collide: submit one before sponsoring the next, or sponsor the one that
+   * failed again.
+   */
+  sponsor(signed: SignedTx, built: UnsignedTx): Promise<SignedTx>;
 }
 
 export interface Challenge {
