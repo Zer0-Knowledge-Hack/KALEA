@@ -16,7 +16,7 @@ Research on Solana tooling (issue #43), originally for the Dev3pack Solana Unive
 | Wallet onboarding | Privy embedded Solana wallets (self-custodial social login); scope undecided, see #65 |
 | Network | Solana **devnet** with Circle devnet USDC |
 | Merchant sign-in | Signed-message sign-in (Sign-In With Solana) behind `WalletAuthPort` |
-| Gasless UX | A Kalea fee payer behind `FeeSponsorPort`; Stellar keeps CAP-0015 fee-bumps |
+| Gasless UX | A Kalea fee payer behind `FeeSponsorPort`; on Stellar the sponsor is the transaction source |
 | Testing | LiteSVM for unit tests; Surfpool or `solana-test-validator` for integration |
 | Dev OS | Linux, macOS or WSL2 (native Windows is not a listed Anchor platform) |
 
@@ -112,7 +112,7 @@ Source: <https://developers.circle.com/stablecoins/usdc-contract-addresses>.
 
 ## 6. Gasless UX
 
-Each network sponsors fees in its own way ([ADR 0001](adr/0001-multichain-settlement.md), section 1): Stellar keeps CAP-0015 fee-bump transactions, and Solana uses a sponsored fee payer. Two Solana options were reviewed:
+Each network sponsors fees in its own way ([ADR 0001](adr/0001-multichain-settlement.md), section 1): on Stellar the sponsor is the transaction source ([ADR 0002](adr/0002-stellar-testnet-pilot.md)), and Solana uses a sponsored fee payer. Two Solana options were reviewed:
 
 1. **Privy native sponsorship.** Pass `sponsor: true` on `signAndSendTransaction`, enabled per chain in the Privy dashboard. It costs network fees plus a convenience fee (amount not published).
 2. **Kalea fee payer.** The client sets a Kalea relayer key as `feePayer`, the user signs, and the backend adds the fee-payer signature and submits. Privy documents this flow. The fee-payer signature pays the fee and authorizes no token movement. Because it signs whatever the backend accepts, the backend must validate each transaction before it co-signs, or anyone can make it pay for arbitrary transactions and drain its SOL:
