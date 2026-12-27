@@ -120,6 +120,20 @@ function escrowConfig() {
   return { chain, contractId, rpcUrl };
 }
 
+/**
+ * The account that pays the network fees of `expire` and `dispute`; null (nothing is submitted) unless
+ * FEE_SPONSOR_SECRET is set. The value is never part of an error message.
+ */
+function feeSponsorSecret(): string | null {
+  const secret = process.env.FEE_SPONSOR_SECRET?.trim();
+  if (!secret) return null;
+  if (!/^S[A-Z2-7]{55}$/.test(secret))
+    throw new Error('FEE_SPONSOR_SECRET: expected a Stellar secret key (S...)');
+  if (!process.env.ESCROW_CONTRACT_ID?.trim())
+    throw new Error('FEE_SPONSOR_SECRET needs ESCROW_CONTRACT_ID');
+  return secret;
+}
+
 /** Number of reverse proxies in front of the API (TRUST_PROXY). 0 means X-Forwarded-For is ignored. */
 function trustedProxies(): number {
   const raw = process.env.TRUST_PROXY?.trim();
@@ -207,4 +221,5 @@ export const env = {
   coingecko: coingeckoConfig(),
   reflector: reflectorConfig(),
   escrow: escrowConfig(),
+  feeSponsorSecret: feeSponsorSecret(),
 };

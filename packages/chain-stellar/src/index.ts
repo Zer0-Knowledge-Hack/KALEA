@@ -4,6 +4,7 @@ export {
   createStellarKeypair,
   createStellarWalletAuth,
   signStellarChallenge,
+  stellarAccountOf,
   type StellarChainId,
   type StellarWalletAuthConfig,
 } from './auth';

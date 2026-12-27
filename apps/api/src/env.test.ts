@@ -74,6 +74,32 @@ describe('env.escrow', () => {
   });
 });
 
+describe('env.feeSponsorSecret', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const ESCROW_CONTRACT_ID = 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH';
+  // The shape of a secret seed, not a key.
+  const FEE_SPONSOR_SECRET = `S${'A'.repeat(55)}`;
+
+  it('is null unless set', async () => {
+    expect((await loadEnv({ FEE_SPONSOR_SECRET: ' ' })).feeSponsorSecret).toBeNull();
+    expect((await loadEnv({ FEE_SPONSOR_SECRET, ESCROW_CONTRACT_ID })).feeSponsorSecret).toBe(
+      FEE_SPONSOR_SECRET,
+    );
+  });
+
+  it('fails fast without the escrow, or on a malformed value that it never repeats', async () => {
+    await expect(loadEnv({ FEE_SPONSOR_SECRET, ESCROW_CONTRACT_ID: '' })).rejects.toThrow(
+      'ESCROW_CONTRACT_ID',
+    );
+    const error = await loadEnv({ FEE_SPONSOR_SECRET: 'Snot-a-key', ESCROW_CONTRACT_ID }).then(
+      () => null,
+      (thrown: Error) => thrown,
+    );
+    expect(error?.message).toContain('FEE_SPONSOR_SECRET');
+    expect(error?.message).not.toContain('not-a-key');
+  });
+});
+
 describe('env.reflector', () => {
   afterEach(() => vi.unstubAllEnvs());
 
