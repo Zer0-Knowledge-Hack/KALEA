@@ -105,7 +105,7 @@ const MIGRATIONS: readonly (readonly string[])[] = [
   ],
   [
     // The order history. Orders stored before it keep no earlier entries.
-    `CREATE TABLE order_history (position bigserial PRIMARY KEY, order_id text, data jsonb NOT NULL)`,
+    `CREATE TABLE order_history (position bigserial PRIMARY KEY, order_id text NOT NULL, data jsonb NOT NULL)`,
     `CREATE INDEX order_history_by_order ON order_history (order_id, position)`,
     `CREATE FUNCTION order_history_is_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
      BEGIN RAISE EXCEPTION 'order_history is append-only'; END $$`,

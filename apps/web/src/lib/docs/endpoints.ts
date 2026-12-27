@@ -63,7 +63,7 @@ const history = (() => {
     txHash: null,
     evidenceHash: null,
   };
-  return { status: 200, body: { history: [created] } };
+  return { status: 200, body: { history: [created], nextCursor: null } };
 })();
 
 export const ENDPOINTS: Endpoint[] = [
@@ -214,9 +214,14 @@ export const ENDPOINTS: Endpoint[] = [
     path: '/v1/orders/{id}/history',
     auth: 'apiKey',
     pathParams: orderId,
+    query: [
+      { name: 'limit', type: 'integer 1-100 (default 50)', required: false },
+      { name: 'cursor', type: 'string', required: false },
+    ],
     response: history,
     statuses: [
       { code: 200 },
+      { code: 400, errors: ['invalid_request'] },
       { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
       { code: 404, errors: ['order_not_found'] },
     ],

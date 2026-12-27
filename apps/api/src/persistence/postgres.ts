@@ -142,10 +142,12 @@ function repositoriesOf(sql: Sql): Repositories {
         ]);
       },
       // jsonb does not keep the order of the keys, which no reader depends on.
-      ofOrder: (id) =>
-        data('SELECT data FROM order_history WHERE order_id = $1 ORDER BY position', [id]),
-      unmatched: () =>
-        data('SELECT data FROM order_history WHERE order_id IS NULL ORDER BY position'),
+      // A null limit reads every entry.
+      ofOrder: (id, page) =>
+        data(
+          'SELECT data FROM order_history WHERE order_id = $1 ORDER BY position LIMIT $2 OFFSET $3',
+          [id, page?.limit ?? null, page?.offset ?? 0],
+        ),
     },
     quotes: {
       get: async (id) => (await data('SELECT data FROM quotes WHERE id = $1', [id]))[0],

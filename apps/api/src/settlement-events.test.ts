@@ -1,3 +1,4 @@
+import type { Persistence } from './persistence/port.js';
 import { createStellarKeypair, createStellarSettlementReader } from '@kalea/chain-stellar';
 import { recordedTestnetRpc } from '@kalea/chain-stellar/testing';
 import type { EscrowState, SettlementEvent } from '@kalea/settlement';
@@ -722,8 +723,20 @@ describe('the history of escrow events', () => {
     expect((await order()).status).toBe('created');
   });
 
-  it('records an event that names no stored order, once', async () => {
-    const { persistence, process } = await placed();
+  it('reports an event that names no stored order and stores no entry for it', async () => {
+    const { persistence, process, problems } = await placed();
+    const recorded: unknown[] = [];
+    const transaction = persistence.transaction.bind(persistence);
+    persistence.transaction = (work) =>
+      transaction((repos) =>
+        work({
+          ...repos,
+          history: {
+            ...repos.history,
+            recordRejection: async (entry) => void recorded.push(entry),
+          },
+        }),
+      );
     const event: SettlementEvent = {
       txHash: 'stray',
       eventIndex: 0,
@@ -733,9 +746,48 @@ describe('the history of escrow events', () => {
       at: iso(LOCKED_AT),
     };
     await process(event);
-    await process(event);
-    expect(await persistence.history.unmatched()).toMatchObject([
-      { orderId: null, outcome: 'rejected', reason: 'unknown_order', txHash: 'stray' },
+    expect(problems).toEqual([{ reason: 'unknown_order', event }]);
+    expect(recorded).toEqual([]);
+  });
+
+  const rejections = async (persistence: Persistence, id: string) =>
+    (await persistence.history.ofOrder(id)).filter((e) => e.outcome === 'rejected');
+
+  it('records once that the reconciliation rejected an escrow, even if its event follows', async () => {
+    const { persistence, id, chain, emit, reconcile } = await placed();
+    chain.escrow = { ...chain.escrow!, confirmationTimeoutSecs: 60 };
+    await reconcile();
+    await reconcile();
+    const entry = {
+      orderId: id,
+      outcome: 'rejected',
+      from: 'created',
+      to: 'escrow_locked',
+      actor: 'system',
+      reason: 'terms_mismatch',
+      txHash: null,
+      evidenceHash: null,
+    };
+    expect(await rejections(persistence, id)).toMatchObject([entry]);
+    await emit('escrow_locked');
+    expect(await rejections(persistence, id)).toMatchObject([entry]);
+  });
+
+  it('records one entry when the event rejects the escrow before the reconciliation', async () => {
+    const { persistence, id, chain, emit, reconcile } = await placed();
+    chain.escrow = { ...chain.escrow!, confirmationTimeoutSecs: 60 };
+    await emit('escrow_locked');
+    await reconcile();
+    expect(await rejections(persistence, id)).toMatchObject([
+      { actor: 'chain', reason: 'terms_mismatch' },
     ]);
+  });
+
+  it('records nothing for a payment window that only looks wrong to the reconciliation', async () => {
+    const { persistence, id, chain, reconcile } = await placed();
+    chain.escrow = { ...chain.escrow!, paymentDeadline: iso(T0 - 90_000 + 300_000) };
+    await reconcile();
+    await reconcile();
+    expect(await rejections(persistence, id)).toEqual([]);
   });
 });

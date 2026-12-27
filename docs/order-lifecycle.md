@@ -104,13 +104,15 @@ The history of an order is append-only: the database refuses to change or delete
 | `outcome` | `applied`, or `rejected` when the order did not change |
 | `from`, `to` | Statuses. `from` is null for the creation; on a rejection `to` is the one asked for |
 | `actor` | `integrator`, `merchant`, `chain` (an escrow event) or `system` |
-| `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied. For a rejected request: `invalid_transition` or `forbidden_actor`. For an escrow event that moved nothing: `unknown_order`, `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition` |
+| `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied. For a rejected request: `invalid_transition` or `forbidden_actor`. For an escrow event that moved nothing: `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition`. For an escrow that reconciliation rejected (actor `system`, `to` is `escrow_locked`): `terms_mismatch` |
 | `at` | Time of the change; the network's time for an escrow event |
 | `txHash`, `evidenceHash` | Present where they exist, otherwise null |
 
 - An order and the entry of its change are stored together.
 - It holds no personal data.
-- An integrator reads the history of its own orders with `GET /v1/orders/{id}/history`. Events that name no stored order are kept, but belong to no integrator.
+- An integrator reads the history of its own orders with `GET /v1/orders/{id}/history`, oldest first, in pages of `limit` entries (1 to 100, default 50). While `nextCursor` is not null, sending it back as `cursor` reads the next page.
+- Events that name no stored order are reported and not stored: the escrow is public, so anyone could grow the history.
+- A rejected escrow has one entry. A payment window that only looks wrong to reconciliation rejects nothing and adds none.
 - Orders created before the history existed have no earlier entries.
 
 ## Rules for every transition

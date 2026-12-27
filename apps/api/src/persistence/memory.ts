@@ -138,8 +138,10 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
     },
     history: {
       recordRejection: async (entry) => append((s) => s.history, entry),
-      ofOrder: async (id) => copy(read().history.filter((e) => e.orderId === id)),
-      unmatched: async () => copy(read().history.filter((e) => e.orderId === null)),
+      ofOrder: async (id, page) => {
+        const entries = read().history.filter((e) => e.orderId === id);
+        return copy(page ? entries.slice(page.offset, page.offset + page.limit) : entries);
+      },
     },
     quotes: {
       get: async (id) => copy(read().quotes.get(id)),

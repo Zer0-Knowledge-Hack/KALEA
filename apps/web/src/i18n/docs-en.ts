@@ -100,6 +100,8 @@ export const docsEn = {
     account: 'Stellar public key (G…) of the merchant that wants to sign in.',
     transaction:
       'The challenge transaction returned by the challenge route, signed by the merchant account, as XDR.',
+    limit: 'Maximum number of entries in the page, from 1 to 100. Default 50.',
+    cursor: 'The `nextCursor` of the previous page. Opaque: do not build or change it.',
   },
   endpoints: {
     health: {
@@ -143,7 +145,7 @@ export const docsEn = {
     orderHistory: {
       summary: 'Get the history of an order',
       purpose:
-        'Every change of the order and every rejected request or escrow event, oldest first, with actor, reason code and, where they exist, transaction and evidence hashes. Entries are never changed or deleted.',
+        'Every change of the order and every rejected request or escrow event, oldest first, with actor, reason code and, where they exist, transaction and evidence hashes. Entries are never changed or deleted. The list is paginated: while `nextCursor` is not null, send it back as `cursor` to read the next page.',
     },
     cancelOrder: {
       summary: 'Cancel an order',

@@ -16,18 +16,16 @@ export type HistoryReason =
   // Why a request was rejected.
   | 'invalid_transition'
   | 'forbidden_actor'
-  // Why an escrow event did not move an order.
-  | 'unknown_order'
+  // Why an escrow event did not move an order, or why an escrow was rejected.
   | 'terms_mismatch'
   | 'other_escrow'
   | 'chain_disagrees'
   | 'order_closed';
 
 export interface HistoryEntry {
-  /** Null only for an escrow event that names no stored order. */
-  orderId: string | null;
+  orderId: string;
   outcome: 'applied' | 'rejected';
-  /** Null when the order was created, or is unknown. */
+  /** Null when the order was created. */
   from: OrderStatus | null;
   /** The status reached or, when rejected, the one asked for. */
   to: OrderStatus;

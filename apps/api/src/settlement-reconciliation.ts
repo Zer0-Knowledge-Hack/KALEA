@@ -60,8 +60,20 @@ async function catchUp(
     );
     if (fields.length > 0) {
       // Clocks can differ, so the window alone does not reject the escrow for good: its lock event can accept it.
-      if (fields.some((field) => field !== 'paymentTimeoutSecs'))
+      if (fields.some((field) => field !== 'paymentTimeoutSecs')) {
         await rejectEscrow(repos, order, escrowId);
+        await repos.history.recordRejection({
+          orderId,
+          outcome: 'rejected',
+          from: order.status,
+          to: 'escrow_locked',
+          actor: 'system',
+          reason: 'terms_mismatch',
+          at: new Date(now).toISOString(),
+          txHash: null,
+          evidenceHash: null,
+        });
+      }
       return { reason: 'terms_mismatch', orderId, escrowId, fields };
     }
     // Only the lock event proves the payment timeout. Until the window ends, a shorter one could still hurt the payer.

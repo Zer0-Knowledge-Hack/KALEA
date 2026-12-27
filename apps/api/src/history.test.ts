@@ -75,8 +75,55 @@ describe('order history endpoint', () => {
     expect((await (await historyOf(call, id)).json()).history).toHaveLength(2);
   });
 
+  it('pages the history oldest first until nextCursor is null', async () => {
+    const { call, id } = await placed();
+    await call(`/v1/orders/${id}/cancel`, { key: KEYS.wallet, method: 'POST' });
+    const page = async (query: string) =>
+      (await call(`/v1/orders/${id}/history${query}`, { key: KEYS.wallet })).json();
+
+    const first = await page('?limit=1');
+    expect(first.history).toMatchObject([{ to: 'created' }]);
+    const second = await page(`?limit=1&cursor=${first.nextCursor}`);
+    expect(second.history).toMatchObject([{ to: 'cancelled' }]);
+    expect(second.nextCursor).toBeNull();
+    expect((await page('')).nextCursor).toBeNull();
+  });
+
+  it('returns 50 entries by default and at most 100', async () => {
+    const { call, id } = await placed();
+    for (let i = 0; i < 100; i++)
+      await call(`/v1/orders/${id}/events`, { key: KEYS.wallet, body: { type: 'released' } });
+    const size = async (query: string) =>
+      (await (await call(`/v1/orders/${id}/history${query}`, { key: KEYS.wallet })).json()).history
+        .length;
+    expect(await size('')).toBe(50);
+    expect(await size('?limit=100')).toBe(100);
+  });
+
+  it.each([
+    'limit=0',
+    'limit=101',
+    'limit=1.5',
+    'limit=abc',
+    'limit=',
+    'cursor=',
+    'cursor=abc',
+    'cursor=MA',
+  ])('rejects %s as an invalid request', async (query) => {
+    const { call, id } = await placed();
+    const response = await call(`/v1/orders/${id}/history?${query}`, { key: KEYS.wallet });
+    expect(response.status).toBe(400);
+    const { error } = await response.json();
+    expect(error.code).toBe('invalid_request');
+    expect(error.message).toMatch(new RegExp(`^${query.split('=')[0]}: `));
+  });
+
   it('hides the history of another integrator and keeps personal data out', async () => {
     const { call, id } = await placed();
+    for (const query of ['', '?limit=1', '?cursor=MQ']) {
+      const page = await call(`/v1/orders/${id}/history${query}`, { key: KEYS.payments });
+      expect(page.status).toBe(404);
+    }
     const other = await historyOf(call, id, KEYS.payments);
     expect(other.status).toBe(404);
     expect((await other.json()).error.code).toBe('order_not_found');

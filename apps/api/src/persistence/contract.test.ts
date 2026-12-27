@@ -171,6 +171,19 @@ describe.each(adapters)('%s persistence', (name, create) => {
     expect(await p.history.ofOrder('a')).toEqual([]);
   });
 
+  it('reads a page of the history of one order', async () => {
+    const p = await seeded();
+    await p.orders.save(order('a', 'created'), SEEDED);
+    await p.orders.save(order('b', 'created'), SEEDED);
+    await p.orders.save(order('a', 'escrow_locked'), SEEDED);
+    await p.orders.save(order('a', 'fiat_sent'), SEEDED);
+    const page = async (offset: number, limit: number) =>
+      (await p.history.ofOrder('a', { offset, limit })).map((e) => e.to);
+    expect(await page(0, 2)).toEqual(['created', 'escrow_locked']);
+    expect(await page(2, 2)).toEqual(['fiat_sent']);
+    expect(await page(3, 2)).toEqual([]);
+  });
+
   it('lists the open orders of a network, oldest first', async () => {
     const p = await seeded();
     for (const [id, status] of [

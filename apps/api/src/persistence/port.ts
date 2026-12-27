@@ -111,10 +111,8 @@ export interface Repositories {
   history: {
     /** Records something that did not change an order. Entries of changes come from `orders.save`. */
     recordRejection(entry: HistoryEntry & { outcome: 'rejected' }): Promise<void>;
-    /** Oldest first. */
-    ofOrder(orderId: string): Promise<HistoryEntry[]>;
-    /** Escrow events that named no stored order, oldest first. */
-    unmatched(): Promise<HistoryEntry[]>;
+    /** Oldest first. `page` skips `offset` entries and returns at most `limit`; without it, every entry. */
+    ofOrder(orderId: string, page?: { offset: number; limit: number }): Promise<HistoryEntry[]>;
   };
   quotes: {
     get(id: string): Promise<StoredQuote | undefined>;
