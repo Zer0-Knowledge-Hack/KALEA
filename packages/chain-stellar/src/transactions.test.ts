@@ -1,8 +1,10 @@
 import {
   Account,
   Address,
+  Asset,
   Keypair,
   Networks,
+  Operation,
   SorobanDataBuilder,
   TransactionBuilder,
   inspectAuthEntry,
@@ -339,6 +341,40 @@ describe('sponsoring', () => {
     expect(network.simulations).toBe(before);
   });
 
+  it('rejects delegated credentials and oversized payloads before it asks the network', async () => {
+    const { built, signed } = await release();
+    const [entry] = payloadOf(signed.signedPayload).auth;
+    const { address: addressCredentials } = entry!.credentials as xdr.SorobanCredentialsAddress;
+    const withCredentials = (credentials: xdr.SorobanCredentials) =>
+      edited(signed, {
+        auth: [
+          new xdr.SorobanAuthorizationEntry({ credentials, rootInvocation: entry!.rootInvocation }),
+        ],
+      });
+    const { address: owner, nonce, signatureExpirationLedger } = addressCredentials;
+    const candidates = [
+      withCredentials(
+        xdr.SorobanCredentials.sorobanCredentialsAddressWithDelegates(
+          new xdr.SorobanAddressCredentialsWithDelegates({ addressCredentials, delegates: [] }),
+        ),
+      ),
+      withCredentials(
+        xdr.SorobanCredentials.sorobanCredentialsAddress(
+          new xdr.SorobanAddressCredentials({
+            address: owner,
+            nonce,
+            signatureExpirationLedger,
+            signature: nativeToScVal(new Uint8Array(100_000)),
+          }),
+        ),
+      ),
+    ];
+    const before = network.simulations;
+    for (const candidate of candidates)
+      await expect(feeSponsor.sponsor(candidate, built)).rejects.toThrow(SponsorRejectedError);
+    expect(network.simulations).toBe(before);
+  });
+
   it('rejects an action that nobody signed', async () => {
     const { built } = await release();
     const unsigned = { chain: built.chain, signedPayload: built.payload };
@@ -463,6 +499,33 @@ describe('submitting', () => {
     const { tx, signed } = await sponsored();
     await expect(settlement.submit(signed)).rejects.toThrow(TypeError);
     await expect(settlement.submit({ ...tx, chain: 'stellar:pubnet' })).rejects.toThrow(TypeError);
+    const transaction = (source: Keypair, operation: xdr.Operation, signer?: Keypair) => {
+      const other = new TransactionBuilder(new Account(source.publicKey(), '1'), {
+        fee: '100',
+        networkPassphrase: Networks.TESTNET,
+      })
+        .addOperation(operation)
+        .setTimeout(30)
+        .build();
+      if (signer) other.sign(signer);
+      return { chain: CHAIN, signedPayload: other.toXDR() } as const;
+    };
+    const expire = Operation.invokeHostFunction({
+      func: invoke(ESCROW, 'expire', [nativeToScVal(7n, { type: 'u64' })]),
+      auth: [],
+    });
+    const payment = Operation.payment({
+      destination: stranger.publicKey(),
+      asset: Asset.native(),
+      amount: '1',
+    });
+    for (const candidate of [
+      transaction(stranger, expire, stranger),
+      transaction(sponsor, expire),
+      transaction(sponsor, expire, stranger),
+      transaction(sponsor, payment, sponsor),
+    ])
+      await expect(settlement.submit(candidate)).rejects.toThrow(TypeError);
     expect(network.sent).toHaveLength(0);
   });
 });

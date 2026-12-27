@@ -55,6 +55,8 @@ type Action = xdr.InvokeHostFunctionOp;
 
 /** 60 seconds (ADR 0002, section 3), at 5 seconds per ledger. */
 const AUTHORIZATION_LEDGERS = 12;
+/** A `lock`, the largest action, takes about 2,200 characters. */
+const MAX_PAYLOAD_LENGTH = 16_384;
 /** The actions of one order. The sponsor pays for nothing else. */
 const ORDER_METHODS: ReadonlySet<string> = new Set([
   'lock',
@@ -112,7 +114,7 @@ function withCredentials(
   const { credentials, rootInvocation } = entry;
   if (credentials.type === 'sorobanCredentialsSourceAccount') return entry;
   if (credentials.type === 'sorobanCredentialsAddressWithDelegates')
-    throw new Error('Delegated authorizations are not supported');
+    throw new TypeError('Delegated authorizations are not supported');
   const { address, nonce, signatureExpirationLedger, signature } = credentials.value;
   const changed = new xdr.SorobanAddressCredentials({
     address,
@@ -239,7 +241,8 @@ export function createStellarSettlement(config: StellarSettlementConfig): Settle
     buildResolve: async (ref, outcome) =>
       build(resolveCall(escrowContractId, idOf(ref), outcome === 'release')),
     async submit(signed) {
-      const tx = signed.chain === chain && transactionOf(signed, context.networkPassphrase);
+      const tx =
+        signed.chain === chain && transactionOf(signed, context.networkPassphrase, sponsor);
       if (!tx) throw new TypeError(`Not a sponsored transaction for ${chain}`);
       const { hash } = await submitTransaction(context, tx);
       return { chain, txHash: hash };
@@ -247,10 +250,23 @@ export function createStellarSettlement(config: StellarSettlementConfig): Settle
   };
 }
 
-function transactionOf(signed: SignedTx, networkPassphrase: string): Transaction | undefined {
+/** The contract call that the sponsor signed as its source, or undefined for anything else. */
+function transactionOf(
+  { signedPayload }: SignedTx,
+  networkPassphrase: string,
+  sponsor: string,
+): Transaction | undefined {
   try {
-    const tx = TransactionBuilder.fromXDR(signed.signedPayload, networkPassphrase);
-    return tx instanceof Transaction ? tx : undefined;
+    const tx = TransactionBuilder.fromXDR(signedPayload, networkPassphrase);
+    const isSponsored =
+      tx instanceof Transaction &&
+      tx.source === sponsor &&
+      tx.operations.length === 1 &&
+      tx.operations[0]!.type === 'invokeHostFunction' &&
+      tx.signatures.some(({ signature }) =>
+        Keypair.fromPublicKey(sponsor).verify(tx.hash(), signature),
+      );
+    return isSponsored ? tx : undefined;
   } catch {
     return undefined;
   }
@@ -274,8 +290,11 @@ export function createStellarFeeSponsor(config: StellarFeeSponsorConfig): FeeSpo
   const context = contextOf(chain, createServer(config), config);
 
   function actionOf(payload: string): Action {
+    if (payload.length > MAX_PAYLOAD_LENGTH) throw new SponsorRejectedError('it is too large');
     try {
-      return decode(payload);
+      const action = decode(payload);
+      unsigned(action);
+      return action;
     } catch (error) {
       throw new SponsorRejectedError('the payload is not an escrow action', error);
     }
