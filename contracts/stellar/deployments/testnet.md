@@ -19,11 +19,11 @@ WASM SHA-256: `758163113f6168ca892b61ba0c36b54cd5b54c002695184d8e33b0ab1509c491`
 
 The token and the role accounts are the same as in the previous deployment; there is no operator.
 
-Amounts are priced with the Reflector testnet oracles (BR, PIX, mid rate 5.65 BRL):
+The amounts of orders 0 to 3 are priced with the Reflector testnet oracles (BR, PIX, mid rate 5.65 BRL). Orders 7 and 8 lock the same USDC amounts as orders 0 to 2:
 
 | Orders | Quote | Recipient | Reward | Insurance | Locked |
 |---|---|---|---|---|---|
-| 0 to 2, 7 and 8 | buy 3 USDC at 5.76 BRL (17.29 BRL) | 3 | 0.045 | 0.003 | 3.048 |
+| 0 to 2 | buy 3 USDC at 5.76 BRL (17.29 BRL) | 3 | 0.045 | 0.003 | 3.048 |
 | 3 | sell 2 USDC at 5.56 BRL (11.12 BRL) | 1.968 | 0.03 | 0.002 | 2 |
 
 | Order | Flow | Transactions |
