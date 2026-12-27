@@ -32,6 +32,8 @@ export interface SponsoredCallContext {
   networkPassphrase: string;
   /** Delay between checks of a sent transaction, and between attempts of a failed request. Default 1.5 s. */
   pollIntervalMs?: number;
+  /** How long to wait for the result of a sent transaction. Default 90 s. */
+  resultTimeoutMs?: number;
 }
 
 export interface ContractCall {
@@ -59,10 +61,22 @@ export class TransactionFailedError extends Error {
   }
 }
 
+/** The transaction may have run: check its hash before sending the same call again. */
+export class TransactionUnknownError extends Error {
+  constructor(
+    readonly hash: string,
+    cause?: unknown,
+  ) {
+    super(`No result for transaction ${hash}`, { cause });
+    this.name = 'TransactionUnknownError';
+  }
+}
+
 const TRANSACTION_TIMEOUT_SECS = 60;
 /** Longer than the transaction timeout, after which a transaction that was not included never will be. */
-const RESULT_TIMEOUT_MS = 90_000;
+const DEFAULT_RESULT_TIMEOUT_MS = 90_000;
 const DEFAULT_POLL_INTERVAL_MS = 1_500;
+const SEND_ATTEMPTS = 5;
 const SUBMIT_ATTEMPTS = 3;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -102,21 +116,32 @@ export async function submitTransaction(
   tx: Transaction,
 ): Promise<SubmittedCall> {
   const { server } = context;
-  const { hash, status } = await retry(async () => {
-    const sent = await server.sendTransaction(tx);
-    if (sent.status === 'TRY_AGAIN_LATER') throw new Error('The network is busy');
-    return sent;
-  }, delayOf(context));
-  if (status === 'ERROR') throw new TransactionFailedError(hash);
-  const deadline = Date.now() + RESULT_TIMEOUT_MS;
+  const hash = Buffer.from(tx.hash()).toString('hex');
+  let lastError: unknown;
+  let accepted = false;
+  for (let attempt = 1; attempt <= SEND_ATTEMPTS && !accepted; attempt++) {
+    try {
+      const { status } = await server.sendTransaction(tx);
+      accepted = status === 'PENDING' || status === 'DUPLICATE';
+      if (status === 'ERROR') break;
+    } catch (error) {
+      lastError = error;
+    }
+    if (!accepted) await sleep(delayOf(context));
+  }
+  // After a lost response the network may already have the transaction, so a refusal proves nothing.
+  if (!accepted && !lastError) throw new TransactionFailedError(hash);
+
+  const deadline = Date.now() + (context.resultTimeoutMs ?? DEFAULT_RESULT_TIMEOUT_MS);
   while (Date.now() < deadline) {
-    const result = await retry(() => server.getTransaction(hash), delayOf(context));
-    if (result.status === 'SUCCESS') return { hash, returnValue: result.returnValue };
-    if (result.status === 'FAILED') throw new TransactionFailedError(hash);
+    const result = await server.getTransaction(hash).catch((error: unknown) => {
+      lastError = error;
+    });
+    if (result?.status === 'SUCCESS') return { hash, returnValue: result.returnValue };
+    if (result?.status === 'FAILED') throw new TransactionFailedError(hash);
     await sleep(delayOf(context));
   }
-  // Not a TransactionFailedError: the outcome is unknown, so the caller must not build it again blindly.
-  throw new Error(`No result for transaction ${hash}`);
+  throw new TransactionUnknownError(hash, lastError);
 }
 
 /** Simulates the call and returns the authorizations its owner has to sign. */
@@ -164,9 +189,20 @@ function assertSponsorAuthorizesNothing(entries: xdr.SorobanAuthorizationEntry[]
   }
 }
 
+/** The simulation adds the authorizations it finds missing, and signing as the source would approve them. */
+function assertOnlyAuthorizedBy(entries: xdr.SorobanAuthorizationEntry[], tx: Transaction) {
+  const [operation] = tx.operations;
+  const sent = operation?.type === 'invokeHostFunction' ? (operation.auth ?? []) : [];
+  const encode = (list: xdr.SorobanAuthorizationEntry[]) =>
+    list.map((entry) => entry.toXDR('base64')).join();
+  if (encode(sent) !== encode(entries))
+    throw new Error('The call needs an authorization that its owner did not sign');
+}
+
 /**
  * Builds the call against the current state, pays for it from the sponsor and waits for the result. Another
- * order can land first and make the transaction fail; then it is built again with the same authorizations.
+ * order can land first and make the transaction fail; then it is built again with the same authorizations. If the
+ * outcome is unknown it is not built again: see `TransactionUnknownError`.
  */
 export async function submitSponsored(
   context: SponsoredCallContext,
@@ -184,6 +220,7 @@ export async function submitSponsored(
   for (let attempt = 1; ; attempt++) {
     const draft = await buildTransaction(context, sponsor.publicKey(), [operation]);
     const tx = await retry(() => context.server.prepareTransaction(draft), delayOf(context));
+    assertOnlyAuthorizedBy(authorizations, tx);
     tx.sign(sponsor);
     try {
       return await submitTransaction(context, tx);
