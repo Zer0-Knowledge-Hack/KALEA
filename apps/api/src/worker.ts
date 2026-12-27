@@ -10,7 +10,12 @@ import {
 import { createPgDatabase, type Database } from './persistence/database.js';
 import { postgresPersistence } from './persistence/postgres.js';
 import { liveRates } from './rates/live.js';
-import { runOrderTimeouts, type RunWithLock, type TimeoutConfig } from './timeouts.js';
+import {
+  createPgTimeoutClaimStore,
+  runOrderTimeouts,
+  type RunWithLock,
+  type TimeoutConfig,
+} from './timeouts.js';
 
 interface Bindings {
   HYPERDRIVE: { connectionString: string };
@@ -130,6 +135,7 @@ export default {
           config: timeoutConfigOf(env),
           now: () => event.scheduledTime,
           withLock: pgAdvisoryLock(database),
+          claims: createPgTimeoutClaimStore(database, () => event.scheduledTime),
         }),
       );
     } finally {

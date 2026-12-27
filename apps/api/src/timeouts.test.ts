@@ -1,3 +1,4 @@
+import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it, vi } from 'vitest';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order, type OrderStatus } from '@kalea/shared';
 import {
@@ -6,8 +7,11 @@ import {
   DEFAULT_PAYMENT_TIMEOUT_SECONDS,
   positiveIntEnv,
 } from './env.js';
+import type { Database, Sql } from './persistence/database.js';
 import { createMemoryPersistence } from './persistence/memory.js';
+import { createPostgresPersistence } from './persistence/postgres.js';
 import {
+  createPgTimeoutClaimStore,
   noopTimeoutActions,
   runOrderTimeouts,
   type RunWithLock,
@@ -338,4 +342,76 @@ describe('runOrderTimeouts', () => {
     expect(retry.expireSubmitted).toEqual(['ord_retry']);
     expect(submitExpire).toHaveBeenCalledTimes(2);
   });
+
+  it('persists claims in PostgreSQL across separate instances/restarts and releases on failure', async () => {
+    const raw = new PGlite();
+    const toSql = (client: Pick<PGlite, 'query'>): Sql => ({
+      query: (text, params) => client.query<any>(text, params),
+    });
+    const db: Database = {
+      ...toSql(raw),
+      transaction: (work) => raw.transaction((tx) => work(toSql(tx as unknown as PGlite))) as any,
+      close: async () => raw.close(),
+    };
+    try {
+      // Simulate two independent instances/restarts with separate Persistence wrappers over the same DB.
+      const instanceA = await createPostgresPersistence(db);
+      const instanceB = await createPostgresPersistence(db);
+      await instanceA.seed({
+        integrators: DEMO_INTEGRATORS,
+        merchants: DEMO_MERCHANTS,
+        integratorKeys: [],
+        merchantAccounts: [],
+      });
+      await instanceA.orders.save(makeOrder('ord_pg_c', 'created'));
+      await instanceA.orders.save(makeOrder('ord_pg_e', 'escrow_locked'));
+      await instanceA.orders.save(makeOrder('ord_pg_f', 'fiat_sent'));
+      await instanceA.orders.save(makeOrder('ord_pg_retry', 'escrow_locked'));
+
+      const now = () => BASE_TIME + CONFIG.confirmationTimeoutSeconds * 1000;
+      const submitExpire = vi.fn(async () => {});
+      const submitDispute = vi.fn(async () => {});
+
+      // Instance A runs first
+      const first = await runOrderTimeouts({
+        persistence: instanceA,
+        config: CONFIG,
+        actions: { submitExpire, submitDispute },
+        now,
+        claims: createPgTimeoutClaimStore(db, now),
+      });
+      expect(first.expiredCreated).toEqual(['ord_pg_c']);
+      expect(first.expireSubmitted).toEqual(expect.arrayContaining(['ord_pg_e', 'ord_pg_retry']));
+      expect(first.disputeSubmitted).toEqual(['ord_pg_f']);
+
+      // Instance B (separate Persistence wrapper, fresh in-memory state) runs later
+      const second = await runOrderTimeouts({
+        persistence: instanceB,
+        config: CONFIG,
+        actions: { submitExpire, submitDispute },
+        now,
+        claims: createPgTimeoutClaimStore(db, now),
+      });
+      expect(second.expiredCreated).toEqual([]);
+      expect(second.expireSubmitted).toEqual([]);
+      expect(second.disputeSubmitted).toEqual([]);
+      expect(submitExpire).toHaveBeenCalledTimes(2);
+      expect(submitDispute).toHaveBeenCalledTimes(1);
+
+      // Verify release() deletes the durable claim so a failed action can be retried by another instance
+      const claimStore = createPgTimeoutClaimStore(db, now);
+      await claimStore.release('kalea:order-timeout:ord_pg_retry:expire');
+      const third = await runOrderTimeouts({
+        persistence: instanceB,
+        config: CONFIG,
+        actions: { submitExpire, submitDispute },
+        now,
+        claims: claimStore,
+      });
+      expect(third.expireSubmitted).toEqual(['ord_pg_retry']);
+      expect(submitExpire).toHaveBeenCalledTimes(3);
+    } finally {
+      await db.close();
+    }
+  }, 20_000);
 });

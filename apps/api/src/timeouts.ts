@@ -10,6 +10,7 @@
  * Until real Stellar settlement is wired (#64), the default action port is a safe no-op.
  */
 import { canTransition, type Order } from '@kalea/shared';
+import type { Sql } from './persistence/database.js';
 import type { Persistence } from './persistence/port.js';
 
 export interface TimeoutConfig {
@@ -43,6 +44,28 @@ export interface TimeoutClaimStore {
   claim(key: string): Promise<boolean>;
   /** Releases `key` so a failed action can be retried on a subsequent run. */
   release(key: string): Promise<void>;
+}
+
+/** Durable PostgreSQL-backed claim store safe across Worker restarts and multiple instances. */
+export function createPgTimeoutClaimStore(
+  sql: Sql,
+  now: () => number = Date.now,
+): TimeoutClaimStore {
+  return {
+    async claim(key) {
+      const { rows } = await sql.query(
+        `INSERT INTO order_timeout_claims (claim_key, claimed_at)
+         VALUES ($1, $2)
+         ON CONFLICT (claim_key) DO NOTHING
+         RETURNING claim_key`,
+        [key, new Date(now()).toISOString()],
+      );
+      return rows.length === 1;
+    },
+    async release(key) {
+      await sql.query('DELETE FROM order_timeout_claims WHERE claim_key = $1', [key]);
+    },
+  };
 }
 
 export interface RunOrderTimeoutsOptions {
