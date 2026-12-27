@@ -35,8 +35,8 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 
 | Variable | What it enables | When unset |
 | --- | --- | --- |
-| `INTEGRATOR_API_KEYS` | Integrators can call `/v1` | Only integrators added with the [operator commands](docs/operator-guide.md) can authenticate; the public demo quotes still work |
-| `MERCHANT_ACCOUNTS` | Merchants can sign in with their Stellar account | Only merchants added with the operator commands can sign in with Stellar |
+| `INTEGRATOR_API_KEYS` | Integrators can call `/v1` | No integrator can authenticate, except those added to the database with the [operator commands](docs/operator-guide.md), which need `DATABASE_URL`. The public demo quotes still work |
+| `MERCHANT_ACCOUNTS` | Merchants can sign in with their Stellar account | No merchant can sign in with Stellar, except those added to the database with the same commands |
 | `JWT_SECRET` | Merchant sessions that survive a restart | Random at every start |
 | `SERVER_SIGNING_SECRET` | A fixed account that signs the SEP-10 challenges | Random at every start |
 | `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
