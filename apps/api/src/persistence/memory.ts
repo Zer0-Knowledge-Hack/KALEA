@@ -114,6 +114,7 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
       byQuote: async (quoteId) => copy(byQuote(quoteId)),
       byExternalRef: async (ref) =>
         copy([...read().orders.values()].find((o) => externalRefOf(o.id) === ref)),
+      open: async (chain) => copy(openOrders().filter((o) => o.chain === chain)),
       byIntegrator: async (id) =>
         copy([...read().orders.values()].filter((o) => o.integratorId === id)),
       byMerchant: async (id) =>
