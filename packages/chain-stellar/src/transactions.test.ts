@@ -331,6 +331,7 @@ describe('sponsoring', () => {
       'one more authorization': edited(signed, { auth: [entry, entry] }),
       'no authorization': edited(signed, { auth: [] }),
       garbage: { ...signed, signedPayload: 'AAAA' },
+      nothing: { ...signed, signedPayload: undefined as never },
       'another network': { ...signed, chain: 'stellar:pubnet' as const },
     };
     const before = network.simulations;
@@ -514,6 +515,7 @@ describe('submitting', () => {
       func: invoke(ESCROW, 'expire', [nativeToScVal(7n, { type: 'u64' })]),
       auth: [],
     });
+    const upload = Operation.uploadContractWasm({ wasm: new Uint8Array([0]) });
     const payment = Operation.payment({
       destination: stranger.publicKey(),
       asset: Asset.native(),
@@ -524,6 +526,7 @@ describe('submitting', () => {
       transaction(sponsor, expire),
       transaction(sponsor, expire, stranger),
       transaction(sponsor, payment, sponsor),
+      transaction(sponsor, upload, sponsor),
     ])
       await expect(settlement.submit(candidate)).rejects.toThrow(TypeError);
     expect(network.sent).toHaveLength(0);

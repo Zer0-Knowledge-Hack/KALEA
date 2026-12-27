@@ -258,11 +258,13 @@ function transactionOf(
 ): Transaction | undefined {
   try {
     const tx = TransactionBuilder.fromXDR(signedPayload, networkPassphrase);
+    if (!(tx instanceof Transaction)) return undefined;
+    const [operation, ...others] = tx.operations;
     const isSponsored =
-      tx instanceof Transaction &&
       tx.source === sponsor &&
-      tx.operations.length === 1 &&
-      tx.operations[0]!.type === 'invokeHostFunction' &&
+      others.length === 0 &&
+      operation?.type === 'invokeHostFunction' &&
+      operation.func.type === 'hostFunctionTypeInvokeContract' &&
       tx.signatures.some(({ signature }) =>
         Keypair.fromPublicKey(sponsor).verify(tx.hash(), signature),
       );
@@ -290,8 +292,8 @@ export function createStellarFeeSponsor(config: StellarFeeSponsorConfig): FeeSpo
   const context = contextOf(chain, createServer(config), config);
 
   function actionOf(payload: string): Action {
-    if (payload.length > MAX_PAYLOAD_LENGTH) throw new SponsorRejectedError('it is too large');
     try {
+      if (payload.length > MAX_PAYLOAD_LENGTH) throw new RangeError('The payload is too large');
       const action = decode(payload);
       unsigned(action);
       return action;
