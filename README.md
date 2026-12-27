@@ -77,9 +77,29 @@ The amounts come from live quotes for Brazil. In the buy order, 3.048 USDC were 
 
 Every transaction, the WASM hash and the final balances are in [contracts/stellar/deployments/testnet.md](contracts/stellar/deployments/testnet.md).
 
+### Run a buy order yourself
+
+This runs a whole buy order on the testnet escrow in about a minute. It needs no keys, no wallet and no Stellar CLI:
+
+```sh
+pnpm install
+pnpm demo:stellar
+```
+
+The command:
+
+1. Prices 3 USDC in Brazilian reais from the Reflector oracles on Stellar.
+2. Creates throwaway accounts, funded by Friendbot, and buys Circle's test USDC on the testnet exchange.
+3. Runs `lock`, `mark_paid` and `release`, and prints a link to each transaction. The merchant and the user sign only the authorization of each call; a sponsor account sends it and pays the fee.
+4. Reads the order back from the network and checks that the user received the USDC.
+
+The Pix payment is simulated. The API is not involved: it does not use the escrow yet (see [Limits](#limits)).
+
+This way of sponsoring fees is provisional: it follows the design proposed in [#119](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/119), which is still under review.
+
 ### Check an order
 
-This reads the buy order above from testnet. It is a simulation, so it needs no keys and sends nothing. The result shows the amounts in base units (7 decimals) and `"status":"Released"`.
+This reads order 0, the first buy order in [Verified flows](#verified-flows), with the Stellar CLI. It is a simulation, so it needs no keys and sends nothing. The result shows the amounts in base units (7 decimals) and `"status":"Released"`.
 
 ```sh
 stellar contract invoke \
@@ -163,7 +183,10 @@ KALEA/
 │   ├── web/        # Astro landing and merchant app (Preact islands)
 │   └── api/        # Hono API: quotes, orders, SEP-10 auth
 ├── packages/
-│   └── shared/     # Shared domain types and demo data
+│   ├── shared/           # Domain types, pricing, order lifecycle and demo data
+│   ├── settlement/       # Chain-agnostic settlement ports
+│   ├── chain-stellar/    # Stellar adapter: SEP-10, escrow reader and watcher, testnet demo
+│   └── rates-reflector/  # Reads the Reflector oracles on Stellar
 ├── contracts/
 │   ├── stellar/    # Soroban escrow v1 (reward vault, insurance pending)
 │   └── solana/     # Solana escrow program (Anchor) and devnet scripts
@@ -190,6 +213,7 @@ pnpm dev          # web on :3000, api on :8787
 | `pnpm typecheck` | Type-checks every package |
 | `pnpm test` | Runs every package's tests |
 | `pnpm build` | Builds every package |
+| `pnpm demo:stellar` | Runs a buy order on Stellar testnet ([details](#run-a-buy-order-yourself)) |
 
 The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 challenges) and `JWT_SECRET` (at least 32 random characters, required when `NODE_ENV=production`) in `apps/api/.env`. Use testnet keys only.
 
@@ -212,9 +236,9 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 
 | Area | In code today | Planned |
 | --- | --- | --- |
-| Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle (demo data) | Persistent storage |
-| API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock | Real Soroban escrow, webhooks, integrator SDK |
-| Web | English B2B landing, corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
+| Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle (demo data) | — |
+| API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock, state in memory or PostgreSQL | Real Soroban escrow, webhooks, integrator SDK |
+| Web | B2B landing in English, Spanish and Portuguese, corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
 | Escrow | Soroban escrow v1 with the review fixes, deployed on testnet ([Stellar (testnet)](#stellar-testnet)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
 | Regulation | Out of MVP scope | Licensing requirements will be assessed per country |

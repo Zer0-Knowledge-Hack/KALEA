@@ -11,7 +11,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "demo:buy": "tsx src/demo/buy.ts"
   },
   "dependencies": {
     "@kalea/settlement": "workspace:*",
@@ -19,6 +20,8 @@
     "@stellar/stellar-sdk": "^17.4.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6"
+    "@kalea/rates-reflector": "workspace:*",
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15"
   }
 }
