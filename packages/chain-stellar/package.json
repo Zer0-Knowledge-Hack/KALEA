@@ -11,7 +11,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "demo:buy": "node src/demo/buy.ts"
   },
   "dependencies": {
     "@kalea/settlement": "workspace:*",

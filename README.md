@@ -90,6 +90,19 @@ stellar contract invoke \
   --send=no -- get_order --id 0
 ```
 
+### Run one buy order with no keys
+
+From a clean clone (Node.js 22 and pnpm only; no keys, wallet, or Stellar CLI):
+
+```sh
+pnpm install
+pnpm demo:stellar
+```
+
+The script generates three throwaway in-memory keypairs (sponsor, merchant, user) without writing any key to disk or printing any secret seed, funds them via Friendbot, adds Circle testnet USDC trustlines, acquires Circle testnet USDC through an SDEX path-payment (if testnet SDEX lacks liquidity it exits cleanly with an explicit message instead of asking for keys or falling back to another issuer), reads the BRL/USDC reference rate from the Reflector oracles on Stellar testnet, and runs `lock -> mark_paid -> release` on `kalea-escrow`. The sponsor pays network fees; the merchant and user sign only their Soroban authorization entries. It then verifies on-chain that the order status is `Released` and that the user holds the exact expected USDC balance.
+
+**What is simulated:** the local Pix payment is simulated (a random receipt hash is attached to `mark_paid`), and the API does not use the escrow contract yet.
+
 ### Run the flows
 
 Requires `stellar-cli` 30 or later, `COINGECKO_API_KEY` in `apps/api/.env`, and the addresses and key aliases listed in the [scripts guide](contracts/stellar/scripts/README.md).
@@ -163,7 +176,10 @@ KALEA/
 │   ├── web/        # Astro landing and merchant app (Preact islands)
 │   └── api/        # Hono API: quotes, orders, SEP-10 auth
 ├── packages/
-│   └── shared/     # Shared domain types and demo data
+│   ├── shared/           # Shared domain types and demo data
+│   ├── settlement/       # Chain-agnostic settlement ports and ChainRegistry
+│   ├── chain-stellar/    # Stellar SEP-10 auth, escrow reader/watcher, testnet buy demo
+│   └── rates-reflector/  # Reflector SEP-40 oracle reader
 ├── contracts/
 │   ├── stellar/    # Soroban escrow v1 (reward vault, insurance pending)
 │   └── solana/     # Solana escrow program (Anchor) and devnet scripts
@@ -187,8 +203,13 @@ pnpm dev          # web on :3000, api on :8787
 | `pnpm dev` | Runs all apps in parallel |
 | `pnpm dev:web` | Runs only the web app |
 | `pnpm dev:api` | Runs only the API |
+| `pnpm demo:stellar` | Runs one full buy order on Stellar testnet with throwaway keys |
 | `pnpm typecheck` | Type-checks every package |
+| `pnpm format:check` | Checks formatting with Prettier |
 | `pnpm test` | Runs every package's tests |
+| `pnpm test:unit` | Runs unit tests across packages |
+| `pnpm test:integration` | Runs the API lifecycle integration test |
+| `pnpm test:e2e` | Runs the web app Playwright E2E suite |
 | `pnpm build` | Builds every package |
 
 The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 challenges) and `JWT_SECRET` (at least 32 random characters, required when `NODE_ENV=production`) in `apps/api/.env`. Use testnet keys only.
@@ -212,9 +233,9 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 
 | Area | In code today | Planned |
 | --- | --- | --- |
-| Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle (demo data) | Persistent storage |
+| Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle, and PostgreSQL persistence behind repository ports | — |
 | API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock | Real Soroban escrow, webhooks, integrator SDK |
-| Web | English B2B landing, corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
+| Web | Localized B2B landing (`en`, `es`, `pt-br`), corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
 | Escrow | Soroban escrow v1 with the review fixes, deployed on testnet ([Stellar (testnet)](#stellar-testnet)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
 | Regulation | Out of MVP scope | Licensing requirements will be assessed per country |
