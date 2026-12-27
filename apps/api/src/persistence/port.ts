@@ -95,6 +95,8 @@ export interface Repositories {
     byQuote(quoteId: string): Promise<Order | undefined>;
     /** The order whose `externalRefOf(id)` is `externalRef`. */
     byExternalRef(externalRef: string): Promise<Order | undefined>;
+    /** The orders of a network that are not in a terminal status, oldest first. */
+    open(chain: ChainId): Promise<Order[]>;
     byIntegrator(integratorId: string): Promise<Order[]>;
     byMerchant(merchantId: string): Promise<Order[]>;
     /** Fees of the integrator's open orders. */

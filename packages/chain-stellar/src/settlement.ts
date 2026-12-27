@@ -23,7 +23,10 @@ import { STELLAR_NETWORK_PASSPHRASE, type StellarChainId } from './auth';
 import { watchEscrowEvents } from './watch';
 
 /** The part of `SettlementPort` that reads the chain. Building and submitting transactions comes separately. */
-export type SettlementReader = Pick<SettlementPort, 'chain' | 'canReceive' | 'getEscrow' | 'watch'>;
+export type SettlementReader = Pick<
+  SettlementPort,
+  'chain' | 'canReceive' | 'getEscrow' | 'findEscrow' | 'watch'
+>;
 
 export interface StellarSettlementReaderConfig {
   chain: StellarChainId;
@@ -38,7 +41,7 @@ export interface StellarSettlementReaderConfig {
   timeoutMs?: number;
   /**
    * Receives every error `watch` recovers from by polling again. On an `EventHistoryGapError` the caller has to
-   * reconcile its open orders through `getEscrow`, because events are missing.
+   * reconcile its open orders through `getEscrow` and `findEscrow`, because events are missing.
    */
   onError?: (error: unknown) => void;
 }
@@ -119,23 +122,29 @@ export function createStellarSettlementReader(
     return BigInt(id);
   }
 
-  async function read(id: bigint): Promise<EscrowState | null> {
+  /** The decoded answer of a read-only contract call, or null when the contract has no such order. */
+  async function query(method: string, ...args: xdr.ScVal[]): Promise<any> {
     // A simulated call signs and sends nothing, so any account can be its source.
     const source = new Account(Keypair.random().publicKey(), '0');
     const tx = new TransactionBuilder(source, {
       fee: BASE_FEE,
       networkPassphrase: STELLAR_NETWORK_PASSPHRASE[chain],
     })
-      .addOperation(contract.call('get_order', nativeToScVal(id, { type: 'u64' })))
+      .addOperation(contract.call(method, ...args))
       .setTimeout(30)
       .build();
     const result = await server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(result)) {
       if (ORDER_NOT_FOUND.test(result.error)) return null;
-      throw new Error(`Could not read escrow ${id}: ${result.error}`);
+      throw new Error(`Escrow ${method} failed: ${result.error}`);
     }
-    if (!result.result) throw new Error(`Could not read escrow ${id}: empty result`);
-    const order = scValToNative(result.result.retval);
+    if (!result.result) throw new Error(`Escrow ${method} failed: empty result`);
+    return scValToNative(result.result.retval);
+  }
+
+  async function read(id: bigint): Promise<EscrowState | null> {
+    const order = await query('get_order', nativeToScVal(id, { type: 'u64' }));
+    if (order === null) return null;
     const amount = (units: bigint) => ({ units, decimals });
     return {
       ref: refOf(id),
@@ -193,6 +202,19 @@ export function createStellarSettlementReader(
       return (flags & AUTHORIZED) !== 0 && limit - balance - buying >= amount.units;
     },
     getEscrow: async (ref) => read(idOf(ref)),
+    async findEscrow(depositor, externalRef) {
+      const { chain: accountChain, address } = parseAccountRef(depositor);
+      if (accountChain !== chain || !StrKey.isValidEd25519PublicKey(address))
+        throw new TypeError(`Not an account on ${chain}: ${depositor}`);
+      if (!/^[0-9a-f]{64}$/.test(externalRef))
+        throw new TypeError(`Not a 32-byte reference: ${externalRef}`);
+      const id = await query(
+        'order_by_ref',
+        nativeToScVal(address, { type: 'address' }),
+        nativeToScVal(Buffer.from(externalRef, 'hex')),
+      );
+      return id === null ? null : read(id);
+    },
     watch: (handler) =>
       watchEscrowEvents({
         server,

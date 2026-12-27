@@ -142,7 +142,7 @@ export async function applyTransition(
 
 /** Integrators see exact amounts and the fee they pay, never the internal breakdown. */
 export function integratorView(order: Order) {
-  const { breakdown, ...rest } = order;
+  const { breakdown, rejectedEscrowId: _rejectedEscrowId, ...rest } = order;
   return {
     ...rest,
     kind: order.kind ?? 'transfer',
@@ -157,6 +157,7 @@ export function merchantView(order: Order) {
     quoteId: _quoteId,
     integratorId: _integratorId,
     endUserRef: _endUserRef,
+    rejectedEscrowId: _rejectedEscrowId,
     ...rest
   } = order;
   return {
