@@ -5,6 +5,7 @@ import {
   StrKey,
   Transaction,
   TransactionBuilder,
+  checkAuthEntryReadiness,
   inspectAuthEntry,
   rpc,
   xdr,
@@ -12,6 +13,7 @@ import {
 } from '@stellar/stellar-sdk';
 import {
   SponsorRejectedError,
+  TransactionFailedError,
   type FeeSponsorPort,
   type SettlementPort,
   type SignedTx,
@@ -201,6 +203,19 @@ export function createStellarSettlement(config: StellarSettlementConfig): Settle
     return { chain, payload: encode(action) };
   }
 
+  /** Whether the authorizations of a transaction that failed can still be used in the next ledger. */
+  async function isStillAuthorized(tx: Transaction): Promise<boolean> {
+    const [operation] = tx.operations;
+    const entries = operation?.type === 'invokeHostFunction' ? (operation.auth ?? []) : [];
+    try {
+      const { sequence } = await server.getLatestLedger();
+      return entries.every((entry) => !checkAuthEntryReadiness(entry, sequence + 1).expired);
+    } catch {
+      // The failure itself matters more, and `sponsor` rejects an expired authorization anyway.
+      return true;
+    }
+  }
+
   return {
     ...reader,
     async buildLock(input) {
@@ -244,8 +259,13 @@ export function createStellarSettlement(config: StellarSettlementConfig): Settle
       const tx =
         signed.chain === chain && transactionOf(signed, context.networkPassphrase, sponsor);
       if (!tx) throw new TypeError(`Not a sponsored transaction for ${chain}`);
-      const { hash } = await submitTransaction(context, tx);
-      return { chain, txHash: hash };
+      try {
+        const { hash } = await submitTransaction(context, tx);
+        return { chain, txHash: hash };
+      } catch (error) {
+        if (!(error instanceof TransactionFailedError)) throw error;
+        throw new TransactionFailedError(error.hash, await isStillAuthorized(tx));
+      }
     },
   };
 }

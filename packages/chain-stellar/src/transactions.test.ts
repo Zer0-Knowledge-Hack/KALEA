@@ -110,7 +110,7 @@ beforeEach(() => {
   };
   const server = rpc.Server.prototype;
   vi.spyOn(server, 'getAccount').mockImplementation(
-    async (id) => new Account(id, String(network.sequence++)),
+    async (id) => new Account(id, String(network.sequence)),
   );
   vi.spyOn(server, 'getLatestLedger').mockResolvedValue({ sequence: LEDGER } as never);
   vi.spyOn(server, 'simulateTransaction').mockImplementation((async (tx: Transaction) => {
@@ -145,6 +145,9 @@ beforeEach(() => {
     return success([entryFor(owner.publicKey() === tx.source ? null : owner, call)]);
   }) as never);
   vi.spyOn(server, 'sendTransaction').mockImplementation((async (tx: Transaction) => {
+    // As on the network, a sequence number can be used once.
+    if (BigInt(tx.sequence) !== BigInt(network.sequence) + 1n) return { status: 'ERROR' };
+    network.sequence++;
     network.sent.push(tx);
     return { status: 'PENDING' };
   }) as never);
@@ -488,6 +491,38 @@ describe('submitting', () => {
     const again = await feeSponsor.sponsor(signed, built);
     await expect(settlement.submit(again)).resolves.toMatchObject({ chain: CHAIN });
     expect(network.sent[1]!.sequence).not.toBe(network.sent[0]!.sequence);
+  });
+
+  it('fails the second of two transactions sponsored at once, which can be sponsored again', async () => {
+    const [first, second] = [await sponsored(), await sponsored()];
+    await settlement.submit(first.tx);
+    await expect(settlement.submit(second.tx)).rejects.toMatchObject({
+      name: 'TransactionFailedError',
+      canSponsorAgain: true,
+    });
+    const again = await feeSponsor.sponsor(second.signed, second.built);
+    await expect(settlement.submit(again)).resolves.toMatchObject({ chain: CHAIN });
+  });
+
+  it('tells after a failure whether the owner has to sign again', async () => {
+    const latest = vi.mocked(rpc.Server.prototype.getLatestLedger);
+    const failAt = async (ledger: number, tx: SignedTx) => {
+      network.results = ['FAILED'];
+      latest.mockResolvedValue({ sequence: ledger } as never);
+      const error: unknown = await settlement.submit(tx).catch((e: unknown) => e);
+      latest.mockResolvedValue({ sequence: LEDGER } as never);
+      expect(error).toBeInstanceOf(TransactionFailedError);
+      return (error as TransactionFailedError).canSponsorAgain;
+    };
+    // The authorization expires at LEDGER + 12, and another transaction lands in the next ledger at the earliest.
+    expect(await failAt(LEDGER + 10, (await sponsored()).tx)).toBe(true);
+    expect(await failAt(LEDGER + 11, (await sponsored()).tx)).toBe(false);
+    const built = await settlement.buildExpire(ref);
+    const unsigned = await feeSponsor.sponsor(
+      { chain: CHAIN, signedPayload: built.payload },
+      built,
+    );
+    expect(await failAt(LEDGER + 5000, unsigned)).toBe(true);
   });
 
   it('tells when the result is unknown', async () => {

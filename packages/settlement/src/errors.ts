@@ -1,6 +1,10 @@
-/** The network rejected the transaction, so it changed nothing and can be sponsored again. */
+/** The network rejected the transaction, so it changed nothing. */
 export class TransactionFailedError extends Error {
-  constructor(readonly hash: string) {
+  constructor(
+    readonly hash: string,
+    /** Whether the same signed payload can be sponsored again. If not, its owner has to sign a new one. */
+    readonly canSponsorAgain = true,
+  ) {
     super(`Transaction failed: ${hash}`);
     this.name = 'TransactionFailedError';
   }

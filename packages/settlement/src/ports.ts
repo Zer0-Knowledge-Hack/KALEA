@@ -100,8 +100,8 @@ export interface SettlementPort {
   buildResolve(ref: EscrowRef, outcome: 'release' | 'refund'): Promise<UnsignedTx>;
   /**
    * Sends a sponsored transaction. The order still changes only through its event. Rejects with
-   * `TransactionFailedError` when it changed nothing and can be sponsored again with the same authorization, and with
-   * `TransactionUnknownError` when it may have run.
+   * `TransactionFailedError` when it changed nothing, which also tells if the same signed payload can be sponsored
+   * again, and with `TransactionUnknownError` when it may have run.
    */
   submit(signed: SignedTx): Promise<TxRef>;
   /**
@@ -131,7 +131,9 @@ export interface FeeSponsorPort {
   readonly chain: ChainId;
   /**
    * `built` is what `SettlementPort` returned for that order and action, kept by the caller: never take it from the
-   * signer. Rejects with `SponsorRejectedError` when `signed` differs from it in more than the signatures.
+   * signer. Rejects with `SponsorRejectedError` when `signed` differs from it in more than the signatures. Two
+   * transactions sponsored at the same time can collide: submit one before sponsoring the next, or sponsor the one that
+   * failed again.
    */
   sponsor(signed: SignedTx, built: UnsignedTx): Promise<SignedTx>;
 }
