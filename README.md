@@ -210,10 +210,16 @@ pnpm dev          # web on :3000, api on :8787
 | `pnpm dev` | Runs all apps in parallel |
 | `pnpm dev:web` | Runs only the web app |
 | `pnpm dev:api` | Runs only the API |
+| `pnpm format` | Formats every file with Prettier |
+| `pnpm format:check` | Checks the formatting with Prettier |
 | `pnpm typecheck` | Type-checks every package |
 | `pnpm test` | Runs every package's tests |
+| `pnpm test:unit` | Runs the unit tests, without the order lifecycle test |
+| `pnpm test:integration` | Runs the order lifecycle test of the API |
+| `pnpm test:e2e` | Runs the browser tests of the website (Playwright; see [AGENTS.md](AGENTS.md#43-end-to-end-e2e-tests) for the one-time setup) |
 | `pnpm build` | Builds every package |
 | `pnpm demo:stellar` | Runs a buy order on Stellar testnet ([details](#run-a-buy-order-yourself)) |
+| `pnpm brand:kit` | Regenerates the downloadable brand kit |
 
 The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 challenges) and `JWT_SECRET` (at least 32 random characters, required when `NODE_ENV=production`) in `apps/api/.env`. Use testnet keys only.
 
