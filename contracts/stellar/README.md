@@ -1,6 +1,6 @@
 # Soroban contracts: kalea-escrow
 
-> **Status:** `escrow/` v1 implements the canonical lifecycle below, with 60 tests. The testnet deployment includes the hardening below, but it still has the `operator` role that the code no longer has ([deployments/testnet.md](deployments/testnet.md)). The reward vault and insurance fund contracts are still pending; see [Remaining gaps](#4-remaining-gaps).
+> **Status:** `escrow/` v1 implements the canonical lifecycle below, with 60 tests. The testnet deployment runs this code ([deployments/testnet.md](deployments/testnet.md)); the dispute flows are still to be run on it. The reward vault and insurance fund contracts are still pending; see [Remaining gaps](#4-remaining-gaps).
 
 ---
 
@@ -81,6 +81,6 @@ The detailed lifecycle these contracts enforce is documented in [docs/order-life
 
 1. The merchant reward vault (7-day cycles) and the insurance fund are plain accounts on testnet; their contracts are not implemented.
 2. The testnet arbiter and admin are single test accounts, not the multisigs that [docs/escrow-spec.md](../../docs/escrow-spec.md#22-arbiter-and-admin-custody) requires.
-3. The testnet deployment predates the removal of `operator` and the `SameVaults` check, so it must be redeployed. The contract builds with `soroban-sdk` 30 and needs `stellar-cli` 30 or later and a network running protocol 30 or later.
+3. The contract builds with `soroban-sdk` 30 and needs `stellar-cli` 30 or later and a network running protocol 30 or later.
 4. Static analyzers (Scout, OpenZeppelin detectors), GitHub build attestation and an external audit are not done yet.
 5. The reward vault and insurance fund should be contracts: a plain account without a USDC trustline would make every release fail.
