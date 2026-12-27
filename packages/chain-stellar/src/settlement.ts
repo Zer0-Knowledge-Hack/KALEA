@@ -215,19 +215,16 @@ export function createStellarSettlementReader(
       );
       return id === null ? null : read(id);
     },
-    async poll(handler, signal) {
-      let missedEvents = false;
-      await pollEscrowEvents({
+    poll: (handler, { signal, onMissedEvents } = {}) =>
+      pollEscrowEvents({
         server,
         contractId: escrowContractId,
         cursor: config.cursor,
         decode,
         handler,
         signal,
-        onGap: () => (missedEvents = true),
-      });
-      return { missedEvents };
-    },
+        onGap: async () => onMissedEvents?.(),
+      }),
     watch: (handler) =>
       watchEscrowEvents({
         server,

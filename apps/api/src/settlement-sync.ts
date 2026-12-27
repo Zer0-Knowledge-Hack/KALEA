@@ -27,16 +27,26 @@ export function createSettlementSync(
   const settlement = connect(cursorStoreOf(persistence, chain));
   const process = createEscrowEventProcessor({ persistence, settlement });
   return async ({ reconcile, ...bounds }) => {
-    let due = reconcile;
+    let checked = false;
+    const check = async () => {
+      await reconcileOpenOrders({ persistence, settlement, ...bounds });
+      checked = true;
+    };
     let failure: { error: unknown } | undefined;
     try {
-      const { missedEvents } = await settlement.poll(process, bounds.signal);
-      due ||= missedEvents;
+      await settlement.poll(process, {
+        signal: bounds.signal,
+        onMissedEvents: async () => {
+          await check();
+          // Out of time: some orders were not checked, so the next pass has to find the loss again.
+          bounds.signal?.throwIfAborted();
+        },
+      });
     } catch (error) {
       failure = { error };
     }
     // An event that keeps failing must not stop the recovery of the other orders.
-    if (due) await reconcileOpenOrders({ persistence, settlement, ...bounds });
+    if (reconcile && !checked) await check();
     if (failure) throw failure.error;
   };
 }

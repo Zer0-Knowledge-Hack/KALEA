@@ -68,6 +68,9 @@ describe('env.escrow', () => {
     await expect(
       loadEnv({ ESCROW_CONTRACT_ID, KALEA_CHAINS: 'stellar:pubnet', STELLAR_RPC_URL: '' }),
     ).rejects.toThrow('STELLAR_RPC_URL');
+    await expect(
+      loadEnv({ ESCROW_CONTRACT_ID, KALEA_CHAINS: 'stellar:testnet,stellar:pubnet' }),
+    ).rejects.toThrow('ESCROW_CONTRACT_ID');
   });
 });
 

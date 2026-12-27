@@ -224,11 +224,11 @@ describe('poll', () => {
     state.pageSize = 3;
     const events: SettlementEvent[] = [];
     const handler = async (event: SettlementEvent) => void events.push(event);
-    expect(await port.poll(handler)).toEqual({ missedEvents: false });
+    await port.poll(handler);
     expect(byOrder(events)).toEqual(HISTORY);
     expect(cursor.value).toBe(endOf(LATEST));
     const next = await reader({ cursor });
-    expect(await next.port.poll(handler)).toEqual({ missedEvents: false });
+    await next.port.poll(handler);
     expect(events).toHaveLength(TOTAL);
   });
 
@@ -252,21 +252,38 @@ describe('poll', () => {
     const { port } = await reader();
     const stop = new AbortController();
     const events: SettlementEvent[] = [];
-    await port.poll(async (event) => {
-      events.push(event);
-      if (events.length === 5) stop.abort();
-    }, stop.signal);
+    await port.poll(
+      async (event) => {
+        events.push(event);
+        if (events.length === 5) stop.abort();
+      },
+      { signal: stop.signal },
+    );
     expect(events).toHaveLength(5);
     await port.poll(async (event) => void events.push(event));
     expect(byOrder(events)).toEqual(HISTORY);
   });
 
-  it('tells when events were lost', async () => {
+  it('keeps its position until the loss of events was handled', async () => {
     const oldestLedger = recorded.events.at(-1)!.ledger;
-    const cursor = memoryCursor(recorded.events[0]!.id);
+    const kept = recorded.events.filter((e) => e.ledger >= oldestLedger).length;
+    const old = recorded.events[0]!.id;
+    const cursor = memoryCursor(old);
     const { port } = await reader({ cursor, oldestLedger });
-    expect(await port.poll(async () => {})).toEqual({ missedEvents: true });
-    expect(await port.poll(async () => {})).toEqual({ missedEvents: false });
+    const events: SettlementEvent[] = [];
+    const handler = async (event: SettlementEvent) => void events.push(event);
+    const failing = async () => {
+      throw new Error('database down');
+    };
+    await expect(port.poll(handler, { onMissedEvents: failing })).rejects.toThrow('database down');
+    expect(cursor.value).toBe(old);
+    expect(events).toEqual([]);
+
+    const onMissedEvents = vi.fn(async () => expect(events).toEqual([]));
+    await port.poll(handler, { onMissedEvents });
+    await port.poll(handler, { onMissedEvents });
+    expect(onMissedEvents).toHaveBeenCalledTimes(1);
+    expect(events).toHaveLength(kept);
   });
 });
 

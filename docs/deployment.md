@@ -102,7 +102,15 @@ redeploy, and read the order again.
 A [Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) runs every minute. It applies
 the new events of the escrow contract in `ESCROW_CONTRACT_ID` to the orders, and saves its position in the database, so
 a redeploy continues where it stopped. Every tenth run, and any run that finds lost events, also compares up to 15 open
-orders with their escrows. After redeploying the contract, update `ESCROW_CONTRACT_ID` in `wrangler.jsonc`.
+orders with their escrows. A run that
+reaches the request limit of the plan fails, and the next one continues.
+
+After redeploying the contract, update `ESCROW_CONTRACT_ID` in `wrangler.jsonc` and delete the saved position, so that
+the events of the new contract are read from the start. Orders locked in the old contract are no longer followed:
+
+```sql
+DELETE FROM watcher_cursors WHERE chain = 'stellar:testnet';
+```
 
 To check it, open the Worker logs: each run appears as a `scheduled` event, and a failed one is marked as an error and
 retried by the next. This is the saved position:

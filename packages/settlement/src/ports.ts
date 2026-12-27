@@ -105,13 +105,14 @@ export interface SettlementPort {
   findEscrow(depositor: AccountRef, externalRef: string): Promise<EscrowState | null>;
   /**
    * Reads the finalized events since the persisted cursor once, for schedulers that cannot keep a loop. It rejects when
-   * the network or the handler fails, and the next call continues from the last accepted event. `missedEvents` means
-   * that the network no longer keeps some of them: the caller has to reconcile its open orders.
+   * the network or a callback fails, and the next call continues from the last accepted event. `onMissedEvents` is
+   * called when the network no longer keeps some of them, so that the caller reconciles its open orders. The position
+   * does not move until it resolves.
    */
   poll(
     handler: (event: SettlementEvent) => Promise<void>,
-    signal?: AbortSignal,
-  ): Promise<{ missedEvents: boolean }>;
+    options?: { signal?: AbortSignal | undefined; onMissedEvents?: () => Promise<void> },
+  ): Promise<void>;
   /** Emits finalized events only, resuming from the adapter's persisted cursor. */
   watch(handler: (event: SettlementEvent) => Promise<void>): Unsubscribe;
 }

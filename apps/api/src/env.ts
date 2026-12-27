@@ -108,10 +108,11 @@ function escrowConfig() {
   if (!contractId) return null;
   if (!/^C[A-Z2-7]{55}$/.test(contractId))
     throw new Error('ESCROW_CONTRACT_ID: expected a Stellar contract address (C...)');
-  const chain = enabledChains.find(
+  const [chain, ...others] = enabledChains.filter(
     (id): id is StellarChainId => id === 'stellar:testnet' || id === 'stellar:pubnet',
   );
-  if (!chain) throw new Error('ESCROW_CONTRACT_ID needs a Stellar network in KALEA_CHAINS');
+  if (!chain || others.length > 0)
+    throw new Error('ESCROW_CONTRACT_ID needs exactly one Stellar network in KALEA_CHAINS');
   const rpcUrl =
     process.env.STELLAR_RPC_URL?.trim() ||
     (chain === 'stellar:testnet' ? PUBLIC_TESTNET_RPC : undefined);

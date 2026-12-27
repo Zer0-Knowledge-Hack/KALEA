@@ -22,7 +22,8 @@ export interface PollOptions {
   /** Null for an event that changes no order. */
   decode: (event: rpc.Api.EventResponse) => Promise<SettlementEvent | null>;
   handler: (event: SettlementEvent) => Promise<void>;
-  onGap: (gap: EventHistoryGapError) => void;
+  /** The cursor stays before the gap until this resolves. */
+  onGap: (gap: EventHistoryGapError) => void | Promise<void>;
   signal?: AbortSignal | undefined;
 }
 
@@ -62,7 +63,7 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
       const oldest = await fromOldest();
       if (ledgerOf(position) >= oldest.oldestLedger) throw error;
       const page = await oldest.read();
-      options.onGap(new EventHistoryGapError(ledgerOf(position), oldest.oldestLedger));
+      await options.onGap(new EventHistoryGapError(ledgerOf(position), oldest.oldestLedger));
       return page;
     }
   }
