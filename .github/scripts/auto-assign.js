@@ -52,11 +52,7 @@ function conflictComment(conflicts) {
 // Decides whether to create, update, delete, or skip the sticky conflict comment.
 function commentAction(comments, conflicts) {
   const existing = (comments || []).find(
-    (c) =>
-      c.user &&
-      c.user.login === 'github-actions[bot]' &&
-      c.body &&
-      c.body.includes(MARKER),
+    (c) => c.user && c.user.login === 'github-actions[bot]' && c.body && c.body.includes(MARKER),
   );
   const body = conflictComment(conflicts);
   if (body && existing) return { action: 'update', commentId: existing.id, body };
