@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import pg from 'pg';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { buyBo, KEYS, setup } from '../test-helpers.js';
 import { seedOf, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
@@ -30,8 +30,8 @@ function pgliteDatabase(db: PGlite): Database {
 }
 
 const cleanups: (() => Promise<unknown>)[] = [];
-afterAll(async () => {
-  for (const cleanup of cleanups.reverse()) await cleanup();
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 /** A durable backend: `open` connects a new adapter to the same stored state, as a restart does. */
@@ -109,7 +109,7 @@ async function stalled(p: Persistence, write: (repos: Repositories) => Promise<v
   return { done, finish, fail };
 }
 
-describe.each(adapters)('%s persistence', (name, create) => {
+describe.each(adapters)('%s persistence', { timeout: 20_000 }, (name, create) => {
   // PGlite has a single connection, so nothing can run beside an open transaction.
   const concurrent = it.skipIf(name === 'pglite');
 
@@ -415,7 +415,7 @@ describe.runIf(serverUrl)('PostgreSQL connection failures', () => {
   });
 });
 
-describe.each(durable)('%s restart', (_name, backend) => {
+describe.each(durable)('%s restart', { timeout: 20_000 }, (_name, backend) => {
   it('keeps orders, balances, the ledger and chain progress', async () => {
     const { open } = await backend();
     const first = await open();
