@@ -5,6 +5,10 @@ import type { Persistence } from './persistence/port.js';
 import { createEscrowEventProcessor, cursorStoreOf } from './settlement-events.js';
 import { reconcileOpenOrders } from './settlement-reconciliation.js';
 
+/** How often the open orders are checked. New events are read on every pass. */
+export const RECONCILE_EVERY_MS = 10 * 60_000;
+const RETRY_RECONCILE_MS = 60_000;
+
 export interface SettlementSyncOptions {
   /** Also check the open orders. It happens anyway when events were lost. */
   reconcile: boolean;
@@ -49,4 +53,22 @@ export function createSettlementSync(
     if (reconcile && !checked) await check();
     if (failure) throw failure.error;
   };
+}
+
+/** For servers that keep running: a pass every five seconds, never two at once. */
+export function runSettlementLoop(sync: SettlementSync): void {
+  let checkAt = 0;
+  const loop = async () => {
+    const reconcile = Date.now() >= checkAt;
+    let wait = RECONCILE_EVERY_MS;
+    try {
+      await sync({ reconcile });
+    } catch (error) {
+      console.warn('Settlement sync:', error);
+      wait = RETRY_RECONCILE_MS;
+    }
+    if (reconcile) checkAt = Date.now() + wait;
+    setTimeout(loop, 5_000);
+  };
+  void loop();
 }

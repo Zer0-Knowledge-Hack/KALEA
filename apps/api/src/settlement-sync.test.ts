@@ -3,7 +3,7 @@ import { createStellarSettlementReader } from '@kalea/chain-stellar';
 import { recorded, recordedTestnetRpc } from '@kalea/chain-stellar/testing';
 import type { SettlementPort } from '@kalea/settlement';
 import { createMemoryPersistence } from './persistence/memory.js';
-import { createSettlementSync } from './settlement-sync.js';
+import { createSettlementSync, runSettlementLoop } from './settlement-sync.js';
 
 const CHAIN = 'stellar:testnet' as const;
 const cleanups: (() => unknown)[] = [];
@@ -82,5 +82,32 @@ describe('settlement sync', () => {
     });
     await expect(sync({ reconcile: true })).rejects.toThrow('RPC down');
     expect(checked).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('settlement loop', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it('checks the open orders every ten minutes, and a minute after a failed pass', async () => {
+    vi.useFakeTimers({ now: 0 });
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let failing = true;
+    const checkedAt: number[] = [];
+    const sync = vi.fn(async ({ reconcile }: { reconcile: boolean }) => {
+      if (!reconcile) return;
+      checkedAt.push(Date.now() / 1000);
+      if (failing) throw new Error('database down');
+    });
+    runSettlementLoop(sync);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(checkedAt).toEqual([0]);
+    expect(warned).toHaveBeenCalledTimes(1);
+    // The events are still read in between.
+    expect(sync.mock.calls.length).toBeGreaterThan(5);
+    failing = false;
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(checkedAt).toEqual([0, 60]);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(checkedAt).toEqual([0, 60, 660]);
   });
 });

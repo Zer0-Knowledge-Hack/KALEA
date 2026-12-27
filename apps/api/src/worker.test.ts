@@ -43,7 +43,6 @@ describe('Worker entry', () => {
     it('checks the open orders every tenth minute, within the limits of a run', async () => {
       const sync = vi.fn(async () => {});
       vi.doMock('./settlement-live.js', () => ({
-        RECONCILE_EVERY_MS: 600_000,
         liveSettlementSync: () => sync,
       }));
       vi.resetModules();

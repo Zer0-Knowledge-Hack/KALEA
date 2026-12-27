@@ -4,7 +4,8 @@ import { createApp } from './app.js';
 import { createPgDatabase, type Database } from './persistence/database.js';
 import { postgresPersistence } from './persistence/postgres.js';
 import { liveRates } from './rates/live.js';
-import { RECONCILE_EVERY_MS, liveSettlementSync } from './settlement-live.js';
+import { liveSettlementSync } from './settlement-live.js';
+import { RECONCILE_EVERY_MS } from './settlement-sync.js';
 
 interface Bindings {
   HYPERDRIVE: { connectionString: string };
