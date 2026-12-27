@@ -6,6 +6,7 @@ import type { EscrowState, SettlementPort } from '@kalea/settlement';
 import { ORDER_TRANSITIONS, isTerminalStatus, type Order, type OrderStatus } from '@kalea/shared';
 import { escrowTermsOf } from './escrow-terms.js';
 import { applyTransition } from './lifecycle.js';
+import type { OrderChange } from './persistence/history.js';
 import type { Persistence, Repositories } from './persistence/port.js';
 import { hasReached, mismatches, rejectEscrow } from './settlement-events.js';
 
@@ -28,6 +29,8 @@ export interface ReconciliationConfig {
 
 /** Difference allowed between the clocks of the API and the network. */
 const CLOCK_SKEW_MS = 60_000;
+
+const RECOVERED: OrderChange = { actor: 'system', reason: 'reconciliation' };
 
 /** The shortest way from one status to another, without the first; undefined if there is none. */
 function pathTo(from: OrderStatus, to: OrderStatus): OrderStatus[] | undefined {
@@ -64,7 +67,7 @@ async function catchUp(
     // Only the lock event proves the payment timeout. Until the window ends, a shorter one could still hurt the payer.
     if (now < deadline + CLOCK_SKEW_MS) return undefined;
     const lock = { escrowId, paymentDeadline: escrow.paymentDeadline };
-    current = await applyTransition(repos, order, 'escrow_locked', now, lock);
+    current = await applyTransition(repos, order, 'escrow_locked', now, RECOVERED, lock);
   }
   // The watcher moved the order after the escrow was read, or the node that answered is behind.
   if (hasReached(current.status, escrow.status)) return undefined;
@@ -77,7 +80,8 @@ async function catchUp(
       status: current.status,
       onChain: escrow.status,
     };
-  for (const status of path) current = await applyTransition(repos, current, status, now);
+  for (const status of path)
+    current = await applyTransition(repos, current, status, now, RECOVERED);
   return undefined;
 }
 

@@ -34,6 +34,7 @@ import {
 import { ApiError, notFound, onError, parseBody } from './errors.js';
 import { EVENT_TYPES, applyEvent, integratorView, merchantView } from './lifecycle.js';
 import { rateLimit, type RateLimitConfig } from './rate-limit.js';
+import type { HistoryReason } from './persistence/history.js';
 import type { RateSource } from './rates/port.js';
 import { createStaticRates } from './rates/static.js';
 import { createMemoryPersistence } from './persistence/memory.js';
@@ -245,11 +246,36 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     return order;
   }
 
-  /** Lookup and transition share one unit of work, so concurrent events cannot both apply. */
-  const transition = (id: string, to: Parameters<typeof applyEvent>[2], actor: Actor) =>
-    persistence.transaction(async (repos) =>
-      applyEvent(repos, await findOrder(repos, id, actor), to, actor, config.now()),
-    );
+  /**
+   * Lookup and transition share one unit of work, so concurrent events cannot both apply. A rejection is recorded in
+   * it and thrown after it commits.
+   */
+  async function transition(id: string, to: Parameters<typeof applyEvent>[2], actor: Actor) {
+    const result = await persistence.transaction(async (repos) => {
+      const order = await findOrder(repos, id, actor);
+      const now = config.now();
+      try {
+        return { order: await applyEvent(repos, order, to, actor, now) };
+      } catch (error) {
+        // `applyEvent` rejects before it writes anything.
+        if (!(error instanceof ApiError)) throw error;
+        await repos.history.recordRejection({
+          orderId: order.id,
+          outcome: 'rejected',
+          from: order.status,
+          to,
+          actor: actor.kind,
+          reason: error.code as HistoryReason,
+          at: new Date(now).toISOString(),
+          txHash: null,
+          evidenceHash: null,
+        });
+        return { error };
+      }
+    });
+    if ('error' in result) throw result.error;
+    return result.order;
+  }
 
   async function saveQuote(quote: StoredQuote) {
     await persistence.quotes.deleteExpired(
@@ -468,7 +494,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           createdAt: at,
           updatedAt: at,
         };
-        await repos.orders.save(order);
+        await repos.orders.save(order, { actor: 'integrator', reason: 'order_created' });
         await repos.quotes.delete(quoteId);
         return { order, created: true };
       });
@@ -484,6 +510,10 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         order: integratorView(await findOrder(persistence, c.req.param('id'), c.get('actor'))),
       }),
     )
+    .get('/orders/:id/history', requireIntegrator, async (c) => {
+      const { id } = await findOrder(persistence, c.req.param('id'), c.get('actor'));
+      return c.json({ history: await persistence.history.ofOrder(id) });
+    })
     .post('/orders/:id/cancel', requireIntegrator, async (c) => {
       const order = await transition(c.req.param('id'), 'cancelled', c.get('actor'));
       return c.json({ order: integratorView(order) });

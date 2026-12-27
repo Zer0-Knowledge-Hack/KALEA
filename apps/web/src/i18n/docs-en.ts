@@ -140,6 +140,11 @@ export const docsEn = {
       summary: 'Get an order',
       purpose: 'Reads one order. Orders of other integrators answer 404, never 403.',
     },
+    orderHistory: {
+      summary: 'Get the history of an order',
+      purpose:
+        'Every change of the order and every rejected request or escrow event, oldest first, with actor, reason code and, where they exist, transaction and evidence hashes. Entries are never changed or deleted.',
+    },
     cancelOrder: {
       summary: 'Cancel an order',
       purpose:

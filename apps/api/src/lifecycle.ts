@@ -13,6 +13,7 @@ import {
 } from '@kalea/shared';
 import type { Actor } from './auth.js';
 import { ApiError } from './errors.js';
+import type { OrderChange } from './persistence/history.js';
 import type { Repositories } from './persistence/port.js';
 
 export const EVENT_TYPES = [
@@ -89,6 +90,7 @@ export async function applyEvent(
     order,
     to,
     now,
+    { actor: actor.kind, reason: 'requested' },
     to === 'escrow_locked'
       ? {
           escrowId: `sim_escrow_${crypto.randomUUID()}`,
@@ -108,6 +110,7 @@ export async function applyTransition(
   order: Order,
   to: OrderStatus,
   now: number,
+  change: OrderChange,
   lock?: Pick<Order, 'escrowId' | 'paymentDeadline'>,
 ): Promise<Order> {
   if (!canTransition(order.status, to) || (to === 'escrow_locked') !== (lock !== undefined))
@@ -136,7 +139,7 @@ export async function applyTransition(
     });
     await repos.ledger.addInsurance(order.id, insuranceUsdc);
   }
-  await repos.orders.save(next);
+  await repos.orders.save(next, change);
   return next;
 }
 

@@ -1,4 +1,5 @@
 import type { ChainId, Integrator, Merchant, Order, OrderKind, Quote } from '@kalea/shared';
+import type { HistoryEntry, OrderChange } from './history.js';
 
 /** SHA-256 hex digest of an integrator API key. Raw keys are never stored. */
 export interface IntegratorKey {
@@ -89,9 +90,12 @@ export interface Repositories {
   };
   orders: {
     get(id: string): Promise<Order | undefined>;
-    /** Inserts the order, or replaces the one with the same id. */
-    /** A quote creates at most one order: saving a second order with the same `quoteId` fails. */
-    save(order: Order): Promise<void>;
+    /**
+     * Inserts the order, or replaces the one with the same id. A quote creates at most one order: saving a second
+     * order with the same `quoteId` fails. A new order or a new status is stored together with its history entry, and
+     * fails without `change`.
+     */
+    save(order: Order, change?: OrderChange): Promise<void>;
     byQuote(quoteId: string): Promise<Order | undefined>;
     /** The order whose `externalRefOf(id)` is `externalRef`. */
     byExternalRef(externalRef: string): Promise<Order | undefined>;
@@ -103,6 +107,14 @@ export interface Repositories {
     reservedFeesUsdc(integratorId: string): Promise<number>;
     /** Escrow amounts of the merchant's open orders. */
     committedUsdc(merchantId: string): Promise<number>;
+  };
+  history: {
+    /** Records something that did not change an order. Entries of changes come from `orders.save`. */
+    recordRejection(entry: HistoryEntry & { outcome: 'rejected' }): Promise<void>;
+    /** Oldest first. */
+    ofOrder(orderId: string): Promise<HistoryEntry[]>;
+    /** Escrow events that named no stored order, oldest first. */
+    unmatched(): Promise<HistoryEntry[]>;
   };
   quotes: {
     get(id: string): Promise<StoredQuote | undefined>;

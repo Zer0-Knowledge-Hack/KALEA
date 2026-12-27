@@ -20,6 +20,7 @@ import {
 } from '@kalea/shared';
 import { escrowTermsOf } from './escrow-terms.js';
 import { applyTransition } from './lifecycle.js';
+import type { OrderChange } from './persistence/history.js';
 import type { EventKey, Persistence, Repositories } from './persistence/port.js';
 
 /** An event that was recorded without moving its order. None of them is fixed by a retry. */
@@ -137,7 +138,8 @@ async function apply(
   }
   if (!canTransition(order.status, status))
     return { reason: 'invalid_transition', orderId, status: order.status, event };
-  await applyTransition(repos, order, status, Date.parse(event.at), lock);
+  const change: OrderChange = { actor: 'chain', reason: 'escrow_event', txHash: event.txHash };
+  await applyTransition(repos, order, status, Date.parse(event.at), change, lock);
   return undefined;
 }
 
@@ -174,8 +176,23 @@ export function createEscrowEventProcessor({
     const problem = await persistence.transaction<EventProblem | undefined>(async (repos) => {
       if (!(await repos.chainEvents.markApplied(key))) return undefined;
       const order = await repos.orders.byExternalRef(externalRef);
-      if (!order || !escrow) return { reason: 'unknown_order', event };
-      return apply(repos, order, event, escrow, now());
+      const found: EventProblem | undefined =
+        !order || !escrow
+          ? { reason: 'unknown_order', event }
+          : await apply(repos, order, event, escrow, now());
+      if (found)
+        await repos.history.recordRejection({
+          orderId: order?.id ?? null,
+          outcome: 'rejected',
+          from: order?.status ?? null,
+          to: event.status,
+          actor: 'chain',
+          reason: found.reason,
+          at: event.at,
+          txHash,
+          evidenceHash: null,
+        });
+      return found;
     });
     if (problem) report(problem);
   };

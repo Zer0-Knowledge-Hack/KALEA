@@ -139,6 +139,11 @@ export const docsPtBr: DocsDictionary = {
       summary: 'Obter uma ordem',
       purpose: 'Lê uma ordem. Ordens de outros integradores respondem 404, nunca 403.',
     },
+    orderHistory: {
+      summary: 'Obter o histórico de uma ordem',
+      purpose:
+        'Cada mudança da ordem e cada solicitação ou evento de escrow rejeitado, do mais antigo ao mais recente, com ator, código de motivo e, quando existem, os hashes da transação e da evidência. As entradas nunca são alteradas nem apagadas.',
+    },
     cancelOrder: {
       summary: 'Cancelar uma ordem',
       purpose:

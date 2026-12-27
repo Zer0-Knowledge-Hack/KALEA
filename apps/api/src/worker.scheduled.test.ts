@@ -1,3 +1,4 @@
+import { SEEDED } from './test-helpers.js';
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -81,7 +82,7 @@ describe('Worker scheduled handler', () => {
   afterAll(() => raw.close());
 
   it('expires an overdue created order at the scheduled time and closes the database', async () => {
-    await persistence.orders.save(order('ord_c'));
+    await persistence.orders.save(order('ord_c'), SEEDED);
 
     await scheduled(T0 + 299_999);
     expect((await persistence.orders.get('ord_c'))?.status).toBe('created');
@@ -91,7 +92,7 @@ describe('Worker scheduled handler', () => {
   });
 
   it('fails the invocation when an order could not be processed', async () => {
-    await persistence.orders.save(order('ord_d'));
+    await persistence.orders.save(order('ord_d'), SEEDED);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     state.failWrites = true;
 

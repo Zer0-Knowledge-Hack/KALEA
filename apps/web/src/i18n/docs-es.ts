@@ -139,6 +139,11 @@ export const docsEs: DocsDictionary = {
       summary: 'Obtener una orden',
       purpose: 'Lee una orden. Las órdenes de otros integradores responden 404, nunca 403.',
     },
+    orderHistory: {
+      summary: 'Obtener el historial de una orden',
+      purpose:
+        'Cada cambio de la orden y cada solicitud o evento de escrow rechazado, del más antiguo al más reciente, con actor, código de motivo y, cuando existen, los hashes de transacción y de evidencia. Las entradas nunca se modifican ni se borran.',
+    },
     cancelOrder: {
       summary: 'Cancelar una orden',
       purpose:

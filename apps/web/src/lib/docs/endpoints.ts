@@ -50,6 +50,22 @@ const cancelled = (() => {
   return { status: 200, body: b };
 })();
 
+const history = (() => {
+  const { id, createdAt } = samples.getOrder.body.order;
+  const created = {
+    orderId: id,
+    outcome: 'applied',
+    from: null,
+    to: 'created',
+    actor: 'integrator',
+    reason: 'order_created',
+    at: createdAt,
+    txHash: null,
+    evidenceHash: null,
+  };
+  return { status: 200, body: { history: [created] } };
+})();
+
 export const ENDPOINTS: Endpoint[] = [
   {
     id: 'health',
@@ -185,6 +201,20 @@ export const ENDPOINTS: Endpoint[] = [
     auth: 'apiKey',
     pathParams: orderId,
     response: s('getOrder'),
+    statuses: [
+      { code: 200 },
+      { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
+      { code: 404, errors: ['order_not_found'] },
+    ],
+  },
+  {
+    id: 'orderHistory',
+    group: 'integrator',
+    method: 'GET',
+    path: '/v1/orders/{id}/history',
+    auth: 'apiKey',
+    pathParams: orderId,
+    response: history,
     statuses: [
       { code: 200 },
       { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
