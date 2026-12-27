@@ -121,6 +121,7 @@ async function main() {
   console.log(
     'Kalea: one buy order on Stellar testnet. Test money only; the Pix payment is simulated.',
   );
+  console.log('It calls the escrow directly: the Kalea API does not use the escrow yet.');
   console.log(`Escrow: ${EXPLORER}/contract/${escrow}`);
 
   step('1. Price the order from the Reflector oracles on Stellar');
