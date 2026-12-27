@@ -1,6 +1,6 @@
 # Soroban contracts: kalea-escrow
 
-> **Status:** `escrow/` v1 implements the canonical lifecycle below, with 60 tests. The testnet deployment runs this code ([deployments/testnet.md](deployments/testnet.md)); the dispute flows are still to be run on it. The reward vault and insurance fund contracts are still pending; see [Remaining gaps](#4-remaining-gaps).
+> **Status:** `escrow/` v1 implements the canonical lifecycle below, with 60 tests. The testnet deployment runs this code ([deployments/testnet.md](deployments/testnet.md)). The reward vault and insurance fund contracts are still pending; see [Remaining gaps](#4-remaining-gaps).
 
 ---
 

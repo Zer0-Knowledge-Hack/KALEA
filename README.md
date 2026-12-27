@@ -72,10 +72,10 @@ The amounts come from live quotes for Brazil. In the buy order, 3.048 USDC were 
 | Sell | [release](https://stellar.expert/explorer/testnet/tx/5298b48e7a485e8a43fe66340a1b948e3a943e9656370fff7a466d7b79e1073f) |
 | Cancel before fiat is sent | [cancel](https://stellar.expert/explorer/testnet/tx/5248cf81b8318cd8e42e54356f02b0fca27d179ec87e84a105507a1df7de1aa1) |
 | Expire after the payment timeout | [expire](https://stellar.expert/explorer/testnet/tx/4b3a7058c85e43a238f251a3f74f686242dde1018c8f93335602da8582add231) |
-| Dispute, released to the recipient (previous build) | [resolve](https://stellar.expert/explorer/testnet/tx/0f68e4a3d100f1ce26bf48437b833a340c1c31237b08c126c2396b6767ff31f7) |
-| Dispute, refunded to the depositor (previous build) | [resolve](https://stellar.expert/explorer/testnet/tx/d33164c149d026a854ece6df88317e05100e3cf7ba7662829ea226b84c79ccf1) |
+| Dispute, released to the recipient | [resolve](https://stellar.expert/explorer/testnet/tx/35fb5a34c3cfa5bfcc9f27a04062be2e7675eab5f5bdca90dc0ef0283dc42975) |
+| Dispute, refunded to the depositor | [resolve](https://stellar.expert/explorer/testnet/tx/f3a359deb8d341d37fb6aada679e01ee1bcde8c4dc5e2f3524bdac88c3112f12) |
 
-The two dispute flows ran on the 25 December build and are still to be run on this one. Every transaction and the WASM hash are in [contracts/stellar/deployments/testnet.md](contracts/stellar/deployments/testnet.md).
+Every transaction and the WASM hash are in [contracts/stellar/deployments/testnet.md](contracts/stellar/deployments/testnet.md).
 
 ### Check an order
 

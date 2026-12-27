@@ -23,7 +23,7 @@ Amounts are priced with the Reflector testnet oracles (BR, PIX, mid rate 5.65 BR
 
 | Orders | Quote | Recipient | Reward | Insurance | Locked |
 |---|---|---|---|---|---|
-| 0 to 2 | buy 3 USDC at 5.76 BRL (17.29 BRL) | 3 | 0.045 | 0.003 | 3.048 |
+| 0 to 2, 7 and 8 | buy 3 USDC at 5.76 BRL (17.29 BRL) | 3 | 0.045 | 0.003 | 3.048 |
 | 3 | sell 2 USDC at 5.56 BRL (11.12 BRL) | 1.968 | 0.03 | 0.002 | 2 |
 
 | Order | Flow | Transactions |
@@ -32,12 +32,14 @@ Amounts are priced with the Reflector testnet oracles (BR, PIX, mid rate 5.65 BR
 | 1 | Expire: 60 s payment timeout, nobody marks paid, refunded to the merchant | [lock](https://stellar.expert/explorer/testnet/tx/cd6e1007b666b874cf7f1759ce3d7de3c94b620eda8fe821e48233d617a74fc5) · [expire](https://stellar.expert/explorer/testnet/tx/4b3a7058c85e43a238f251a3f74f686242dde1018c8f93335602da8582add231) |
 | 2 | Cancel: the user cancels before fiat is sent, full refund | [lock](https://stellar.expert/explorer/testnet/tx/47b7c50b4230b116e359105053bf70e265b574e78c9fe685bb7b3eb312209e70) · [cancel](https://stellar.expert/explorer/testnet/tx/5248cf81b8318cd8e42e54356f02b0fca27d179ec87e84a105507a1df7de1aa1) |
 | 3 | Sell: user locks, merchant marks fiat paid, user releases | [lock](https://stellar.expert/explorer/testnet/tx/31d9fffb52a0e6b94a386d51a85681617905b6ffcd32d9a0d8aca4a20fab0e06) · [mark_paid](https://stellar.expert/explorer/testnet/tx/58dfad6efb862c2b0f1ce62923e7d4d92146db546fe7f3f60c4b15bd5d028ffc) · [release](https://stellar.expert/explorer/testnet/tx/5298b48e7a485e8a43fe66340a1b948e3a943e9656370fff7a466d7b79e1073f) |
+| 7 | Dispute: the user disputes, the arbiter releases to the recipient | [lock](https://stellar.expert/explorer/testnet/tx/63a565fe14667f11ecc69a0a4ee43e86313c5339669f6b92fa03ad53a4668ea7) · [mark_paid](https://stellar.expert/explorer/testnet/tx/ce174a15d4f93517fd9a693c96b497c225989d65d3ee43672796a92acf12fa03) · [dispute](https://stellar.expert/explorer/testnet/tx/b4773e0127bbae91022d9d06b53b3b5d3ffb76e367b7ba674526c8e850f86b39) · [resolve](https://stellar.expert/explorer/testnet/tx/35fb5a34c3cfa5bfcc9f27a04062be2e7675eab5f5bdca90dc0ef0283dc42975) |
+| 8 | Dispute: the merchant disputes, the arbiter refunds the depositor | [lock](https://stellar.expert/explorer/testnet/tx/11a02b7cc1c7de0c7d9b2fb58c4e472adfc20c2ab930271cd24bb92bda0d8b15) · [mark_paid](https://stellar.expert/explorer/testnet/tx/10397e57e189154949ea2da76efb2b7f0a5919ed6b3ef6dac23eaeb44912bffe) · [dispute](https://stellar.expert/explorer/testnet/tx/2bcabdba7bce45a6142842fd9ef418e1252fe0dc72b7916abdab852ef4dd3d34) · [resolve](https://stellar.expert/explorer/testnet/tx/f3a359deb8d341d37fb6aada679e01ee1bcde8c4dc5e2f3524bdac88c3112f12) |
 
 Before order 2 was cancelled, a `cancel` signed by the merchant and one signed by an unrelated account were simulated: both were refused with `NotAllowed` (13).
 
-The merchant and the user are throwaway accounts, one pair for order 0 and another for orders 1 to 3. They signed only the authorization of each call; a third account sent every transaction and paid its fee.
+In orders 0 to 3, the merchant and the user are throwaway accounts, one pair for order 0 and another for the rest. They signed only the authorization of each call; a third account sent every transaction and paid its fee. Orders 7 and 8 use the merchant and end user accounts of the previous deployment, below, and each signer sent its own transactions.
 
-The two dispute flows have not been run on this deployment, because `resolve` needs the arbiter's key. They ran on the previous one, below.
+Orders 4 to 6 are more buys, run to test the same flow.
 
 ## Escrow v1 with review fixes (superseded, had the operator role)
 
