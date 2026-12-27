@@ -39,7 +39,7 @@ The ["Build Your Bridge" record](stellar-build-your-bridge.md) already covers th
 | Pilot API | State in PostgreSQL ([#122](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/122)), commands to add integrators and merchants ([#130](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/130)), merchant sessions tied to a chain-qualified account ([#120](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/120)) and hosting on Cloudflare Workers ([#148](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/148)) |
 | Design and documentation | ADR 0002, the design of the testnet pilot, still `Proposed` ([#119](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/119)), the layout of the on-chain code ([#106](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/106)) and the Stellar section of the README ([#133](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/133)) |
 
-The Solana, CoinGecko and website work of the same period is not listed here.
+The Solana, CoinGecko and website work of the same period is not listed here, and neither are test, CI and dependency updates.
 
 ## On testnet
 
