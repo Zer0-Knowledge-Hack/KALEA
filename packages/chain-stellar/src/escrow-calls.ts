@@ -65,3 +65,32 @@ export const releaseCall = (contractId: string, id: bigint): ContractCall => ({
   method: 'release',
   args: [u64(id)],
 });
+
+export const cancelCall = (contractId: string, id: bigint, caller: string): ContractCall => ({
+  contractId,
+  method: 'cancel',
+  args: [u64(id), address(caller)],
+});
+
+export const expireCall = (contractId: string, id: bigint): ContractCall => ({
+  contractId,
+  method: 'expire',
+  args: [u64(id)],
+});
+
+export const disputeCall = (contractId: string, id: bigint, caller: string): ContractCall => ({
+  contractId,
+  method: 'dispute',
+  args: [u64(id), address(caller)],
+});
+
+/** `fiatWasPaid` releases the escrow to the recipient; otherwise it goes back to the depositor. */
+export const resolveCall = (
+  contractId: string,
+  id: bigint,
+  fiatWasPaid: boolean,
+): ContractCall => ({
+  contractId,
+  method: 'resolve',
+  args: [u64(id), nativeToScVal(fiatWasPaid)],
+});

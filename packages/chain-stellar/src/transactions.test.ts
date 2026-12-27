@@ -1,0 +1,468 @@
+import {
+  Account,
+  Address,
+  Keypair,
+  Networks,
+  SorobanDataBuilder,
+  TransactionBuilder,
+  inspectAuthEntry,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+  xdr,
+  type Transaction,
+} from '@stellar/stellar-sdk';
+import type { FeeSponsorPort, SignedTx, UnsignedTx } from '@kalea/settlement';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  SponsorRejectedError,
+  TransactionFailedError,
+  TransactionUnknownError,
+  createStellarFeeSponsor,
+  createStellarSettlement,
+  signStellarTransaction,
+} from './index';
+
+const CHAIN = 'stellar:testnet';
+const ESCROW = 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH';
+const OTHER_CONTRACT = 'CBPQB6FNP3MB7ISLCXNOVBRVPWHSLEDZPDTCE7ON377KEPPJ2MVQNPZP';
+const [depositor, recipient, arbiter, vault, fund, sponsor, stranger] = Array.from(
+  { length: 7 },
+  () => Keypair.random(),
+) as [Keypair, Keypair, Keypair, Keypair, Keypair, Keypair, Keypair];
+const account = (key: Keypair) => `${CHAIN}:${key.publicKey()}` as const;
+const ref = { chain: CHAIN, escrowId: `${ESCROW}:7` } as const;
+const HASH = 'ab'.repeat(32);
+const LEDGER = 100;
+
+const address = (key: Keypair) => new Address(key.publicKey()).toScVal();
+const entryFor = (owner: Keypair | null, call: xdr.InvokeContractArgs, nonce = 5n) =>
+  new xdr.SorobanAuthorizationEntry({
+    credentials: owner
+      ? xdr.SorobanCredentials.sorobanCredentialsAddress(
+          new xdr.SorobanAddressCredentials({
+            address: new Address(owner.publicKey()).toScAddress(),
+            nonce,
+            signatureExpirationLedger: 0,
+            signature: xdr.ScVal.scvVoid(),
+          }),
+        )
+      : xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(call),
+      subInvocations: [],
+    }),
+  });
+
+const payloadOf = (payload: string) => xdr.InvokeHostFunctionOp.fromXDR(payload, 'base64');
+function callOf(op: { hostFunction: xdr.HostFunction }) {
+  if (op.hostFunction.type !== 'hostFunctionTypeInvokeContract') throw new Error('not a call');
+  return op.hostFunction.invokeContract;
+}
+const described = (tx: UnsignedTx) => {
+  const { functionName, args } = callOf(payloadOf(tx.payload));
+  return { method: String(functionName), args: args.map((arg) => scValToNative(arg)) };
+};
+const edited = (tx: SignedTx, change: Partial<{ hostFunction: any; auth: any }>): SignedTx => {
+  const { hostFunction, auth } = payloadOf(tx.signedPayload);
+  const op = new xdr.InvokeHostFunctionOp({ hostFunction, auth, ...change });
+  return { ...tx, signedPayload: op.toXDR('base64') };
+};
+const invoke = (contract: string, method: string, args: xdr.ScVal[]) =>
+  xdr.HostFunction.hostFunctionTypeInvokeContract(
+    new xdr.InvokeContractArgs({
+      contractAddress: new Address(contract).toScAddress(),
+      functionName: method,
+      args,
+    }),
+  );
+
+/** What the network does with the calls. The SDK client is replaced, everything else is real. */
+let network: {
+  /** Whose authorization each method needs. */
+  owners: Record<string, Keypair | undefined>;
+  refusal?: string;
+  sent: Transaction[];
+  sequence: number;
+  results: string[];
+  simulations: number;
+  /** Added by the simulation although nobody signed it. */
+  extraAuth: xdr.SorobanAuthorizationEntry[];
+};
+
+beforeEach(() => {
+  network = {
+    owners: {
+      lock: depositor,
+      mark_paid: recipient,
+      release: depositor,
+      cancel: recipient,
+      dispute: recipient,
+      resolve: arbiter,
+    },
+    sent: [],
+    sequence: 1,
+    results: [],
+    simulations: 0,
+    extraAuth: [],
+  };
+  const server = rpc.Server.prototype;
+  vi.spyOn(server, 'getAccount').mockImplementation(
+    async (id) => new Account(id, String(network.sequence++)),
+  );
+  vi.spyOn(server, 'getLatestLedger').mockResolvedValue({ sequence: LEDGER } as never);
+  vi.spyOn(server, 'simulateTransaction').mockImplementation((async (tx: Transaction) => {
+    network.simulations++;
+    const operation = tx.operations[0] as any;
+    const call = callOf({ hostFunction: operation.func });
+    const method = String(call.functionName);
+    const success = (
+      auth: xdr.SorobanAuthorizationEntry[],
+      retval: xdr.ScVal = xdr.ScVal.scvVoid(),
+    ) => ({
+      _parsed: true,
+      latestLedger: LEDGER,
+      transactionData: new SorobanDataBuilder(),
+      minResourceFee: '1000',
+      events: [],
+      result: { auth, retval },
+    });
+    if (method === 'get_config')
+      return success(
+        [],
+        nativeToScVal({
+          arbiter: address(arbiter),
+          insurance_fund: address(fund),
+          reward_vault: address(vault),
+        }),
+      );
+    if (network.refusal) return { error: network.refusal, events: [], latestLedger: LEDGER };
+    if (operation.auth?.length) return success([...operation.auth, ...network.extraAuth]);
+    const owner = network.owners[method];
+    if (!owner) return success(network.extraAuth);
+    return success([entryFor(owner.publicKey() === tx.source ? null : owner, call)]);
+  }) as never);
+  vi.spyOn(server, 'sendTransaction').mockImplementation((async (tx: Transaction) => {
+    network.sent.push(tx);
+    return { status: 'PENDING' };
+  }) as never);
+  vi.spyOn(server, 'getTransaction').mockImplementation(
+    async () => ({ status: network.results.shift() ?? 'SUCCESS' }) as never,
+  );
+});
+afterEach(() => void vi.restoreAllMocks());
+
+const config = { chain: CHAIN, rpcUrl: 'http://127.0.0.1:1', escrowContractId: ESCROW } as const;
+const cursor = { load: async () => null, save: async () => {} };
+const timing = { retryDelayMs: 1, resultTimeoutMs: 20 };
+const settlement = createStellarSettlement({
+  ...config,
+  ...timing,
+  cursor,
+  sponsor: account(sponsor),
+});
+const feeSponsor = createStellarFeeSponsor({ ...config, ...timing, secret: sponsor.secret() });
+const usdc = (units: bigint) => ({ units, decimals: 7 });
+const lockInput = {
+  depositor: account(depositor),
+  recipient: account(recipient),
+  merchant: account(depositor),
+  recipientAmount: usdc(100n),
+  reward: usdc(2n),
+  insurance: usdc(1n),
+  paymentTimeoutSecs: 300,
+  confirmationTimeoutSecs: 900,
+  externalRef: HASH,
+};
+
+describe('building', () => {
+  it('builds a lock with the terms of the order and the configuration of the contract', async () => {
+    const built = await settlement.buildLock(lockInput);
+    expect(built.chain).toBe(CHAIN);
+    const { method, args } = described(built);
+    expect(method).toBe('lock');
+    expect(args[0]).toMatchObject({
+      depositor: depositor.publicKey(),
+      recipient: recipient.publicKey(),
+      merchant: depositor.publicKey(),
+      recipient_amount: 100n,
+      reward: 2n,
+      insurance: 1n,
+      payment_timeout: 300n,
+      confirmation_timeout: 900n,
+      arbiter: arbiter.publicKey(),
+      reward_vault: vault.publicKey(),
+      insurance_fund: fund.publicKey(),
+    });
+    expect(Buffer.from(args[0].external_ref).toString('hex')).toBe(HASH);
+  });
+
+  it('builds every other action of the escrow', async () => {
+    const calls = {
+      paid: described(await settlement.buildMarkFiatSent(ref, account(recipient), HASH)),
+      release: described(await settlement.buildRelease(ref, account(depositor))),
+      cancel: described(await settlement.buildCancel(ref, account(recipient))),
+      expire: described(await settlement.buildExpire(ref)),
+      dispute: described(await settlement.buildDispute(ref, account(recipient))),
+      paidOut: described(await settlement.buildResolve(ref, 'release')),
+      refunded: described(await settlement.buildResolve(ref, 'refund')),
+    };
+    expect(calls.paid.method).toBe('mark_paid');
+    expect(Buffer.from(calls.paid.args[1]).toString('hex')).toBe(HASH);
+    expect(calls.release).toEqual({ method: 'release', args: [7n] });
+    expect(calls.cancel).toEqual({ method: 'cancel', args: [7n, recipient.publicKey()] });
+    expect(calls.expire).toEqual({ method: 'expire', args: [7n] });
+    expect(calls.dispute).toEqual({ method: 'dispute', args: [7n, recipient.publicKey()] });
+    expect(calls.paidOut).toEqual({ method: 'resolve', args: [7n, true] });
+    expect(calls.refunded).toEqual({ method: 'resolve', args: [7n, false] });
+  });
+
+  it('fixes the expiry of the authorization to about 60 seconds', async () => {
+    const built = await settlement.buildRelease(ref, account(depositor));
+    const [entry] = payloadOf(built.payload).auth;
+    expect(inspectAuthEntry(entry!)).toMatchObject({
+      address: depositor.publicKey(),
+      signatureExpirationLedger: LEDGER + 12,
+      signed: false,
+    });
+  });
+
+  it('refuses a signer who does not own the action', async () => {
+    await expect(settlement.buildRelease(ref, account(stranger))).rejects.toThrow(
+      `release has to be signed by ${depositor.publicKey()}`,
+    );
+  });
+
+  it('refuses an action the contract refuses, at once', async () => {
+    network.refusal = 'HostError: Error(Contract, #6)';
+    await expect(settlement.buildExpire(ref)).rejects.toThrow('expire was refused');
+    expect(network.simulations).toBe(1);
+  });
+
+  it('refuses what does not belong to this network, contract or format', async () => {
+    const foreign = { chain: CHAIN, escrowId: `${OTHER_CONTRACT}:7` } as const;
+    await expect(settlement.buildExpire(foreign)).rejects.toThrow(TypeError);
+    await expect(settlement.buildMarkFiatSent(ref, account(recipient), 'abc')).rejects.toThrow(
+      TypeError,
+    );
+    for (const change of [
+      { reward: { units: 2n, decimals: 6 } },
+      { externalRef: 'zz' },
+      { depositor: `stellar:pubnet:${depositor.publicKey()}` as const },
+    ])
+      await expect(settlement.buildLock({ ...lockInput, ...change })).rejects.toThrow(TypeError);
+  });
+});
+
+describe('sponsoring', () => {
+  const release = async (signer = depositor) => {
+    const built = await settlement.buildRelease(ref, account(depositor));
+    return { built, signed: await signStellarTransaction(built, signer) };
+  };
+
+  it('pays for a signed action with the sponsor as the only signer of the transaction', async () => {
+    const { built, signed } = await release();
+    const { signedPayload } = await feeSponsor.sponsor(signed, built);
+    const tx = TransactionBuilder.fromXDR(signedPayload, Networks.TESTNET) as Transaction;
+    expect(tx.source).toBe(sponsor.publicKey());
+    expect(tx.signatures).toHaveLength(1);
+    expect(sponsor.verify(tx.hash(), tx.signatures[0]!.signature)).toBe(true);
+    const [entry] = (tx.operations[0] as any).auth;
+    expect(entry.toXDR('base64')).toBe(payloadOf(signed.signedPayload).auth[0]!.toXDR('base64'));
+  });
+
+  it('sponsors expire without any signature', async () => {
+    const built = await settlement.buildExpire(ref);
+    const signed = { chain: built.chain, signedPayload: built.payload };
+    await expect(feeSponsor.sponsor(signed, built)).resolves.toMatchObject({ chain: CHAIN });
+  });
+
+  it('lets the sponsor open a dispute, the only action it can be the caller of', async () => {
+    network.owners.dispute = sponsor;
+    const built = await settlement.buildDispute(ref, account(sponsor));
+    const signed = { chain: built.chain, signedPayload: built.payload };
+    await expect(feeSponsor.sponsor(signed, built)).resolves.toMatchObject({ chain: CHAIN });
+
+    network.owners.release = sponsor;
+    await expect(settlement.buildRelease(ref, account(sponsor))).rejects.toThrow('fee sponsor');
+  });
+
+  it('rejects anything that differs from what was built', async () => {
+    const { built, signed } = await release();
+    const [entry] = payloadOf(signed.signedPayload).auth;
+    const id = (value: bigint) => nativeToScVal(value, { type: 'u64' });
+    const longer = await signStellarTransaction(
+      {
+        ...built,
+        payload: (() => {
+          const { hostFunction, auth } = payloadOf(built.payload);
+          const { address: owner, nonce, signature } = (auth[0]!.credentials as any).address;
+          return new xdr.InvokeHostFunctionOp({
+            hostFunction,
+            auth: [
+              new xdr.SorobanAuthorizationEntry({
+                rootInvocation: auth[0]!.rootInvocation,
+                credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+                  new xdr.SorobanAddressCredentials({
+                    address: owner,
+                    nonce,
+                    signature,
+                    signatureExpirationLedger: LEDGER + 5000,
+                  }),
+                ),
+              }),
+            ],
+          }).toXDR('base64');
+        })(),
+      },
+      depositor,
+    );
+    const otherNonce = entryFor(depositor, callOf(payloadOf(built.payload)), 6n);
+    const cases = {
+      'another order': edited(signed, { hostFunction: invoke(ESCROW, 'release', [id(8n)]) }),
+      'another action': edited(signed, { hostFunction: invoke(ESCROW, 'expire', [id(7n)]) }),
+      'another contract': edited(signed, {
+        hostFunction: invoke(OTHER_CONTRACT, 'release', [id(7n)]),
+      }),
+      'a later expiry': longer,
+      'another authorization': edited(signed, { auth: [otherNonce] }),
+      'one more authorization': edited(signed, { auth: [entry, entry] }),
+      'no authorization': edited(signed, { auth: [] }),
+      garbage: { ...signed, signedPayload: 'AAAA' },
+      'another network': { ...signed, chain: 'stellar:pubnet' as const },
+    };
+    const before = network.simulations;
+    for (const [name, candidate] of Object.entries(cases))
+      await expect(feeSponsor.sponsor(candidate, built), name).rejects.toThrow(
+        SponsorRejectedError,
+      );
+    expect(network.simulations).toBe(before);
+  });
+
+  it('rejects an action that nobody signed', async () => {
+    const { built } = await release();
+    const unsigned = { chain: built.chain, signedPayload: built.payload };
+    await expect(feeSponsor.sponsor(unsigned, built)).rejects.toThrow('not signed');
+  });
+
+  it('pays only for order actions of its own escrow, even if they were built', async () => {
+    for (const hostFunction of [
+      invoke(OTHER_CONTRACT, 'release', []),
+      invoke(ESCROW, 'set_paused', []),
+    ]) {
+      const payload = new xdr.InvokeHostFunctionOp({ hostFunction, auth: [] }).toXDR('base64');
+      const signed = { chain: CHAIN, signedPayload: payload } as const;
+      await expect(feeSponsor.sponsor(signed, { chain: CHAIN, payload })).rejects.toThrow(
+        SponsorRejectedError,
+      );
+    }
+  });
+
+  it('never approves an authorization that acts for the sponsor', async () => {
+    const call = callOf(
+      payloadOf((await settlement.buildRelease(ref, account(depositor))).payload),
+    );
+    for (const entry of [entryFor(null, call), entryFor(sponsor, call)]) {
+      const payload = new xdr.InvokeHostFunctionOp({
+        hostFunction: invoke(ESCROW, 'release', call.args),
+        auth: [entry],
+      }).toXDR('base64');
+      const built = { chain: CHAIN, payload } as const;
+      await expect(
+        feeSponsor.sponsor({ chain: CHAIN, signedPayload: payload }, built),
+      ).rejects.toThrow('fee sponsor');
+    }
+    // A dispute approves the dispute and nothing below it.
+    const dispute = new xdr.InvokeContractArgs({
+      contractAddress: new Address(ESCROW).toScAddress(),
+      functionName: 'dispute',
+      args: [nativeToScVal(7n, { type: 'u64' }), address(sponsor)],
+    });
+    const nested = new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(dispute),
+        subInvocations: [entryFor(null, call).rootInvocation],
+      }),
+    });
+    for (const entry of [nested, entryFor(null, call)]) {
+      const payload = new xdr.InvokeHostFunctionOp({
+        hostFunction: xdr.HostFunction.hostFunctionTypeInvokeContract(dispute),
+        auth: [entry],
+      }).toXDR('base64');
+      await expect(
+        feeSponsor.sponsor({ chain: CHAIN, signedPayload: payload }, { chain: CHAIN, payload }),
+      ).rejects.toThrow('fee sponsor');
+    }
+  });
+
+  it('rejects an authorization that the simulation added', async () => {
+    const { built, signed } = await release();
+    network.extraAuth = [entryFor(null, callOf(payloadOf(built.payload)))];
+    const expire = await settlement.buildCancel(ref, account(recipient));
+    const { signedPayload } = await signStellarTransaction(expire, recipient);
+    // The SDK keeps the authorizations that were sent, so only a call sent without any can receive one.
+    await expect(feeSponsor.sponsor(signed, built)).resolves.toBeDefined();
+    await expect(
+      feeSponsor.sponsor({ chain: CHAIN, signedPayload }, expire),
+    ).resolves.toBeDefined();
+    const bare = new xdr.InvokeHostFunctionOp({
+      hostFunction: invoke(ESCROW, 'expire', [nativeToScVal(7n, { type: 'u64' })]),
+      auth: [],
+    }).toXDR('base64');
+    await expect(
+      feeSponsor.sponsor({ chain: CHAIN, signedPayload: bare }, { chain: CHAIN, payload: bare }),
+    ).rejects.toThrow('did not sign');
+  });
+
+  it('does not pay for an action that fails in the simulation, and does not repeat it', async () => {
+    const { built, signed } = await release();
+    network.refusal = 'HostError: Error(Auth, InvalidAction)';
+    const before = network.simulations;
+    await expect(feeSponsor.sponsor(signed, built)).rejects.toThrow(SponsorRejectedError);
+    expect(network.simulations).toBe(before + 1);
+    expect(network.sent).toHaveLength(0);
+  });
+
+  it('accepts an adapter whose sponsor takes only the signed payload', () => {
+    const single: FeeSponsorPort = { chain: CHAIN, sponsor: async (signed) => signed };
+    expect(single.sponsor).toHaveLength(1);
+  });
+});
+
+describe('submitting', () => {
+  const sponsored = async () => {
+    const built = await settlement.buildRelease(ref, account(depositor));
+    const signed = await signStellarTransaction(built, depositor);
+    return { built, signed, tx: await feeSponsor.sponsor(signed, built) };
+  };
+
+  it('returns the hash of the transaction', async () => {
+    const { tx } = await sponsored();
+    const { chain, txHash } = await settlement.submit(tx);
+    expect(chain).toBe(CHAIN);
+    expect(txHash).toBe(Buffer.from(network.sent[0]!.hash()).toString('hex'));
+  });
+
+  it('can be sponsored again with the same authorization after it failed', async () => {
+    const { built, signed, tx } = await sponsored();
+    network.results = ['FAILED'];
+    await expect(settlement.submit(tx)).rejects.toThrow(TransactionFailedError);
+    const again = await feeSponsor.sponsor(signed, built);
+    await expect(settlement.submit(again)).resolves.toMatchObject({ chain: CHAIN });
+    expect(network.sent[1]!.sequence).not.toBe(network.sent[0]!.sequence);
+  });
+
+  it('tells when the result is unknown', async () => {
+    const { tx } = await sponsored();
+    network.results = Array<string>(200).fill('NOT_FOUND');
+    await expect(settlement.submit(tx)).rejects.toThrow(TransactionUnknownError);
+  });
+
+  it('refuses a payload that is not a transaction of this network', async () => {
+    const { tx, signed } = await sponsored();
+    await expect(settlement.submit(signed)).rejects.toThrow(TypeError);
+    await expect(settlement.submit({ ...tx, chain: 'stellar:pubnet' })).rejects.toThrow(TypeError);
+    expect(network.sent).toHaveLength(0);
+  });
+});
