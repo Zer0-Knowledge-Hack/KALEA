@@ -66,9 +66,14 @@ async function sponsored(call: ContractCall, owner: Keypair, sponsor: Keypair) {
   return submitSponsored(testnet, call, signed, sponsor);
 }
 
+/** Keys are never printed on purpose; this also covers the text of an unexpected error. */
+export const withoutSeeds = (text: string) =>
+  text.replace(/\bS[A-Z2-7]{55}\b/g, '[secret removed]');
+
 const usdc = (units: bigint) => String(Number(units) / 10 ** DECIMALS);
-const step = (text: string) => console.log(`\n${text}`);
-const link = (hash: string) => console.log(`   ${EXPLORER}/tx/${hash}`);
+const print = (text: string) => console.log(withoutSeeds(text));
+const step = (text: string) => print(`\n${text}`);
+const link = (hash: string) => print(`   ${EXPLORER}/tx/${hash}`);
 
 /** Prices the order from the Reflector oracles on Stellar, which need no API key. */
 export async function price(usdcAmount: number, now = Date.now()) {
@@ -118,11 +123,9 @@ export function parseCommand(argv: string[]): { amount: number; escrow: string }
 
 async function main() {
   const { amount, escrow } = parseCommand(process.argv.slice(2));
-  console.log(
-    'Kalea: one buy order on Stellar testnet. Test money only; the Pix payment is simulated.',
-  );
-  console.log('It calls the escrow directly: the Kalea API does not use the escrow yet.');
-  console.log(`Escrow: ${EXPLORER}/contract/${escrow}`);
+  print('Kalea: one buy order on Stellar testnet. Test money only; the Pix payment is simulated.');
+  print('It calls the escrow directly: the Kalea API does not use the escrow yet.');
+  print(`Escrow: ${EXPLORER}/contract/${escrow}`);
 
   step('1. Price the order from the Reflector oracles on Stellar');
   const { reference, quote } = await price(amount);
@@ -134,8 +137,8 @@ async function main() {
     insurance: units(insuranceUsdc),
   };
   const total = amounts.recipient + amounts.reward + amounts.insurance;
-  console.log(`   Mid-market ${reference.midRate.toFixed(4)} BRL per USDC, at ${reference.asOf}`);
-  console.log(`   The user pays ${quote.fiatAmount} BRL and receives ${quote.usdcAmount} USDC`);
+  print(`   Mid-market ${reference.midRate.toFixed(4)} BRL per USDC, at ${reference.asOf}`);
+  print(`   The user pays ${quote.fiatAmount} BRL and receives ${quote.usdcAmount} USDC`);
 
   step('2. Create and fund throwaway accounts: a merchant, a user and a fee sponsor');
   const [merchant, user, sponsor] = [Keypair.random(), Keypair.random(), Keypair.random()];
@@ -154,7 +157,7 @@ async function main() {
       }),
     ]),
   ]);
-  console.log(`   The merchant holds ${usdc(total)} test USDC. The user holds 0.`);
+  print(`   The merchant holds ${usdc(total)} test USDC. The user holds 0.`);
 
   // The depositor signs the arbiter and payout accounts, so the lock names the ones in use.
   const read = await buildTransaction(testnet, sponsor.publicKey(), [
@@ -205,16 +208,17 @@ async function main() {
   const received = BigInt(balance.balanceEntry?.amount ?? 0);
   if (order?.status !== 'released' || received !== amounts.recipient)
     throw new Error(`Unexpected result: ${order?.status}, the user holds ${usdc(received)} USDC`);
-  console.log(`   Order ${id}: ${order.status}`);
-  console.log(`   User            +${usdc(received)} USDC`);
-  console.log(`   Merchant reward +${usdc(amounts.reward)} USDC`);
-  console.log(`   Insurance fund  +${usdc(amounts.insurance)} USDC`);
-  console.log('   Neither the merchant nor the user paid a fee for these three steps.');
+  print(`   Order ${id}: ${order.status}`);
+  print(`   User            +${usdc(received)} USDC`);
+  print(`   Merchant reward +${usdc(amounts.reward)} USDC`);
+  print(`   Insurance fund  +${usdc(amounts.insurance)} USDC`);
+  print('   Neither the merchant nor the user paid a fee for these three steps.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error: unknown) => {
-    console.error(`\nThe demo stopped: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(withoutSeeds(`\nThe demo stopped: ${message}`));
     process.exitCode = 1;
   });
 }

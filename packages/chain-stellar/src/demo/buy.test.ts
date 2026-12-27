@@ -1,5 +1,6 @@
+import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { parseCommand, quoteBuy } from './buy';
+import { parseCommand, quoteBuy, withoutSeeds } from './buy';
 
 describe('demo:stellar arguments', () => {
   it('buys 3 USDC on the deployed escrow by default', () => {
@@ -30,5 +31,12 @@ describe('demo:stellar price', () => {
       merchantRewardUsdc: 0.045,
       insuranceUsdc: 0.003,
     });
+  });
+
+  it('never prints a secret seed', () => {
+    const key = Keypair.random();
+    expect(withoutSeeds(`key ${key.secret()} of ${key.publicKey()}`)).toBe(
+      `key [secret removed] of ${key.publicKey()}`,
+    );
   });
 });
