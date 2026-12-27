@@ -124,6 +124,18 @@ describe.each(adapters)('%s persistence', (name, create) => {
     return persistence;
   };
 
+  it('lists the open orders of a network, oldest first', async () => {
+    const p = await seeded();
+    for (const [id, status] of [
+      ['b', 'fiat_sent'],
+      ['a', 'created'],
+      ['c', 'released'],
+    ] as const)
+      await p.orders.save(order(id, status));
+    await p.orders.save({ ...order('d', 'created'), chain: 'solana:devnet' } as unknown as Order);
+    expect((await p.orders.open('stellar:testnet')).map((o) => o.id)).toEqual(['b', 'a']);
+  });
+
   it('finds an order by its escrow reference', async () => {
     const p = await seeded();
     await p.orders.save(order('a', 'created'));

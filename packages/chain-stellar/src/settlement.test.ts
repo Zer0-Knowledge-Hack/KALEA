@@ -134,6 +134,25 @@ describe('getEscrow', () => {
     expect(found.map((e) => e?.status)).toEqual(['cancelled', 'expired', 'released', 'cancelled']);
   });
 
+  it('finds an escrow by its depositor and reference', async () => {
+    const { port } = await reader();
+    for (const id of [0, 5]) {
+      const escrow = (await port.getEscrow(ref(id)))!;
+      expect(await port.findEscrow(escrow.depositor, escrow.externalRef)).toEqual(escrow);
+      expect(await port.findEscrow(escrow.recipient, escrow.externalRef)).toBeNull();
+      expect(await port.findEscrow(escrow.depositor, 'ab'.repeat(32))).toBeNull();
+    }
+  });
+
+  it('fails to find an escrow when the RPC fails or the input is of another network', async () => {
+    const { port, state } = await reader();
+    await expect(port.findEscrow(USER, 'ab')).rejects.toThrow(TypeError);
+    const solana = 'solana:devnet:4RyKxGo8CewK2jM3SevZza8sncTX9R3UZVJWg3DS3Uhf' as never;
+    await expect(port.findEscrow(solana, 'ab'.repeat(32))).rejects.toThrow();
+    state.failNext = 1;
+    await expect(port.findEscrow(USER, 'ab'.repeat(32))).rejects.toThrow();
+  });
+
   it('returns null for an escrow that does not exist', async () => {
     const { port } = await reader();
     expect(await port.getEscrow(ref(6))).toBeNull();

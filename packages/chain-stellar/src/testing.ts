@@ -1,7 +1,14 @@
 /** Test support, exported as `@kalea/chain-stellar/testing`. Not for production code. */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Networks, TransactionBuilder, scValToNative, type Operation } from '@stellar/stellar-sdk';
+import {
+  Networks,
+  TransactionBuilder,
+  nativeToScVal,
+  scValToNative,
+  xdr,
+  type Operation,
+} from '@stellar/stellar-sdk';
 // Raw RPC answers of the testnet escrow recorded in contracts/stellar/deployments/testnet.md, captured 2026-12-26.
 import recorded from './fixtures/testnet-escrow.json';
 
@@ -40,15 +47,30 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
       const tx = TransactionBuilder.fromXDR(params.transaction, Networks.TESTNET);
       const { func } = tx.operations[0] as Operation.InvokeHostFunction;
       const call = (func as any).invokeContract;
-      const args = typeof call === 'function' ? call.call(func).args() : call.args;
-      const xdr = state.orders[String(scValToNative(args[0]))];
-      if (!xdr)
+      const invocation = typeof call === 'function' ? call.call(func) : call;
+      const read = (field: string) =>
+        typeof invocation[field] === 'function' ? invocation[field]() : invocation[field];
+      const args = read('args').map((arg: xdr.ScVal) => scValToNative(arg));
+      const byRef = () => {
+        const id = Object.entries(state.orders).find(([, value]) => {
+          const order = value && scValToNative(xdr.ScVal.fromXDR(value, 'base64'));
+          return (
+            order &&
+            order.depositor === args[0] &&
+            Buffer.from(order.external_ref).equals(Buffer.from(args[1]))
+          );
+        })?.[0];
+        return id && nativeToScVal(BigInt(id), { type: 'u64' }).toXDR('base64');
+      };
+      const result =
+        String(read('functionName')) === 'order_by_ref' ? byRef() : state.orders[String(args[0])];
+      if (!result)
         return { result: { error: 'HostError: Error(Contract, #5)', events: [], ...history } };
       return {
         result: {
           transactionData: '',
           minResourceFee: '1',
-          results: [{ auth: [], xdr }],
+          results: [{ auth: [], xdr: result }],
           ...history,
         },
       };

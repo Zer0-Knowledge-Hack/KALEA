@@ -101,6 +101,8 @@ export interface SettlementPort {
    */
   canReceive(account: AccountRef, amount: BaseAmount): Promise<boolean>;
   getEscrow(ref: EscrowRef): Promise<EscrowState | null>;
+  /** The escrow this depositor locked with this 32-byte reference (hex), or null. */
+  findEscrow(depositor: AccountRef, externalRef: string): Promise<EscrowState | null>;
   /** Emits finalized events only, resuming from the adapter's persisted cursor. */
   watch(handler: (event: SettlementEvent) => Promise<void>): Unsubscribe;
 }
