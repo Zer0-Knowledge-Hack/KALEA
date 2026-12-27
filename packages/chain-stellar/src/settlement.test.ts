@@ -269,7 +269,13 @@ describe('poll', () => {
     const kept = recorded.events.filter((e) => e.ledger >= oldestLedger).length;
     const old = recorded.events[0]!.id;
     const cursor = memoryCursor(old);
-    const { port } = await reader({ cursor, oldestLedger });
+    const reported: unknown[] = [];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onError = (error: unknown) => {
+      reported.push(error);
+      throw new Error('logger down');
+    };
+    const { port } = await reader({ cursor, oldestLedger, onError });
     const events: SettlementEvent[] = [];
     const handler = async (event: SettlementEvent) => void events.push(event);
     const failing = async () => {
@@ -283,6 +289,14 @@ describe('poll', () => {
     await port.poll(handler, { onMissedEvents });
     await port.poll(handler, { onMissedEvents });
     expect(onMissedEvents).toHaveBeenCalledTimes(1);
+    // Each failed or accepted loss is reported with its ledgers, even if the callback for errors throws.
+    expect(reported).toHaveLength(2);
+    for (const gap of reported) {
+      expect(gap).toBeInstanceOf(EventHistoryGapError);
+      expect(String(gap)).toMatch(/from ledger \d+ to \d+ are lost/);
+    }
+    expect(logged).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
     expect(events).toHaveLength(kept);
   });
 });
