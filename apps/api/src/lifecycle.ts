@@ -54,6 +54,9 @@ const ACTORS: Record<Side, Record<EventType, ActorKind[]>> = {
   },
 };
 
+/** Prefix of the escrow ids of the API simulation, which exist on no network. */
+export const SIMULATED_ESCROW = 'sim_escrow_';
+
 /** Must run inside a unit of work that also read `order`. */
 export async function applyEvent(
   repos: Repositories,
@@ -91,7 +94,7 @@ export async function applyEvent(
     now,
     to === 'escrow_locked'
       ? {
-          escrowId: `sim_escrow_${crypto.randomUUID()}`,
+          escrowId: `${SIMULATED_ESCROW}${crypto.randomUUID()}`,
           paymentDeadline: new Date(now + order.paymentTimeoutSecs * 1000).toISOString(),
         }
       : undefined,

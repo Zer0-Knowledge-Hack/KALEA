@@ -12,6 +12,8 @@ import {
 // Raw RPC answers of the testnet escrow recorded in contracts/stellar/deployments/testnet.md, captured 2026-12-26.
 import recorded from './fixtures/testnet-escrow.json';
 
+export { recorded };
+
 const position = (ledger: number) => `${String(BigInt(ledger) << 32n).padStart(19, '0')}`;
 /** The cursor the RPC answers once it has read everything up to and including `ledger`. */
 export const endOf = (ledger: number) =>

@@ -7,6 +7,7 @@ import { createPostgresPersistence } from './persistence/postgres.js';
 import {
   CLAIM_LEASE_MS,
   createPgTimeoutClaimStore,
+  MAX_ESCROW_LOOKUPS,
   runOrderTimeouts,
   type TimeoutActionPort,
   type TimeoutClaimStore,
@@ -315,4 +316,108 @@ describe('PostgreSQL claims', () => {
     expect(result.expiredCreated).toEqual(['ord_c']);
     expect(result.expireSubmitted).toEqual(['ord_e']);
   }, 30_000);
+});
+
+describe('created orders that can have an escrow', () => {
+  const accounts = {
+    endUserAccount:
+      'stellar:testnet:GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ' as const,
+    merchantAccount:
+      'stellar:testnet:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' as const,
+  };
+  const due = T0 + LOCK_TIMEOUT_SECS * 1000;
+  const found = (escrowId: string) => ({ ref: { chain: 'stellar:testnet', escrowId } });
+  const lookup = (answer: () => Promise<unknown> = async () => null) => ({
+    chain: 'stellar:testnet' as const,
+    findEscrow: vi.fn(answer) as any,
+  });
+  const run = async (
+    orders: Order[],
+    escrows: { lookup: ReturnType<typeof lookup>; eventsRead: boolean },
+  ) => {
+    const persistence = memory();
+    for (const order of orders) await persistence.orders.save(order);
+    const problems: string[] = [];
+    const result = await runOrderTimeouts({
+      persistence,
+      lockTimeoutSecs: LOCK_TIMEOUT_SECS,
+      escrows,
+      now: () => due,
+      report: ({ orderId }) => problems.push(orderId),
+    });
+    const statusOf = async (id: string) => (await persistence.orders.get(id))?.status;
+    return { result, problems, statusOf };
+  };
+  const order = (id: string, overrides: Partial<Order> = {}) =>
+    makeOrder(id, 'created', { ...accounts, ...overrides });
+
+  it('keeps an order whose escrow exists, and reports it', async () => {
+    const chain = lookup(async () => found('CC:1'));
+    const { result, problems, statusOf } = await run([order('a')], {
+      lookup: chain,
+      eventsRead: true,
+    });
+    expect(await statusOf('a')).toBe('created');
+    expect(problems).toEqual(['a']);
+    expect(result).toMatchObject({ expiredCreated: [], failed: [] });
+    expect(chain.findEscrow).toHaveBeenCalledWith(
+      accounts.merchantAccount,
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+    );
+  });
+
+  it('expires an order without an escrow, or whose escrow was rejected', async () => {
+    const none = await run([order('a')], { lookup: lookup(), eventsRead: true });
+    expect(await none.statusOf('a')).toBe('expired');
+
+    const rejected = await run([order('b', { rejectedEscrowId: 'CC:1' })], {
+      lookup: lookup(async () => found('CC:1')),
+      eventsRead: true,
+    });
+    expect(await rejected.statusOf('b')).toBe('expired');
+  });
+
+  it('keeps an order while the network cannot be read, and fails it', async () => {
+    const { result, statusOf } = await run([order('a')], {
+      lookup: lookup(async () => {
+        throw new Error('RPC down');
+      }),
+      eventsRead: true,
+    });
+    expect(await statusOf('a')).toBe('created');
+    expect(result.failed).toEqual(['a']);
+  });
+
+  it('expires nothing on that network while its events were not read', async () => {
+    const chain = lookup();
+    const { statusOf } = await run(
+      [order('a'), order('b', { chain: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1' })],
+      {
+        lookup: chain,
+        eventsRead: false,
+      },
+    );
+    expect(await statusOf('a')).toBe('created');
+    // Another network has no events to wait for.
+    expect(await statusOf('b')).toBe('expired');
+    expect(chain.findEscrow).not.toHaveBeenCalled();
+  });
+
+  it('expires an order without accounts without looking it up', async () => {
+    const chain = lookup(async () => found('CC:1'));
+    const { statusOf } = await run([makeOrder('a', 'created')], {
+      lookup: chain,
+      eventsRead: true,
+    });
+    expect(await statusOf('a')).toBe('expired');
+    expect(chain.findEscrow).not.toHaveBeenCalled();
+  });
+
+  it('looks up a limited number of orders in one pass', async () => {
+    const chain = lookup();
+    const orders = Array.from({ length: MAX_ESCROW_LOOKUPS + 2 }, (_, i) => order(`o${i}`));
+    const { result } = await run(orders, { lookup: chain, eventsRead: true });
+    expect(chain.findEscrow).toHaveBeenCalledTimes(MAX_ESCROW_LOOKUPS);
+    expect(result.expiredCreated).toHaveLength(MAX_ESCROW_LOOKUPS);
+  });
 });

@@ -5,6 +5,20 @@ import type { Database, Sql } from './persistence/database.js';
 import { createPostgresPersistence } from './persistence/postgres.js';
 import worker from './worker.js';
 
+/** What the watched network answers. */
+const network = vi.hoisted(() => ({
+  sync: (async () => {}) as () => Promise<void>,
+  escrow: null as { ref: { escrowId: string } } | null,
+}));
+
+vi.mock('./settlement-live.js', () => ({
+  liveSettlementSync: () => () => network.sync(),
+  liveEscrowLookup: () => ({
+    chain: 'stellar:testnet',
+    findEscrow: async () => network.escrow,
+  }),
+}));
+
 const raw = new PGlite();
 const toSql = (client: Pick<PGlite, 'query'>): Sql => ({
   query: (text, params) => client.query<any>(text, params),
@@ -31,9 +45,7 @@ const env = {
   HYPERDRIVE: { connectionString: 'postgres://unused' },
   LIMITER: { limit: async () => ({ success: true }) },
 };
-const ctx = { waitUntil: () => {} };
-const scheduled = (scheduledTime: number) =>
-  worker.scheduled({ cron: '* * * * *', scheduledTime }, env, ctx);
+const scheduled = (scheduledTime: number) => worker.scheduled({ scheduledTime }, env);
 
 const order = (id: string): Order => ({
   id,
@@ -99,6 +111,59 @@ describe('Worker scheduled handler', () => {
     expect(state.closed).toBe(3);
 
     state.failWrites = false;
+    warn.mockRestore();
+  });
+
+  const accounts = {
+    endUserAccount:
+      'stellar:testnet:GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ' as const,
+    merchantAccount:
+      'stellar:testnet:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' as const,
+  };
+
+  it('reads the events before the timeouts, so a lock already on the network is kept', async () => {
+    await persistence.orders.save({ ...order('ord_e'), ...accounts });
+    // The event of a lock made at 4:50.
+    network.sync = async () => {
+      const locked = (await persistence.orders.get('ord_e'))!;
+      await persistence.orders.save({ ...locked, status: 'escrow_locked', escrowId: 'CC:1' });
+    };
+
+    await scheduled(T0 + 300_000);
+    expect((await persistence.orders.get('ord_e'))?.status).toBe('escrow_locked');
+  });
+
+  it('keeps an order whose lock event was lost', async () => {
+    await persistence.orders.save({ ...order('ord_f'), ...accounts });
+    network.sync = async () => {};
+    network.escrow = { ref: { escrowId: 'CC:2' } };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await scheduled(T0 + 300_000);
+    expect((await persistence.orders.get('ord_f'))?.status).toBe('created');
+
+    network.escrow = null;
+    await scheduled(T0 + 360_000);
+    expect((await persistence.orders.get('ord_f'))?.status).toBe('expired');
+    warn.mockRestore();
+  });
+
+  it('expires no order of the network when its events cannot be read', async () => {
+    await persistence.orders.save({ ...order('ord_g'), ...accounts });
+    network.sync = async () => {
+      throw new Error('RPC down');
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(scheduled(T0 + 300_000)).rejects.toThrow('RPC down');
+    expect((await persistence.orders.get('ord_g'))?.status).toBe('created');
+
+    // A pass stopped by its signal resolves, and counts as not read.
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    network.sync = async () => {};
+    await scheduled(T0 + 360_000);
+    expect((await persistence.orders.get('ord_g'))?.status).toBe('created');
+    timeout.mockRestore();
     warn.mockRestore();
   });
 });

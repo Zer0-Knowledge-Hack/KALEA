@@ -2,13 +2,15 @@
  * One pass over the order timeouts (docs/order-lifecycle.md).
  *
  * - `created` past `lockTimeoutSecs`: expired off-chain, which releases the reserved merchant capacity and
- *   integrator fee.
+ *   integrator fee. With `escrows`, an order of that network is kept while its escrow exists.
  * - `escrow_locked` past its `paymentDeadline`: `submitExpire`.
  * - `fiat_sent` past its `confirmationTimeoutSecs`: `submitDispute`.
  *
  * The last two only run when `settlement` is given: the order then follows the on-chain event.
  */
+import type { SettlementPort } from '@kalea/settlement';
 import { CHAIN_IDS, type Order } from '@kalea/shared';
+import { escrowTermsOf } from './escrow-terms.js';
 import { applyTransition } from './lifecycle.js';
 import type { Sql } from './persistence/database.js';
 import type { Persistence } from './persistence/port.js';
@@ -53,9 +55,21 @@ export function createPgTimeoutClaimStore(
   };
 }
 
+/** Most escrows looked up in one pass. A lookup takes up to two requests, and a Worker run has 50. */
+export const MAX_ESCROW_LOOKUPS = 5;
+
+/** The network that settles on-chain. A `created` order of it expires only if no escrow holds its funds. */
+export interface EscrowCheck {
+  lookup: Pick<SettlementPort, 'chain' | 'findEscrow'>;
+  /** False when this run could not read the new events: no order of the network expires then. */
+  eventsRead: boolean;
+}
+
 export interface RunOrderTimeoutsOptions {
   persistence: Persistence;
   lockTimeoutSecs: number;
+  /** Unset where nothing settles on-chain. */
+  escrows?: EscrowCheck;
   /** Submits `expire` and `dispute`. Without it those orders are left alone and nothing is claimed. */
   settlement?: { actions: TimeoutActionPort; claims: TimeoutClaimStore };
   now?: () => number;
@@ -94,6 +108,7 @@ function dueAction(order: Order, now: number): 'expire' | 'dispute' | undefined 
 export async function runOrderTimeouts({
   persistence,
   lockTimeoutSecs,
+  escrows,
   settlement,
   now = Date.now,
   report = (problem) => console.warn('Order timeout not applied:', problem),
@@ -109,9 +124,34 @@ export async function runOrderTimeouts({
   const isUnlockedTooLong = (order: Order) =>
     order.status === 'created' && isPast(order.createdAt, lockTimeoutSecs, at);
 
+  let lookups = 0;
+  /** True when an escrow can be ruled out. It throws when the network cannot be read. */
+  const hasNoEscrow = async (order: Order) => {
+    if (!escrows || order.chain !== escrows.lookup.chain) return true;
+    if (!escrows.eventsRead) return false;
+    let terms: ReturnType<typeof escrowTermsOf>;
+    try {
+      terms = escrowTermsOf(order);
+    } catch {
+      return true;
+    }
+    // The next passes look up the rest.
+    if (lookups >= MAX_ESCROW_LOOKUPS) return false;
+    lookups += 1;
+    const escrow = await escrows.lookup.findEscrow(terms.depositor, terms.externalRef);
+    if (!escrow || escrow.ref.escrowId === order.rejectedEscrowId) return true;
+    // Reported and not counted as failed: the events or the reconciliation move the order.
+    report({
+      orderId: order.id,
+      error: new Error(`not expired, its escrow ${escrow.ref.escrowId} exists`),
+    });
+    return false;
+  };
+
   const expireUnlocked = async (listed: Order) => {
     // Before the transaction: every writer shares one lock, so an order that is not due must not take it.
-    if (!isUnlockedTooLong(listed)) return;
+    // The lookup goes here too, so that the network is never read while the lock is held.
+    if (!isUnlockedTooLong(listed) || !(await hasNoEscrow(listed))) return;
     const expired = await persistence.transaction(async (repos) => {
       const order = await repos.orders.get(listed.id);
       if (!order || !isUnlockedTooLong(order)) return false;
@@ -144,7 +184,10 @@ export async function runOrderTimeouts({
     (action === 'expire' ? result.expireSubmitted : result.disputeSubmitted).push(orderId);
   };
 
-  for (const listed of await openOrders(persistence)) {
+  const open = await openOrders(persistence);
+  // A random first order, so that those kept by their escrow do not use up the lookups of every pass.
+  const start = escrows ? Math.floor(Math.random() * open.length) : 0;
+  for (const listed of [...open.slice(start), ...open.slice(0, start)]) {
     const { id } = listed;
     try {
       if (listed.status === 'created') await expireUnlocked(listed);
