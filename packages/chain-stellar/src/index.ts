@@ -15,6 +15,7 @@ export {
 } from './settlement';
 export {
   TransactionFailedError,
+  TransactionUnknownError,
   authorize,
   requestAuthorization,
   submitSponsored,

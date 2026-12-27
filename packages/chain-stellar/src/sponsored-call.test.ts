@@ -3,6 +3,8 @@ import {
   Address,
   Keypair,
   Networks,
+  Operation,
+  TransactionBuilder,
   authorizeInvocation,
   inspectAuthEntry,
   xdr,
@@ -12,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { releaseCall } from './escrow-calls';
 import {
   TransactionFailedError,
+  TransactionUnknownError,
   authorize,
   requestAuthorization,
   submitSponsored,
@@ -33,6 +36,10 @@ const invocation = new xdr.SorobanAuthorizedInvocation({
   ),
   subInvocations: [],
 });
+const bySource = new xdr.SorobanAuthorizationEntry({
+  credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+  rootInvocation: invocation,
+});
 const signedBy = (signer: Keypair) =>
   authorizeInvocation({
     signer,
@@ -41,8 +48,13 @@ const signedBy = (signer: Keypair) =>
     networkPassphrase: Networks.TESTNET,
   });
 
-/** A network that gives each sent transaction the next of `results`. */
-function network(results: string[]) {
+type Reply = 'PENDING' | 'ERROR' | 'TRY_AGAIN_LATER' | 'LOST';
+
+/**
+ * A network that gives each different transaction the next of `results`, and each request to send one the next of
+ * `replies` (then PENDING). LOST is a send whose response never arrives.
+ */
+function network(results: string[], replies: Reply[] = []) {
   const sent: Transaction[] = [];
   const context = {
     networkPassphrase: Networks.TESTNET,
@@ -52,8 +64,10 @@ function network(results: string[]) {
       getLatestLedger: async () => ({ sequence: 100 }),
       prepareTransaction: async (tx: Transaction) => tx,
       sendTransaction: async (tx: Transaction) => {
-        sent.push(tx);
-        return { status: 'PENDING', hash: `tx${sent.length}` };
+        if (!sent.includes(tx)) sent.push(tx);
+        const reply = replies.shift() ?? 'PENDING';
+        if (reply === 'LOST') throw new Error('socket hang up');
+        return { status: reply, hash: hashOf(tx) };
       },
       getTransaction: async () => ({ status: results[sent.length - 1] }),
     },
@@ -61,6 +75,7 @@ function network(results: string[]) {
   return { context, sent };
 }
 
+const hashOf = (tx: Transaction) => Buffer.from(tx.hash()).toString('hex');
 const authOf = (tx: Transaction) =>
   (tx.operations[0] as unknown as { auth: xdr.SorobanAuthorizationEntry[] }).auth.map((entry) =>
     entry.toXDR('base64'),
@@ -95,7 +110,9 @@ describe('sponsored calls', () => {
   it('builds a failed transaction again with the same authorization', async () => {
     const { context, sent } = network(['FAILED', 'SUCCESS']);
     const auth = [await signedBy(owner)];
-    expect(await submitSponsored(context, call, auth, sponsor)).toMatchObject({ hash: 'tx2' });
+    const { hash } = await submitSponsored(context, call, auth, sponsor);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).toBe(hashOf(sent[1]!));
     expect(sent[1]!.sequence).not.toBe(sent[0]!.sequence);
     expect(authOf(sent[1]!)).toEqual(authOf(sent[0]!));
   });
@@ -109,12 +126,54 @@ describe('sponsored calls', () => {
 
   it('refuses an authorization that acts for the sponsor', async () => {
     const { context, sent } = network(['SUCCESS']);
-    const bySource = new xdr.SorobanAuthorizationEntry({
-      credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
-      rootInvocation: invocation,
-    });
     for (const entry of [bySource, await signedBy(sponsor)])
       await expect(submitSponsored(context, call, [entry], sponsor)).rejects.toThrow('sponsor');
     expect(sent).toHaveLength(0);
+  });
+
+  it('refuses an authorization that the simulation added', async () => {
+    const { context, sent } = network(['SUCCESS']);
+    context.server.prepareTransaction = (async (tx: Transaction) =>
+      TransactionBuilder.cloneFrom(tx)
+        .clearOperations()
+        .addOperation(
+          Operation.invokeContractFunction({
+            contract: call.contractId,
+            function: call.method,
+            args: call.args,
+            auth: [bySource],
+          }),
+        )
+        .build()) as never;
+    await expect(submitSponsored(context, call, [], sponsor)).rejects.toThrow('authorization');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('checks the outcome when a repeated send is refused after a lost response', async () => {
+    const { context, sent } = network(['SUCCESS'], ['LOST', 'ERROR']);
+    const { hash } = await submitSponsored(context, call, [await signedBy(owner)], sponsor);
+    expect(sent).toHaveLength(1);
+    expect(hash).toBe(hashOf(sent[0]!));
+  });
+
+  it('builds the transaction again when the network stays busy', async () => {
+    const busy = Array<Reply>(5).fill('TRY_AGAIN_LATER');
+    const { context, sent } = network(['NOT_FOUND', 'SUCCESS'], busy);
+    const { hash } = await submitSponsored(context, call, [await signedBy(owner)], sponsor);
+    expect(hash).toBe(hashOf(sent[1]!));
+  });
+
+  it('reports the hash and does not build again when the outcome is unknown', async () => {
+    const { context, sent } = network(['NOT_FOUND', 'SUCCESS']);
+    context.resultTimeoutMs = 20;
+    context.server.getTransaction = async () => {
+      throw new Error('socket hang up');
+    };
+    const error = await submitSponsored(context, call, [await signedBy(owner)], sponsor).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(TransactionUnknownError);
+    expect(error).toMatchObject({ hash: hashOf(sent[0]!), cause: { message: 'socket hang up' } });
+    expect(sent).toHaveLength(1);
   });
 });
