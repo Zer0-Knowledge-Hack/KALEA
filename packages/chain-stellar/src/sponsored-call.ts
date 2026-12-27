@@ -11,6 +11,9 @@ import {
   type Transaction,
   type xdr,
 } from '@stellar/stellar-sdk';
+import { TransactionFailedError, TransactionUnknownError } from '@kalea/settlement';
+
+export { TransactionFailedError, TransactionUnknownError };
 
 /**
  * Contract calls paid by a fee sponsor, as proposed in ADR 0002 (#119, under review). The sponsor is the source
@@ -53,25 +56,6 @@ export interface SubmittedCall {
   returnValue: xdr.ScVal | undefined;
 }
 
-/** The network rejected the transaction, so it changed nothing and can be built again. */
-export class TransactionFailedError extends Error {
-  constructor(readonly hash: string) {
-    super(`Transaction failed: ${hash}`);
-    this.name = 'TransactionFailedError';
-  }
-}
-
-/** The transaction may have run: check its hash before sending the same call again. */
-export class TransactionUnknownError extends Error {
-  constructor(
-    readonly hash: string,
-    cause?: unknown,
-  ) {
-    super(`No result for transaction ${hash}`, { cause });
-    this.name = 'TransactionUnknownError';
-  }
-}
-
 const TRANSACTION_TIMEOUT_SECS = 60;
 /** Longer than the transaction timeout, after which a transaction that was not included never will be. */
 const DEFAULT_RESULT_TIMEOUT_MS = 90_000;
@@ -82,7 +66,11 @@ const SUBMIT_ATTEMPTS = 3;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Repeats a request that is safe to repeat, for connections that fail now and then. */
-export async function retry<T>(request: () => Promise<T>, delayMs: number, attempts = 5) {
+export async function retry<T>(
+  request: () => Promise<T>,
+  delayMs = DEFAULT_POLL_INTERVAL_MS,
+  attempts = 5,
+) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await request();
@@ -190,7 +178,7 @@ function assertSponsorAuthorizesNothing(entries: xdr.SorobanAuthorizationEntry[]
 }
 
 /** The simulation adds the authorizations it finds missing, and signing as the source would approve them. */
-function assertOnlyAuthorizedBy(entries: xdr.SorobanAuthorizationEntry[], tx: Transaction) {
+export function assertOnlyAuthorizedBy(entries: xdr.SorobanAuthorizationEntry[], tx: Transaction) {
   const [operation] = tx.operations;
   const sent = operation?.type === 'invokeHostFunction' ? (operation.auth ?? []) : [];
   const encode = (list: xdr.SorobanAuthorizationEntry[]) =>
