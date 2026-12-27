@@ -40,8 +40,9 @@ export interface StellarSettlementReaderConfig {
   /** Per RPC request. Default 10 s. */
   timeoutMs?: number;
   /**
-   * Receives every error `watch` recovers from by polling again. On an `EventHistoryGapError` the caller has to
-   * reconcile its open orders through `getEscrow` and `findEscrow`, because events are missing.
+   * Receives every error `watch` recovers from by polling again, and the loss of events in `poll`. On an
+   * `EventHistoryGapError` from `watch` the caller has to reconcile its open orders through `getEscrow` and
+   * `findEscrow`, because events are missing. Default: logs a warning.
    */
   onError?: (error: unknown) => void;
 }
@@ -112,6 +113,8 @@ export function createStellarSettlementReader(
   });
   const contract = new Contract(escrowContractId);
   const decimals = CHAIN_USDC_DECIMALS[chain];
+  const onError =
+    config.onError ?? ((error: unknown) => console.warn('Stellar escrow watcher:', error));
   const refOf = (id: bigint): EscrowRef => ({ chain, escrowId: `${escrowContractId}:${id}` });
 
   function idOf(ref: EscrowRef): bigint {
@@ -223,7 +226,15 @@ export function createStellarSettlementReader(
         decode,
         handler,
         signal,
-        onGap: async () => onMissedEvents?.(),
+        onGap: async (gap) => {
+          // A callback that throws must not hold back the position.
+          try {
+            onError(gap);
+          } catch (failure) {
+            console.error('Escrow poll: onError threw', failure, 'while reporting', gap);
+          }
+          await onMissedEvents?.();
+        },
       }),
     watch: (handler) =>
       watchEscrowEvents({
@@ -233,7 +244,7 @@ export function createStellarSettlementReader(
         decode,
         handler,
         pollIntervalMs: config.pollIntervalMs ?? 5_000,
-        onError: config.onError ?? ((error) => console.warn('Stellar escrow watcher:', error)),
+        onError,
       }),
   };
 }

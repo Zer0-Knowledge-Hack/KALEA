@@ -83,6 +83,17 @@ describe('settlement sync', () => {
     await expect(sync({ reconcile: true })).rejects.toThrow('RPC down');
     expect(checked).toHaveBeenCalledTimes(1);
   });
+
+  it('logs why the events could not be read when the check of the open orders fails too', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unread = new Error('RPC down');
+    const { checked, sync } = fake(async () => {
+      throw unread;
+    });
+    checked.mockRejectedValue(new Error('database down'));
+    await expect(sync({ reconcile: true })).rejects.toThrow('database down');
+    expect(warned).toHaveBeenCalledExactlyOnceWith('Escrow events not read:', unread);
+  });
 });
 
 describe('settlement loop', () => {

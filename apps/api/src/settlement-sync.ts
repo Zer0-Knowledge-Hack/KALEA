@@ -50,7 +50,12 @@ export function createSettlementSync(
       failure = { error };
     }
     // An event that keeps failing must not stop the recovery of the other orders.
-    if (reconcile && !checked) await check();
+    if (reconcile && !checked)
+      await check().catch((error: unknown) => {
+        // Only one error can be thrown, so the first one is logged here.
+        if (failure) console.warn('Escrow events not read:', failure.error);
+        throw error;
+      });
     if (failure) throw failure.error;
   };
 }
