@@ -23,6 +23,7 @@ import { CHAIN_USDC_DECIMALS, type AccountRef, type BaseAmount } from '@kalea/sh
 import { STELLAR_NETWORK_PASSPHRASE, type StellarChainId } from './auth';
 import {
   cancelCall,
+  depositCall,
   disputeCall,
   expireCall,
   lockCall,
@@ -35,6 +36,7 @@ import {
   createServer,
   hash32,
   openEscrow,
+  usdcContract,
   type StellarSettlementReaderConfig,
 } from './settlement';
 import {
@@ -57,6 +59,8 @@ type Action = xdr.InvokeHostFunctionOp;
 
 /** 60 seconds (ADR 0002, section 3), at 5 seconds per ledger. */
 const AUTHORIZATION_LEDGERS = 12;
+/** 0.5 XLM. A `lock`, the most expensive action, took about 0.11 XLM on testnet. */
+const MAX_FEE_STROOPS = 5_000_000;
 /** A `lock`, the largest action, takes about 2,200 characters. */
 const MAX_PAYLOAD_LENGTH = 16_384;
 /** The actions of one order. The sponsor pays for nothing else. */
@@ -91,6 +95,8 @@ export interface StellarFeeSponsorConfig extends SubmissionConfig {
   escrowContractId: string;
   /** Secret seed (S...) of an account that only pays fees. */
   secret: string;
+  /** The most it pays for one transaction, in stroops, whatever the RPC node asks. Default 5,000,000 (0.5 XLM). */
+  maxFeeStroops?: number;
   /** Per RPC request. Default 10 s. */
   timeoutMs?: number;
 }
@@ -179,8 +185,17 @@ export function createStellarSettlement(config: StellarSettlementConfig): Settle
     return amount.units;
   }
 
-  /** `owner` is who has to sign, or undefined when that is not known beforehand. */
-  async function build(call: ContractCall, owner?: string): Promise<UnsignedTx> {
+  /**
+   * `owner` is who has to sign, or undefined when that is not known beforehand. `spends` are the calls inside this one
+   * that the owner approves with it.
+   *
+   * The RPC node proposes the authorizations and the owner signs them, so a dishonest node could ask for something
+   * else, such as a transfer to its own account. Only the call built here is accepted (ADR 0002, section 3).
+   */
+  async function build(
+    call: ContractCall,
+    { owner, spends = [] }: { owner?: string; spends?: ContractCall[] } = {},
+  ): Promise<UnsignedTx> {
     const { entries, validUntilLedger } = await requestAuthorization(
       context,
       call,
@@ -193,7 +208,12 @@ export function createStellarSettlement(config: StellarSettlementConfig): Settle
         withCredentials(entry, { signatureExpirationLedger: validUntilLedger }),
       ),
     });
+    if (action.auth.length !== (call.method === 'expire' ? 0 : 1))
+      throw new Error(`${call.method}: the network asked for ${action.auth.length} authorizations`);
+    const expected = invocationOf(call, spends).toXDR('base64');
     for (const entry of action.auth) {
+      if (entry.rootInvocation.toXDR('base64') !== expected)
+        throw new Error(`${call.method}: the network asked to authorize something else`);
       if (!mayAuthorize(entry, action, sponsor))
         throw new Error(`${call.method}: ${SPONSOR_IS_NOT_A_PARTY}`);
       const signer = inspectAuthEntry(entry).address ?? sponsor;
@@ -232,26 +252,31 @@ export function createStellarSettlement(config: StellarSettlementConfig): Settle
         externalRef: hash32(input.externalRef),
       };
       const current = await query('get_config');
-      const call = lockCall(escrowContractId, {
+      const order = {
         ...terms,
         arbiter: current.arbiter,
         rewardVault: current.reward_vault,
         insuranceFund: current.insurance_fund,
+      };
+      return build(lockCall(escrowContractId, order), {
+        owner: depositor,
+        spends: [depositCall(escrowContractId, order, usdcContract(chain))],
       });
-      return build(call, depositor);
     },
     buildMarkFiatSent: async (ref, signer, evidence) =>
-      build(markPaidCall(escrowContractId, idOf(ref), hash32(evidence)), addressOf(chain, signer)),
+      build(markPaidCall(escrowContractId, idOf(ref), hash32(evidence)), {
+        owner: addressOf(chain, signer),
+      }),
     buildRelease: async (ref, signer) =>
-      build(releaseCall(escrowContractId, idOf(ref)), addressOf(chain, signer)),
+      build(releaseCall(escrowContractId, idOf(ref)), { owner: addressOf(chain, signer) }),
     async buildCancel(ref, signer) {
       const caller = addressOf(chain, signer);
-      return build(cancelCall(escrowContractId, idOf(ref), caller), caller);
+      return build(cancelCall(escrowContractId, idOf(ref), caller), { owner: caller });
     },
     buildExpire: async (ref) => build(expireCall(escrowContractId, idOf(ref))),
     async buildDispute(ref, signer) {
       const caller = addressOf(chain, signer);
-      return build(disputeCall(escrowContractId, idOf(ref), caller), caller);
+      return build(disputeCall(escrowContractId, idOf(ref), caller), { owner: caller });
     },
     buildResolve: async (ref, outcome) =>
       build(resolveCall(escrowContractId, idOf(ref), outcome === 'release')),
@@ -294,20 +319,36 @@ function transactionOf(
   }
 }
 
-const hostFunctionOf = ({ contractId, method, args }: ContractCall) =>
-  xdr.HostFunction.hostFunctionTypeInvokeContract(
-    new xdr.InvokeContractArgs({
-      contractAddress: new Address(contractId).toScAddress(),
-      functionName: method,
-      args,
-    }),
-  );
+const contractArgs = ({ contractId, method, args }: ContractCall) =>
+  new xdr.InvokeContractArgs({
+    contractAddress: new Address(contractId).toScAddress(),
+    functionName: method,
+    args,
+  });
+
+const hostFunctionOf = (call: ContractCall) =>
+  xdr.HostFunction.hostFunctionTypeInvokeContract(contractArgs(call));
+
+/** What an authorization of this call, and of the calls inside it, covers. */
+const invocationOf = (
+  call: ContractCall,
+  inside: ContractCall[] = [],
+): xdr.SorobanAuthorizedInvocation =>
+  new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      contractArgs(call),
+    ),
+    subInvocations: inside.map((inner) => invocationOf(inner)),
+  });
 
 /** `FeeSponsorPort` for Stellar: the sponsor is the source of the transaction (ADR 0002, section 6). */
 export function createStellarFeeSponsor(config: StellarFeeSponsorConfig): FeeSponsorPort {
   const { chain, escrowContractId } = config;
   if (!StrKey.isValidContract(escrowContractId))
     throw new TypeError(`Invalid escrow contract: ${escrowContractId}`);
+  const maxFee = config.maxFeeStroops ?? MAX_FEE_STROOPS;
+  if (!Number.isSafeInteger(maxFee) || maxFee <= 0)
+    throw new TypeError(`Invalid maximum fee: ${maxFee}`);
   const sponsor = Keypair.fromSecret(config.secret);
   const context = contextOf(chain, createServer(config), config);
 
@@ -362,6 +403,10 @@ export function createStellarFeeSponsor(config: StellarFeeSponsorConfig): FeeSpo
         throw new SponsorRejectedError(simulation.error.split('\n')[0]!);
       const tx = rpc.assembleTransaction(draft, simulation).build();
       assertOnlyAuthorizedBy(action.auth, tx);
+      if (BigInt(tx.fee) > BigInt(maxFee))
+        throw new SponsorRejectedError(
+          `its fee of ${tx.fee} stroops is above the maximum of ${maxFee}`,
+        );
       tx.sign(sponsor);
       return { chain, signedPayload: tx.toXDR() };
     },

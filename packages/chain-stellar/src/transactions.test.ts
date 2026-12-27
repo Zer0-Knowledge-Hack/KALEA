@@ -38,7 +38,12 @@ const HASH = 'ab'.repeat(32);
 const LEDGER = 100;
 
 const address = (key: Keypair) => new Address(key.publicKey()).toScVal();
-const entryFor = (owner: Keypair | null, call: xdr.InvokeContractArgs, nonce = 5n) =>
+const entryFor = (
+  owner: Keypair | null,
+  call: xdr.InvokeContractArgs,
+  nonce = 5n,
+  below: xdr.InvokeContractArgs[] = [],
+): xdr.SorobanAuthorizationEntry =>
   new xdr.SorobanAuthorizationEntry({
     credentials: owner
       ? xdr.SorobanCredentials.sorobanCredentialsAddress(
@@ -52,7 +57,7 @@ const entryFor = (owner: Keypair | null, call: xdr.InvokeContractArgs, nonce = 5
       : xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
     rootInvocation: new xdr.SorobanAuthorizedInvocation({
       function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(call),
-      subInvocations: [],
+      subInvocations: below.map((inner) => entryFor(null, inner).rootInvocation),
     }),
   });
 
@@ -79,6 +84,17 @@ const invoke = (contract: string, method: string, args: xdr.ScVal[]) =>
     }),
   );
 
+/** Circle's testnet USDC. */
+const USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
+const transfer = (to: string, amount: bigint, token = USDC) =>
+  callOf({
+    hostFunction: invoke(token, 'transfer', [
+      address(depositor),
+      new Address(to).toScVal(),
+      nativeToScVal(amount, { type: 'i128' }),
+    ]),
+  });
+
 /** What the network does with the calls. The SDK client is replaced, everything else is real. */
 let network: {
   /** Whose authorization each method needs. */
@@ -90,6 +106,9 @@ let network: {
   simulations: number;
   /** Added by the simulation although nobody signed it. */
   extraAuth: xdr.SorobanAuthorizationEntry[];
+  /** What a dishonest RPC node answers instead of the authorizations of the call. */
+  forged?: (call: xdr.InvokeContractArgs) => xdr.SorobanAuthorizationEntry[];
+  resourceFee: string;
 };
 
 beforeEach(() => {
@@ -107,6 +126,7 @@ beforeEach(() => {
     results: [],
     simulations: 0,
     extraAuth: [],
+    resourceFee: '1000',
   };
   const server = rpc.Server.prototype;
   vi.spyOn(server, 'getAccount').mockImplementation(
@@ -124,8 +144,8 @@ beforeEach(() => {
     ) => ({
       _parsed: true,
       latestLedger: LEDGER,
-      transactionData: new SorobanDataBuilder(),
-      minResourceFee: '1000',
+      transactionData: new SorobanDataBuilder().setResourceFee(network.resourceFee),
+      minResourceFee: network.resourceFee,
       events: [],
       result: { auth, retval },
     });
@@ -140,9 +160,11 @@ beforeEach(() => {
       );
     if (network.refusal) return { error: network.refusal, events: [], latestLedger: LEDGER };
     if (operation.auth?.length) return success([...operation.auth, ...network.extraAuth]);
+    if (network.forged) return success(network.forged(call));
     const owner = network.owners[method];
     if (!owner) return success(network.extraAuth);
-    return success([entryFor(owner.publicKey() === tx.source ? null : owner, call)]);
+    const below = method === 'lock' ? [transfer(ESCROW, 103n)] : [];
+    return success([entryFor(owner.publicKey() === tx.source ? null : owner, call, 5n, below)]);
   }) as never);
   vi.spyOn(server, 'sendTransaction').mockImplementation((async (tx: Transaction) => {
     // As on the network, a sequence number can be used once.
@@ -236,6 +258,59 @@ describe('building', () => {
     await expect(settlement.buildRelease(ref, account(stranger))).rejects.toThrow(
       `release has to be signed by ${depositor.publicKey()}`,
     );
+  });
+
+  it('refuses a lock whose authorization is not that lock and its deposit', async () => {
+    const elsewhere = transfer(stranger.publicKey(), 103n);
+    const deposit = transfer(ESCROW, 103n);
+    const forgeries: Record<string, typeof network.forged> = {
+      'a transfer to another account': () => [entryFor(depositor, elsewhere)],
+      'the deposit to another account': (call) => [entryFor(depositor, call, 5n, [elsewhere])],
+      'a larger deposit': (call) => [entryFor(depositor, call, 5n, [transfer(ESCROW, 104n)])],
+      'another token': (call) => [
+        entryFor(depositor, call, 5n, [transfer(ESCROW, 103n, OTHER_CONTRACT)]),
+      ],
+      'one more transfer': (call) => [entryFor(depositor, call, 5n, [deposit, elsewhere])],
+      'no deposit': (call) => [entryFor(depositor, call)],
+      'one more authorization': (call) => [
+        entryFor(depositor, call, 5n, [deposit]),
+        entryFor(depositor, elsewhere, 6n),
+      ],
+      'the same authorization twice': (call) => [
+        entryFor(depositor, call, 5n, [deposit]),
+        entryFor(depositor, call, 6n, [deposit]),
+      ],
+      'no authorization': () => [],
+    };
+    for (const [name, forged] of Object.entries(forgeries)) {
+      network.forged = forged!;
+      await expect(settlement.buildLock(lockInput), name).rejects.toThrow(
+        'lock: the network asked',
+      );
+    }
+  });
+
+  it('refuses any other action whose authorization is not that call alone', async () => {
+    const other = { hostFunction: invoke(ESCROW, 'release', [nativeToScVal(8n, { type: 'u64' })]) };
+    const spend = transfer(stranger.publicKey(), 1n);
+    const builds = {
+      mark_paid: () => settlement.buildMarkFiatSent(ref, account(recipient), HASH),
+      release: () => settlement.buildRelease(ref, account(depositor)),
+      cancel: () => settlement.buildCancel(ref, account(recipient)),
+      dispute: () => settlement.buildDispute(ref, account(recipient)),
+      resolve: () => settlement.buildResolve(ref, 'release'),
+      expire: () => settlement.buildExpire(ref),
+    };
+    for (const [method, build] of Object.entries(builds)) {
+      const owner = network.owners[method] ?? depositor;
+      for (const forged of [
+        () => [entryFor(owner, callOf(other))],
+        (call: xdr.InvokeContractArgs) => [entryFor(owner, call, 5n, [spend])],
+      ]) {
+        network.forged = forged;
+        await expect(build(), method).rejects.toThrow(`${method}: the network asked`);
+      }
+    }
   });
 
   it('refuses an action the contract refuses, at once', async () => {
@@ -462,6 +537,26 @@ describe('sponsoring', () => {
     await expect(feeSponsor.sponsor(signed, built)).rejects.toThrow(SponsorRejectedError);
     expect(network.simulations).toBe(before + 1);
     expect(network.sent).toHaveLength(0);
+  });
+
+  it('does not sign a fee above its maximum', async () => {
+    const { built, signed } = await release();
+    // 10,000 stroops to be included in a ledger, plus the resources.
+    const limited = (maxFeeStroops: number) =>
+      createStellarFeeSponsor({ ...config, ...timing, secret: sponsor.secret(), maxFeeStroops });
+    await expect(limited(11_000).sponsor(signed, built)).resolves.toBeDefined();
+    await expect(limited(10_999).sponsor(signed, built)).rejects.toThrow(
+      'its fee of 11000 stroops is above the maximum of 10999',
+    );
+    await expect(limited(10_999).sponsor(signed, built)).rejects.toThrow(SponsorRejectedError);
+
+    // Without a setting, 0.5 XLM.
+    network.resourceFee = '4990000';
+    await expect(feeSponsor.sponsor(signed, built)).resolves.toBeDefined();
+    network.resourceFee = '4990001';
+    await expect(feeSponsor.sponsor(signed, built)).rejects.toThrow('above the maximum');
+    for (const invalid of [0, -1, 1.5, Number.NaN])
+      expect(() => limited(invalid)).toThrow(TypeError);
   });
 
   it('accepts an adapter whose sponsor takes only the signed payload', () => {

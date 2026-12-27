@@ -71,7 +71,7 @@ To maintain high throughput, low latency, and minimal gas costs, Kalea enforces 
 
 - **Protocol Mechanism**: A sponsor account is the source of the transaction and pays the network fee. The owner of the action signs only the Soroban authorization entry ([ADR 0002](adr/0002-stellar-testnet-pilot.md)).
 - **Pollar (`pollar.xyz`)**: Candidate hosted relayer for later. Whether it supports this flow has not been verified; the pilot uses its own fee account.
-- **Current Status**: `packages/chain-stellar` implements it for `lock`, `mark_paid` and `release`, and `pnpm demo:stellar` uses it on testnet. The API does not use it yet ([#112](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/112)).
+- **Current Status**: `packages/chain-stellar` implements it for every order action, up to a maximum fee per transaction. `pnpm demo:stellar` uses it on testnet for `lock`, `mark_paid` and `release`. The API does not use it yet ([#112](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/112)).
 
 ## Authentication
 

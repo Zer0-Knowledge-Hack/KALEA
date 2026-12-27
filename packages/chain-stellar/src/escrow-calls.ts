@@ -49,6 +49,17 @@ export function lockCall(contractId: string, terms: LockTerms): ContractCall {
   return { contractId, method: 'lock', args: [params] };
 }
 
+/** The deposit that `lock` makes from inside: all the USDC of the order, to the escrow. */
+export const depositCall = (contractId: string, terms: LockTerms, token: string): ContractCall => ({
+  contractId: token,
+  method: 'transfer',
+  args: [
+    address(terms.depositor),
+    address(contractId),
+    i128(terms.recipientAmount + terms.reward + terms.insurance),
+  ],
+});
+
 /** `evidence` is the 32-byte hash of the payment receipt. */
 export const markPaidCall = (
   contractId: string,
