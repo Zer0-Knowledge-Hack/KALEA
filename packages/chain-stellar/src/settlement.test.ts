@@ -217,6 +217,90 @@ describe('canReceive', () => {
   });
 });
 
+describe('poll', () => {
+  it('reads what is new once, resumes from the cursor, and then has nothing to do', async () => {
+    const cursor = memoryCursor();
+    const { port, state } = await reader({ cursor });
+    state.pageSize = 3;
+    const events: SettlementEvent[] = [];
+    const handler = async (event: SettlementEvent) => void events.push(event);
+    await port.poll(handler);
+    expect(byOrder(events)).toEqual(HISTORY);
+    expect(cursor.value).toBe(endOf(LATEST));
+    const next = await reader({ cursor });
+    await next.port.poll(handler);
+    expect(events).toHaveLength(TOTAL);
+  });
+
+  it('rejects when the handler or the RPC fails, and the next run retries that event', async () => {
+    const { port, state } = await reader();
+    const events: SettlementEvent[] = [];
+    let fail = true;
+    const handler = async (event: SettlementEvent) => {
+      if (events.length === 4 && fail) throw new Error('database down');
+      events.push(event);
+    };
+    await expect(port.poll(handler)).rejects.toThrow('database down');
+    fail = false;
+    state.failNext = 1;
+    await expect(port.poll(handler)).rejects.toThrow();
+    await port.poll(handler);
+    expect(byOrder(events)).toEqual(HISTORY);
+  });
+
+  it('stops between events when it is aborted, and loses none', async () => {
+    const { port } = await reader();
+    const stop = new AbortController();
+    const events: SettlementEvent[] = [];
+    await port.poll(
+      async (event) => {
+        events.push(event);
+        if (events.length === 5) stop.abort();
+      },
+      { signal: stop.signal },
+    );
+    expect(events).toHaveLength(5);
+    await port.poll(async (event) => void events.push(event));
+    expect(byOrder(events)).toEqual(HISTORY);
+  });
+
+  it('keeps its position until the loss of events was handled', async () => {
+    const oldestLedger = recorded.events.at(-1)!.ledger;
+    const kept = recorded.events.filter((e) => e.ledger >= oldestLedger).length;
+    const old = recorded.events[0]!.id;
+    const cursor = memoryCursor(old);
+    const reported: unknown[] = [];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onError = (error: unknown) => {
+      reported.push(error);
+      throw new Error('logger down');
+    };
+    const { port } = await reader({ cursor, oldestLedger, onError });
+    const events: SettlementEvent[] = [];
+    const handler = async (event: SettlementEvent) => void events.push(event);
+    const failing = async () => {
+      throw new Error('database down');
+    };
+    await expect(port.poll(handler, { onMissedEvents: failing })).rejects.toThrow('database down');
+    expect(cursor.value).toBe(old);
+    expect(events).toEqual([]);
+
+    const onMissedEvents = vi.fn(async () => expect(events).toEqual([]));
+    await port.poll(handler, { onMissedEvents });
+    await port.poll(handler, { onMissedEvents });
+    expect(onMissedEvents).toHaveBeenCalledTimes(1);
+    // Each failed or accepted loss is reported with its ledgers, even if the callback for errors throws.
+    expect(reported).toHaveLength(2);
+    for (const gap of reported) {
+      expect(gap).toBeInstanceOf(EventHistoryGapError);
+      expect(String(gap)).toMatch(/from ledger \d+ to \d+ are lost/);
+    }
+    expect(logged).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
+    expect(events).toHaveLength(kept);
+  });
+});
+
 describe('watch', () => {
   it('emits the recorded history once, in order, with the reference of each order', async () => {
     const { port, watch, errors } = await reader();

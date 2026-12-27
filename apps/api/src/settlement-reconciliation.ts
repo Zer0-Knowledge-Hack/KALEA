@@ -5,7 +5,7 @@
 import type { EscrowState, SettlementPort } from '@kalea/settlement';
 import { ORDER_TRANSITIONS, isTerminalStatus, type Order, type OrderStatus } from '@kalea/shared';
 import { escrowTermsOf } from './escrow-terms.js';
-import { applyTransition } from './lifecycle.js';
+import { SIMULATED_ESCROW, applyTransition } from './lifecycle.js';
 import type { Persistence, Repositories } from './persistence/port.js';
 import { hasReached, mismatches, rejectEscrow } from './settlement-events.js';
 
@@ -21,6 +21,10 @@ export type ReconciliationProblem = { orderId: string } & (
 export interface ReconciliationConfig {
   persistence: Persistence;
   settlement: Pick<SettlementPort, 'chain' | 'getEscrow' | 'findEscrow'>;
+  /** Most orders to check in one pass. Each pass starts at a random order, so that all get their turn. */
+  limit?: number;
+  /** Stops the pass between two orders. */
+  signal?: AbortSignal;
   /** Epoch milliseconds. Recovered transitions get this time, because the network's is not known. */
   now?: () => number;
   report?: (problem: ReconciliationProblem) => void;
@@ -82,13 +86,15 @@ async function catchUp(
 }
 
 /**
- * Checks every open order of the network once. The caller schedules it, and runs it again after an
+ * Checks the open orders of the network once. The caller schedules it, and runs it again after an
  * `EventHistoryGapError`. A problem with one order never stops the others. It rejects only when
  * the storage fails. It can run beside the watcher: both apply a transition only from the status the order has.
  */
 export async function reconcileOpenOrders({
   persistence,
   settlement,
+  limit = Infinity,
+  signal,
   now = Date.now,
   report: tell = (problem) => console.warn('Order not reconciled:', problem),
 }: ReconciliationConfig): Promise<void> {
@@ -112,7 +118,12 @@ export async function reconcileOpenOrders({
     return settlement.findEscrow(terms.depositor, terms.externalRef);
   };
 
-  for (const order of await persistence.orders.open(settlement.chain)) {
+  const open = (await persistence.orders.open(settlement.chain)).filter(
+    ({ escrowId }) => !escrowId?.startsWith(SIMULATED_ESCROW),
+  );
+  const start = open.length > limit ? Math.floor(Math.random() * open.length) : 0;
+  for (const order of [...open.slice(start), ...open.slice(0, start)].slice(0, limit)) {
+    if (signal?.aborted) return;
     const orderId = order.id;
     let escrow: EscrowState | null | undefined;
     try {

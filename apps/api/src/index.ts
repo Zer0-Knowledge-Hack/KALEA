@@ -5,6 +5,8 @@ import { liveRates } from './rates/live.js';
 import { createPgDatabase } from './persistence/database.js';
 import { createMemoryPersistence } from './persistence/memory.js';
 import { createPostgresPersistence } from './persistence/postgres.js';
+import { liveSettlementSync } from './settlement-live.js';
+import { runSettlementLoop } from './settlement-sync.js';
 
 if (env.integratorKeys.length === 0)
   console.warn('INTEGRATOR_API_KEYS is not set: no integrator can authenticate.');
@@ -25,6 +27,9 @@ async function startPersistence() {
 
 const persistence = await startPersistence();
 const app = createApp({ ...(rates ? { rates } : {}), persistence });
+
+const sync = liveSettlementSync(persistence);
+if (sync) runSettlementLoop(sync);
 
 serve({ fetch: app.fetch, port: env.port }, (i) =>
   console.log(`KALEA API -> http://localhost:${i.port}`),

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SettlementSyncOptions } from './settlement-sync.js';
 import worker from './worker.js';
 
 // Nothing listens here, so a request that reaches the database fails instead of answering.
@@ -26,5 +27,40 @@ describe('Worker entry', () => {
     const limit = async () => ({ success: true });
     const res = await worker.fetch(request('/health'), { HYPERDRIVE, LIMITER: { limit } }, ctx);
     expect(res.status).toBe(200);
+  });
+
+  describe('scheduled', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+    const env = { HYPERDRIVE, LIMITER: { limit: async () => ({ success: true }) } };
+
+    it('does nothing without an escrow contract', async () => {
+      await expect(worker.scheduled({ scheduledTime: 0 }, env)).resolves.toBeUndefined();
+    });
+
+    it('checks the open orders every tenth minute, within the limits of a run', async () => {
+      const sync = vi.fn(async () => {});
+      vi.doMock('./settlement-live.js', () => ({
+        liveSettlementSync: () => sync,
+      }));
+      vi.resetModules();
+      const configured = (await import('./worker.js')).default;
+      vi.doUnmock('./settlement-live.js');
+      for (const minute of [10, 11, 19, 20])
+        await configured.scheduled({ scheduledTime: minute * 60_000 + 500 }, env);
+      const calls = sync.mock.calls as unknown as [SettlementSyncOptions][];
+      expect(calls.map(([options]) => options.reconcile)).toEqual([true, false, false, true]);
+      for (const [options] of calls)
+        expect(options).toMatchObject({ limit: 15, signal: expect.any(AbortSignal) });
+    }, 30_000);
+
+    it('fails when the pass fails, so that Cloudflare marks the run as an error', async () => {
+      vi.stubEnv('ESCROW_CONTRACT_ID', 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH');
+      vi.resetModules();
+      const configured = (await import('./worker.js')).default;
+      await expect(configured.scheduled({ scheduledTime: 0 }, env)).rejects.toThrow();
+    }, 30_000);
   });
 });
