@@ -28,7 +28,7 @@ The first Soroban escrow builds, v0 and v1, were deployed on testnet on 7 Novemb
 
 ## After the hackathon
 
-The hardened escrow was deployed on testnet on 25 December 2026, with Circle's testnet USDC and amounts from live quotes. It is described in the [README](../../README.md#stellar-testnet).
+The hardened escrow was deployed on testnet on 25 December 2026, with Circle's testnet USDC and amounts from live quotes. It is recorded in [testnet.md](../../contracts/stellar/deployments/testnet.md). The Stellar work after 20 December is in the ["Full Orbit" record](stellar-full-orbit.md).
 
 ## Limits
 
