@@ -93,7 +93,20 @@ The command:
 3. Runs `lock`, `mark_paid` and `release`, and prints a link to each transaction. The merchant and the user sign only the authorization of each call; a sponsor account sends it and pays the fee.
 4. Reads the order back from the network and checks that the user received the USDC.
 
-The Pix payment is simulated. The API is not involved: it does not use the escrow yet (see [Limits](#limits)).
+The Pix payment is simulated, and the API is not involved. To include it, run the same order through the API:
+
+```sh
+pnpm demo:stellar:api
+```
+
+This starts the Kalea API on your computer, with its state in memory, and takes about a minute:
+
+1. An integrator requests a quote and creates the order through `/v1`, with an API key generated for the run.
+2. The merchant locks the accounts and amounts that the API stored for that order.
+3. The API reads the escrow events from Stellar, and only they move the order to `escrow_locked`, `fiat_sent` and `released`.
+4. The command fails unless the API and the network both report the order as released, the user received the USDC and the integrator fee was charged once.
+
+The Pix payment is simulated here too, and the command plays the merchant and the user: the API does not build or send their transactions yet (see [Limits](#limits)).
 
 This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), whose status is still `Proposed`.
 
@@ -126,7 +139,7 @@ bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
 ### Limits
 
 - Testnet only, and not audited.
-- The API still simulates the order lifecycle in memory; it does not call the escrow yet ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
+- The API can follow the escrow events of a network, but it does not build or send the transactions yet. Without `ESCROW_CONTRACT_ID` it simulates the order lifecycle ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)
@@ -219,6 +232,7 @@ pnpm dev          # web on :3000, api on :8787
 | `pnpm test:e2e` | Runs the browser tests of the website (Playwright; see [AGENTS.md](AGENTS.md#43-end-to-end-e2e-tests) for the one-time setup) |
 | `pnpm build` | Builds every package |
 | `pnpm demo:stellar` | Runs a buy order on Stellar testnet ([details](#run-a-buy-order-yourself)) |
+| `pnpm demo:stellar:api` | Runs the same order through the API ([details](#run-a-buy-order-yourself)) |
 | `pnpm brand:kit` | Regenerates the downloadable brand kit |
 
 The API needs `SERVER_SIGNING_SECRET` (a Stellar secret key used to sign SEP-10 challenges) and `JWT_SECRET` (at least 32 random characters, required when `NODE_ENV=production`) in `apps/api/.env`. Use testnet keys only.
