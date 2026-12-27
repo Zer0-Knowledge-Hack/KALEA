@@ -41,6 +41,7 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 | `SERVER_SIGNING_SECRET` | A fixed account that signs the SEP-10 challenges | Random at every start |
 | `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
 | `REFLECTOR_NETWORK=testnet` | Cross-check of the live rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
+| `ESCROW_CONTRACT_ID` | The API follows the events of that Stellar escrow. `STELLAR_RPC_URL` sets the RPC server: optional on testnet, required on `stellar:pubnet` | No escrow watcher; orders move only through the simulated lifecycle |
 | `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
 
 `apps/api/.env.example` describes every variable in it, and [Local development](#local-development) explains the formats.
