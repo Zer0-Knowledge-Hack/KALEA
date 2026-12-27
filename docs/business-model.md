@@ -97,7 +97,7 @@ The effective rate is a blended average across volume tiers. Rates in this table
 
 ## Competitive context
 
-- **EVM alternatives** run P2P fiat <-> stablecoin models on networks like Base, but face gas costs, contract complexity, and lack native fee-bumping.
+- **EVM alternatives** run P2P fiat <-> stablecoin models on networks like Base, but face gas costs, contract complexity, and extra setup for sponsored fees.
 - **Stellar anchors** in the region typically serve a single country and require heavy institutional licensing.
 - Kalea's position: one integrator API across multiple LATAM countries, settled in USDC (Stellar first, then other supported networks), with liquidity from independent merchants.
 

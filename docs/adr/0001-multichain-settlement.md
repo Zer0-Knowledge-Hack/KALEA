@@ -1,6 +1,6 @@
 # ADR 0001: Multichain settlement through ports and chain adapters
 
-- **Status:** Accepted (2026-12-10, #50)
+- **Status:** Accepted (2026-12-10, #50). Fee sponsorship on Stellar amended by [ADR 0002](0002-stellar-testnet-pilot.md)
 - **Date:** 2026-11-30
 - **Scope:** `packages/shared`, `apps/api`, `apps/web`, `contracts/`
 - **Supersedes:** issues #43, #44, #45 and #46 (Stellar-to-Solana migration plan)
@@ -76,7 +76,7 @@ export interface WalletPort {
 
 The exact signatures are refined while the Stellar adapter is extracted. The rules they follow do not change: method names come from [order-lifecycle.md](../order-lifecycle.md), and no server-side port receives a key that belongs to a depositor or recipient.
 
-`WalletPort` is the `WalletProvider` port from [architecture.md](../architecture.md): Freighter on Stellar, a Solana wallet adapter, or an embedded wallet provider such as Privy (#46). `FeeSponsorPort` is the relayer: Pollar fee-bump transactions (CAP-0015) on Stellar, and a sponsored fee payer on Solana. On Solana the fee payer adds its own signature, which pays the fee and authorizes no token movement.
+`WalletPort` is the `WalletProvider` port from [architecture.md](../architecture.md): Freighter on Stellar, a Solana wallet adapter, or an embedded wallet provider such as Privy (#46). `FeeSponsorPort` is the relayer. On Stellar the sponsor is the source account of the transaction and the owner signs only the Soroban authorization entry ([ADR 0002](0002-stellar-testnet-pilot.md) section 6, which replaces the CAP-0015 fee-bump first chosen here). On Solana it is a sponsored fee payer, which adds its own signature. In both, the sponsor pays the fee and authorizes no token movement.
 
 ### 1a. Who signs each transition
 
@@ -106,7 +106,7 @@ The SEP-10 server key (`SERVER_SIGNING_SECRET`) signs authentication challenges 
 packages/
   shared/          # domain (chain-agnostic) + ChainId, AccountRef, base-unit amounts
   settlement/      # ports and ChainRegistry only
-  chain-stellar/   # Soroban tx builder, SEP-10, fee-bump sponsor, Stellar event watcher
+  chain-stellar/   # Soroban tx builder, SEP-10, fee sponsor, Stellar event watcher
   chain-solana/    # @solana/kit tx builder, signed-message auth, fee payer, Solana event watcher
 contracts/
   stellar/escrow/  # Soroban kalea-escrow v1 (was contracts/escrow)
