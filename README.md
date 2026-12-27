@@ -8,7 +8,7 @@ Kalea lets any business add local-currency on-ramps and off-ramps to its product
 
 Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers are the businesses that integrate it.
 
-> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot, but it still simulates the escrow lifecycle and does not call the contract yet. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
+> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It can follow the events of the contract, but it does not build or send its transactions yet, so its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
 
 ## How to run
 
@@ -128,7 +128,7 @@ The command:
 3. Runs `lock`, `mark_paid` and `release`, and prints a link to each transaction. The merchant and the user sign only the authorization of each call; a sponsor account sends it and pays the fee.
 4. Reads the order back from the network and checks that the user received the USDC.
 
-The Pix payment is simulated. The API is not involved: it does not use the escrow yet (see [Limits](#limits)).
+The Pix payment is simulated. The API is not involved: it does not build or send escrow transactions yet (see [Limits](#limits)).
 
 This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), whose status is still `Proposed`.
 
@@ -161,7 +161,7 @@ bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
 ### Limits
 
 - Testnet only, and not audited.
-- The API still simulates the order lifecycle; it does not call the escrow yet ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
+- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. It does not build or send the transactions yet, so its own lifecycle endpoints are still a simulation ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)
@@ -184,7 +184,7 @@ Kalea prices every order the same way on every settlement network: one all-in pr
 
 Quotes are priced over a mid-market reference rate. For BRL and MXN the API takes it live from the [CoinGecko API](https://www.coingecko.com/en/api) (`simple/price` for USDC); BOB and PEN, which CoinGecko does not quote, keep their demo rates. Every priced response carries `rateSource` (`coingecko` or `demo`) and `rateAsOf`. If a live rate is unavailable or older than 10 minutes, `/v1/quotes` for that corridor answers `503 reference_rate_unavailable` instead of pricing on a demo value. Set `COINGECKO_API_KEY` and `COINGECKO_API_PLAN` in `apps/api/.env` (git-ignored, never committed; see `apps/api/.env.example`) to turn it on; without a key every corridor uses its demo rate.
 
-The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. The public site uses the hosted API, which has no CoinGecko key yet, so it shows demo reference rates. If the API cannot be reached, the widget falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
+The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a live rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. The public site uses the hosted API, which prices Brazil and Mexico from live rates cross-checked with Reflector, and Bolivia and Peru from demo rates. If the API cannot be reached, the widget falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
 
 | Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
 | --- | --- | --- |
