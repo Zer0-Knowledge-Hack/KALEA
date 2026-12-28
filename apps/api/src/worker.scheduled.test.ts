@@ -12,7 +12,8 @@ const network = vi.hoisted(() => ({
   expired: [] as string[],
 }));
 
-vi.mock('./settlement-live.js', () => ({
+vi.mock('./settlement-live.js', async (original) => ({
+  ...(await original<typeof import('./settlement-live.js')>()),
   liveSettlementSync: () => () => network.sync(),
   liveEscrowLookup: () => ({
     chain: 'stellar:testnet',

@@ -51,7 +51,8 @@ describe('Worker entry', () => {
 
     it('checks the open orders every tenth minute, within the limits of a run', async () => {
       const sync = vi.fn(async () => {});
-      vi.doMock('./settlement-live.js', () => ({
+      vi.doMock('./settlement-live.js', async (original) => ({
+        ...(await original<typeof import('./settlement-live.js')>()),
         liveSettlementSync: () => sync,
         liveEscrowLookup: () => undefined,
         liveTimeoutActions: () => undefined,
@@ -69,7 +70,8 @@ describe('Worker entry', () => {
 
     it('leaves part of the request limit to the timeouts it submits', async () => {
       const sync = vi.fn(async () => {});
-      vi.doMock('./settlement-live.js', () => ({
+      vi.doMock('./settlement-live.js', async (original) => ({
+        ...(await original<typeof import('./settlement-live.js')>()),
         liveSettlementSync: () => sync,
         liveEscrowLookup: () => undefined,
         liveTimeoutActions: () => ({}),

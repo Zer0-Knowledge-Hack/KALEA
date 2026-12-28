@@ -8,7 +8,7 @@ Kalea lets any business add local-currency on-ramps and off-ramps to its product
 
 Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers are the businesses that integrate it.
 
-> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It follows the events of the contract, but it does not build or send its transactions yet, so its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
+> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It follows the events of the contract. It can also build and send its transactions, but the pilot does not have that enabled yet, so its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
 
 ## How to run
 
@@ -42,7 +42,7 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 | `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
 | `REFLECTOR_NETWORK=testnet` | Cross-check of the live rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
 | `ESCROW_CONTRACT_ID` | The API follows the events of that Stellar escrow. `STELLAR_RPC_URL` sets the RPC server: optional on testnet, required on `stellar:pubnet` | No escrow watcher; orders move only through the simulated lifecycle |
-| `FEE_SPONSOR_SECRET` | The scheduled pass of the Worker submits `expire` and `dispute` when they are due, paid by that account; needs `ESCROW_CONTRACT_ID` | Nothing is submitted |
+| `FEE_SPONSOR_SECRET` | The API builds the order transactions for their owners to sign and submits them, and the scheduled pass of the Worker submits `expire` and `dispute` when they are due. That account pays the fees; needs `ESCROW_CONTRACT_ID` | Nothing is submitted, and the lifecycle is simulated |
 | `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
 
 `apps/api/.env.example` describes every variable in it, and [Local development](#local-development) explains the formats.
@@ -130,7 +130,7 @@ The command:
 3. Runs `lock`, `mark_paid` and `release`, and prints a link to each transaction. The merchant and the user sign only the authorization of each call; a sponsor account sends it and pays the fee.
 4. Reads the order back from the network and checks that the user received the USDC.
 
-The Pix payment is simulated. The API is not involved: it does not build or send escrow transactions yet (see [Limits](#limits)).
+The Pix payment is simulated. The API is not involved (see [Limits](#limits)).
 
 This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), whose status is still `Proposed`.
 
@@ -163,7 +163,7 @@ bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
 ### Limits
 
 - Testnet only, and not audited.
-- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. Its lifecycle endpoints do not build or send transactions yet, so they are still a simulation ([#112](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/112)); with `FEE_SPONSOR_SECRET`, only `expire` and `dispute` are submitted, by the Worker.
+- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. With `FEE_SPONSOR_SECRET` too, it builds the transactions of an order for their owners to sign, and submits them ([how](docs/order-lifecycle.md#transactions-of-an-order)). This has been tested without a network only: no order has gone through these endpoints on testnet yet. Without that key, the lifecycle endpoints are a simulation.
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)
@@ -258,7 +258,7 @@ Demo credentials use comma-separated `<id>:<value>` pairs:
 
 - API `DATABASE_URL`: PostgreSQL connection string (`postgres://user:password@host:5432/kalea`). Migrations run at startup. Unset keeps state in memory, which a restart loses.
 - API `ESCROW_CONTRACT_ID`: Stellar escrow contract whose events move the orders. Unset runs no watcher. `STELLAR_RPC_URL` sets its RPC server; the public one is the default on testnet, and `stellar:pubnet` requires it.
-- API `FEE_SPONSOR_SECRET`: Stellar secret key (`S...`) of an account that only pays network fees. With it and `ESCROW_CONTRACT_ID`, the scheduled pass of the Worker submits `expire` and `dispute` when they are due. Use a testnet account of its own, and never commit it.
+- API `FEE_SPONSOR_SECRET`: Stellar secret key (`S...`) of an account that only pays network fees. With it and `ESCROW_CONTRACT_ID`, the API builds and submits the order transactions, orders change only through their escrow, and the scheduled pass of the Worker submits `expire` and `dispute` when they are due. `LOCK_TIMEOUT_SECS` must then be at least 120. Use a testnet account of its own, and never commit it.
 - API `SEED_DEMO_DATA`: `true` or `false`. Unset seeds the demo integrators and merchants only without `DATABASE_URL`. See [docs/operator-guide.md](docs/operator-guide.md) to add real pilot users.
 - API `INTEGRATOR_API_KEYS`: integrator id and raw API key (at least 24 characters), e.g. `int_wallet:<key>,int_payments:<key>`. Keys are hashed at startup. The integrator must be stored: with `DATABASE_URL`, `int_wallet` and the other demo ids exist only with `SEED_DEMO_DATA=true`. The same applies to the merchant ids in `MERCHANT_*`. A missing one is named in a startup warning.
 - API `MERCHANT_ACCOUNTS`: merchant id and the Stellar public key it signs SEP-10 challenges with, e.g. `mer_andes:G...,mer_rio:G...,mer_azteca:G...`.

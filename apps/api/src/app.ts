@@ -33,6 +33,14 @@ import {
 } from './auth.js';
 import { ApiError, notFound, onError, parseBody } from './errors.js';
 import { EVENT_TYPES, applyEvent, integratorView, merchantView } from './lifecycle.js';
+import {
+  buildSchema,
+  createOrderTransactions,
+  hasLockInFlight,
+  lockInFlight,
+  settlesOnChain,
+  submitSchema,
+} from './order-transactions.js';
 import { rateLimit, type RateLimitConfig } from './rate-limit.js';
 import type { RateSource } from './rates/port.js';
 import { createStaticRates } from './rates/static.js';
@@ -54,6 +62,8 @@ export interface AppConfig extends AuthConfig, Partial<Pick<Seed, 'integrators' 
   /** Escrow timeouts of new orders. An order keeps the ones it was created with. */
   paymentTimeoutSecs: number;
   confirmationTimeoutSecs: number;
+  /** How long an order waits for its escrow before it expires. */
+  lockTimeoutSecs: number;
   /** Epoch milliseconds; injectable so tests control quote expiry and reward unlock times. */
   now: () => number;
   /** Per-IP fixed window shared by the public demo routes. */
@@ -245,11 +255,47 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     return order;
   }
 
-  /** Lookup and transition share one unit of work, so concurrent events cannot both apply. */
-  const transition = (id: string, to: Parameters<typeof applyEvent>[2], actor: Actor) =>
-    persistence.transaction(async (repos) =>
-      applyEvent(repos, await findOrder(repos, id, actor), to, actor, config.now()),
-    );
+  /**
+   * Lookup and transition share one unit of work, so concurrent events cannot both apply. Only the simulation sets a
+   * status by request: where the network settles, the order follows its escrow once it can have one.
+   */
+  async function transition(id: string, to: Parameters<typeof applyEvent>[2], actor: Actor) {
+    const listed = await findOrder(persistence, id, actor);
+    if (
+      to === 'cancelled' &&
+      listed.status === 'created' &&
+      settlesOnChain(config.chainRegistry, listed.chain)
+    )
+      await transactions.assertNoEscrow(listed);
+    return persistence.transaction(async (repos) => {
+      const order = await findOrder(repos, id, actor);
+      // An order without an escrow has nothing on-chain to follow, so it can be cancelled here.
+      const hasNoEscrow = to === 'cancelled' && ['created', 'cancelled'].includes(order.status);
+      const settles = settlesOnChain(config.chainRegistry, order.chain);
+      if (
+        settles &&
+        hasNoEscrow &&
+        order.status === 'created' &&
+        (await hasLockInFlight(repos, order.id, config.now()))
+      )
+        throw lockInFlight();
+      if (settles && !hasNoEscrow)
+        throw new ApiError(
+          409,
+          'settled_on_chain',
+          'This order changes only through its escrow: request a transaction instead',
+        );
+      return applyEvent(repos, order, to, actor, config.now());
+    });
+  }
+
+  const transactions = createOrderTransactions({
+    persistence,
+    chainRegistry: config.chainRegistry,
+    lockTimeoutSecs: config.lockTimeoutSecs,
+    now: config.now,
+    findOrder,
+  });
 
   async function saveQuote(quote: StoredQuote) {
     await persistence.quotes.deleteExpired(
@@ -492,6 +538,22 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const { id } = integratorOf(c.get('actor'));
       // One snapshot: a release between the reads would overstate the available balance.
       return c.json(await persistence.snapshot((repos) => balanceOf(repos, id)));
+    })
+
+    // ---- Order transactions (integrator key or merchant JWT) -------------
+    .post('/orders/:id/transactions', requireActor, async (c) => {
+      const request = await parseBody(c, buildSchema);
+      const transaction = await transactions.build(c.req.param('id'), c.get('actor'), request);
+      return c.json({ transaction }, 201);
+    })
+    .post('/orders/:id/transactions/:transactionId/submit', requireActor, async (c) => {
+      const { signedPayload } = await parseBody(c, submitSchema);
+      const { id, transactionId } = c.req.param();
+      // 202: the order changes when its event arrives.
+      return c.json(
+        await transactions.submit(id, transactionId, c.get('actor'), signedPayload),
+        202,
+      );
     })
 
     // ---- Lifecycle simulation (integrator key or merchant JWT) -----------

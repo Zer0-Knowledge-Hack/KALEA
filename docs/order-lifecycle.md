@@ -87,6 +87,16 @@ TODO (open decision): values per country and rail, and production defaults.
 
 A QR payment is a sell order where the merchant pays a third-party local QR code (for example a store or a bill) instead of the end user's own account. It uses the same statuses and fund movements as a sell. The only difference is the fiat destination: the merchant attaches the payment receipt when marking `fiat_sent`, and the end user confirms the payee was paid.
 
+## Transactions of an order
+
+Where the API settles on-chain, the owner of each action signs it:
+
+1. `POST /v1/orders/{id}/transactions` with an `action` (`lock`, `mark_paid`, `release`, `cancel` or `dispute`) returns what to sign. `mark_paid` also takes `evidence`, the SHA-256 of the payment receipt. Only the party that the tables above name can request it.
+2. The owner signs it in their wallet within one minute.
+3. `POST /v1/orders/{id}/transactions/{transactionId}/submit` takes the signed payload. The API accepts it only if it is what it built, pays the network fee and submits it once.
+
+Submitting changes no status: the order moves when the event of its escrow arrives. No request sets a status there, with one exception: an order that is still `created` can be cancelled, as long as no `lock` was just sent and the network shows no escrow that holds its USDC.
+
 ## Disputes
 
 - A dispute resolves to `released` (fiat was paid) or `cancelled` (fiat was not paid; USDC refunded to the depositor).

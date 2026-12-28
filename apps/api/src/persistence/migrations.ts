@@ -103,6 +103,16 @@ const MIGRATIONS: readonly (readonly string[])[] = [
       claimed_at text NOT NULL
     )`,
   ],
+  [
+    // The actions built for the owners of the orders to sign.
+    `CREATE TABLE order_transactions (
+      position serial,
+      id text PRIMARY KEY,
+      order_id text NOT NULL REFERENCES orders (id),
+      data jsonb NOT NULL
+    )`,
+    `CREATE INDEX order_transactions_by_order ON order_transactions (order_id)`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */

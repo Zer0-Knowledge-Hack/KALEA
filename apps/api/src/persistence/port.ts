@@ -1,3 +1,4 @@
+import type { UnsignedTx } from '@kalea/settlement';
 import type { ChainId, Integrator, Merchant, Order, OrderKind, Quote } from '@kalea/shared';
 
 /** SHA-256 hex digest of an integrator API key. Raw keys are never stored. */
@@ -58,6 +59,24 @@ export interface EventKey {
   eventIndex: number;
 }
 
+/** An order action the API built for its owner to sign. */
+export interface OrderTransaction {
+  id: string;
+  orderId: string;
+  action: 'lock' | 'mark_paid' | 'release' | 'cancel' | 'dispute';
+  /** Who asked for it, and the only one who can submit it. */
+  actor: 'integrator' | 'merchant';
+  /** What the signed answer is checked against. */
+  built: UnsignedTx;
+  /** ISO 8601. Not accepted from then on. */
+  expiresAt: string;
+  /** ISO 8601; null until it is submitted, and again if it changed nothing. */
+  submittedAt: string | null;
+  txHash: string | null;
+  /** False while its result is unknown. */
+  confirmed: boolean;
+}
+
 export interface Seed {
   integrators: readonly Integrator[];
   merchants: readonly Merchant[];
@@ -103,6 +122,14 @@ export interface Repositories {
     reservedFeesUsdc(integratorId: string): Promise<number>;
     /** Escrow amounts of the merchant's open orders. */
     committedUsdc(merchantId: string): Promise<number>;
+  };
+  transactions: {
+    get(id: string): Promise<OrderTransaction | undefined>;
+    /** Inserts it, or replaces the one with the same id. */
+    save(transaction: OrderTransaction): Promise<void>;
+    byOrder(orderId: string): Promise<OrderTransaction[]>;
+    /** Deletes those of the order that were never submitted and whose `expiresAt` is at or before `cutoff`. */
+    deleteUnsent(orderId: string, cutoff: string): Promise<void>;
   };
   quotes: {
     get(id: string): Promise<StoredQuote | undefined>;
