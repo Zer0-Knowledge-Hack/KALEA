@@ -1,11 +1,13 @@
 // Cloudflare Workers entry. `index.ts` is the Node one. Deployment: docs/deployment.md
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createApp } from './app.js';
+import { env as config } from './env.js';
 import { createPgDatabase, type Database } from './persistence/database.js';
 import { postgresPersistence } from './persistence/postgres.js';
 import { liveRates } from './rates/live.js';
-import { liveSettlementSync } from './settlement-live.js';
+import { liveEscrowLookup, liveSettlementSync } from './settlement-live.js';
 import { RECONCILE_EVERY_MS } from './settlement-sync.js';
+import { runOrderTimeouts } from './timeouts.js';
 
 interface Bindings {
   HYPERDRIVE: { connectionString: string };
@@ -41,22 +43,48 @@ const rates = liveRates();
 const app = createApp({ ...(rates ? { rates } : {}), persistence });
 
 const sync = liveSettlementSync(persistence);
+const lookup = liveEscrowLookup(persistence);
 const MINUTE_MS = 60_000;
 
 export default {
-  /** Cron Trigger, every minute. Passes can overlap: nothing settles twice. */
+  /**
+   * Cron Trigger, every minute: reads the escrow events and then applies the order timeouts, so that a
+   * lock already on the network is not taken for a missing one. Passes can overlap: nothing settles twice.
+   */
   async scheduled({ scheduledTime }: { scheduledTime: number }, env: Bindings): Promise<void> {
-    if (!sync) return;
     const database = connect(env);
     try {
-      await connections.run(database, () =>
-        sync({
-          reconcile: Math.floor(scheduledTime / MINUTE_MS) % (RECONCILE_EVERY_MS / MINUTE_MS) === 0,
-          // The free plan allows 50 network requests per run, and an order takes up to two.
-          limit: 15,
-          signal: AbortSignal.timeout(50_000),
-        }),
-      );
+      await connections.run(database, async () => {
+        let eventsRead = false;
+        let failure: { error: unknown } | undefined;
+        if (sync) {
+          const signal = AbortSignal.timeout(50_000);
+          try {
+            await sync({
+              reconcile:
+                Math.floor(scheduledTime / MINUTE_MS) % (RECONCILE_EVERY_MS / MINUTE_MS) === 0,
+              // The free plan allows 50 network requests per run, and an order takes up to two.
+              limit: 15,
+              signal,
+            });
+            // A pass that runs out of time resolves too.
+            eventsRead = !signal.aborted;
+          } catch (error) {
+            // Thrown after the timeouts, which do not all depend on the network.
+            console.warn('Escrow sync failed:', error);
+            failure = { error };
+          }
+        }
+        const { failed } = await runOrderTimeouts({
+          persistence,
+          lockTimeoutSecs: config.lockTimeoutSecs,
+          ...(lookup ? { escrows: { lookup, eventsRead } } : {}),
+          now: () => scheduledTime,
+        });
+        // So that the run shows as failed in Cloudflare; the next one retries.
+        if (failure) throw failure.error;
+        if (failed.length > 0) throw new Error(`Order timeouts failed: ${failed.join(', ')}`);
+      });
     } finally {
       await database.close();
     }

@@ -17,7 +17,7 @@
   "ratelimits": [
     { "name": "LIMITER", "namespace_id": "1170", "simple": { "limit": 120, "period": 60 } },
   ],
-  // Reads the escrow events. Every tenth run also checks the open orders.
+  // Reads the escrow events, then runs the order timeouts. Every tenth run also checks the open orders.
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "NODE_ENV": "production",

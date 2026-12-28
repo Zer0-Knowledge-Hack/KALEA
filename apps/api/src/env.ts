@@ -132,7 +132,7 @@ function trustedProxies(): number {
   return n;
 }
 
-/** A timeout in seconds, within the bounds both escrow contracts accept: 60 seconds to 7 days. */
+/** A timeout in seconds, from 60 seconds to 7 days: the bounds both escrow contracts accept. */
 function timeoutSecs(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
   if (!raw) return fallback;
@@ -172,6 +172,8 @@ export const env = {
   stellarNetwork: network,
   defaultChain: enabledChains[0],
   chainRegistry,
+  /** How long an order waits for its escrow before it expires. */
+  lockTimeoutSecs: timeoutSecs('LOCK_TIMEOUT_SECS', 5 * 60),
   paymentTimeoutSecs: timeoutSecs('PAYMENT_TIMEOUT_SECS', 5 * 60),
   confirmationTimeoutSecs: timeoutSecs('CONFIRMATION_TIMEOUT_SECS', 15 * 60),
   // Dev fallback rotates on restart; set JWT_SECRET in .env for stable sessions.

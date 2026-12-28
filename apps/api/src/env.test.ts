@@ -141,8 +141,14 @@ describe('env order timeouts', () => {
     ).toMatchObject({ paymentTimeoutSecs: 60, confirmationTimeoutSecs: 604_800 });
   });
 
+  it('expires an unlocked order after 5 minutes unless configured', async () => {
+    expect((await loadEnv({ LOCK_TIMEOUT_SECS: '' })).lockTimeoutSecs).toBe(300);
+    vi.unstubAllEnvs();
+    expect((await loadEnv({ LOCK_TIMEOUT_SECS: '120' })).lockTimeoutSecs).toBe(120);
+  });
+
   it('rejects values the escrow contracts refuse', async () => {
-    for (const name of ['PAYMENT_TIMEOUT_SECS', 'CONFIRMATION_TIMEOUT_SECS'])
+    for (const name of ['LOCK_TIMEOUT_SECS', 'PAYMENT_TIMEOUT_SECS', 'CONFIRMATION_TIMEOUT_SECS'])
       for (const value of ['59', '604801', '90.5', '5m']) {
         await expect(loadEnv({ [name]: value })).rejects.toThrow(name);
         vi.unstubAllEnvs();
