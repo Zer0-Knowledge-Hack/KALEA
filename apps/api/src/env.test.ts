@@ -1,3 +1,4 @@
+import { createStellarKeypair } from '@kalea/chain-stellar';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 async function loadEnv(vars: Record<string, string | undefined>) {
@@ -87,6 +88,36 @@ describe('env.escrow', () => {
   });
 });
 
+describe('env.feeSponsorSecret', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const ESCROW_CONTRACT_ID = 'CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH';
+  const FEE_SPONSOR_SECRET = createStellarKeypair().secret;
+
+  it('is null unless set', async () => {
+    expect((await loadEnv({ FEE_SPONSOR_SECRET: ' ' })).feeSponsorSecret).toBeNull();
+    expect((await loadEnv({ FEE_SPONSOR_SECRET, ESCROW_CONTRACT_ID })).feeSponsorSecret).toBe(
+      FEE_SPONSOR_SECRET,
+    );
+  });
+
+  it('fails fast without the escrow, or on a malformed value that it never repeats', async () => {
+    await expect(loadEnv({ FEE_SPONSOR_SECRET, ESCROW_CONTRACT_ID: '' })).rejects.toThrow(
+      'ESCROW_CONTRACT_ID',
+    );
+    const error = await loadEnv({ FEE_SPONSOR_SECRET: 'Snot-a-key', ESCROW_CONTRACT_ID }).then(
+      () => null,
+      (thrown: Error) => thrown,
+    );
+    expect(error?.message).toContain('FEE_SPONSOR_SECRET');
+    expect(error?.message).not.toContain('not-a-key');
+    // The right shape with a wrong checksum.
+    const typo = `S${'A'.repeat(55)}`;
+    await expect(loadEnv({ FEE_SPONSOR_SECRET: typo, ESCROW_CONTRACT_ID })).rejects.toThrow(
+      'FEE_SPONSOR_SECRET',
+    );
+  });
+});
+
 describe('env.reflector', () => {
   afterEach(() => vi.unstubAllEnvs());
 
@@ -154,8 +185,14 @@ describe('env order timeouts', () => {
     ).toMatchObject({ paymentTimeoutSecs: 60, confirmationTimeoutSecs: 604_800 });
   });
 
+  it('expires an unlocked order after 5 minutes unless configured', async () => {
+    expect((await loadEnv({ LOCK_TIMEOUT_SECS: '' })).lockTimeoutSecs).toBe(300);
+    vi.unstubAllEnvs();
+    expect((await loadEnv({ LOCK_TIMEOUT_SECS: '120' })).lockTimeoutSecs).toBe(120);
+  });
+
   it('rejects values the escrow contracts refuse', async () => {
-    for (const name of ['PAYMENT_TIMEOUT_SECS', 'CONFIRMATION_TIMEOUT_SECS'])
+    for (const name of ['LOCK_TIMEOUT_SECS', 'PAYMENT_TIMEOUT_SECS', 'CONFIRMATION_TIMEOUT_SECS'])
       for (const value of ['59', '604801', '90.5', '5m']) {
         await expect(loadEnv({ [name]: value })).rejects.toThrow(name);
         vi.unstubAllEnvs();

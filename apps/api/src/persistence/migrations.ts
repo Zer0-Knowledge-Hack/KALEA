@@ -96,6 +96,13 @@ const MIGRATIONS: readonly (readonly string[])[] = [
       'paymentTimeoutSecs', 300, 'confirmationTimeoutSecs', 900, 'paymentDeadline', NULL
     ) || data`,
   ],
+  [
+    // Durable claims for periodic order timeout actions across Worker restarts and instances.
+    `CREATE TABLE order_timeout_claims (
+      claim_key text PRIMARY KEY,
+      claimed_at text NOT NULL
+    )`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */

@@ -39,6 +39,7 @@ Cloudflare Pages. The pilot uses Stellar testnet only: never use mainnet keys or
    | --- | --- |
    | `JWT_SECRET` | Required. At least 32 random characters, for example from `openssl rand -hex 32` |
    | `SERVER_SIGNING_SECRET` | Required. Secret key of a new testnet account that only signs SEP-10 challenges |
+   | `FEE_SPONSOR_SECRET` | Optional. Secret key of a new, funded testnet account that only pays the fees of `expire` and `dispute`. Without it, nothing is submitted |
    | `COINGECKO_API_KEY` | Optional. Without it, BRL and MXN quotes use demo rates. BOB and PEN come from Yadio, which `YADIO_RATES` in `wrangler.jsonc` turns on without a key |
    | `PRIVY_APP_ID`, `PRIVY_VERIFICATION_KEY` | Optional, set both or neither |
 
@@ -94,6 +95,7 @@ redeploy, and read the order again.
 | Data is lost or damaged | Set `DEPLOY_API` to `false` so that no push publishes the Worker again, stop writes by disabling the `workers.dev` route in the Worker settings, then use **Restore** on the Neon branch, within the history window of the plan. Run `db:prepare` with its connection string, as a restore can undo migrations. Then enable the route and `DEPLOY_API` again |
 | `JWT_SECRET` leaks | Replace it with `wrangler secret put`. Merchants sign in again |
 | `SERVER_SIGNING_SECRET` leaks | Create a new testnet account and replace the secret |
+| `FEE_SPONSOR_SECRET` leaks | Create a new funded testnet account and replace the secret. The account only holds what pays the fees |
 | The database password leaks | Reset it in Neon, then run `wrangler hyperdrive update <id> --connection-string=...` and update the `DATABASE_URL` GitHub secret |
 | An integrator API key leaks | Contact the operator |
 
@@ -102,8 +104,10 @@ redeploy, and read the order again.
 A [Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) runs every minute. It applies
 the new events of the escrow contract in `ESCROW_CONTRACT_ID` to the orders, and saves its position in the database, so
 a redeploy continues where it stopped. Every tenth run, and any run that finds lost events, also compares up to 15 open
-orders with their escrows. A run that
-reaches the request limit of the plan fails, and the next one continues.
+orders with their escrows (8 when `FEE_SPONSOR_SECRET` is set). The same run then applies the
+[order timeouts](order-lifecycle.md#timeouts-configurable-parameters), and submits at most 2 `expire` or `dispute`
+transactions. Keep the fee account funded: without funds each submission fails, and the run is marked as an error. A run that reaches the request limit of the plan
+fails, and the next one continues.
 
 After redeploying the contract, update `ESCROW_CONTRACT_ID` in `wrangler.jsonc` and delete the saved position, so that
 the events of the new contract are read from the start. Orders locked in the old contract are no longer followed:
@@ -121,5 +125,4 @@ SELECT * FROM watcher_cursors;
 
 ## Not covered yet
 
-The API does not submit transactions yet ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)), so there is no
-fee account whose balance to monitor.
+Nothing watches the balance of the fee account yet ([#117](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/117)).

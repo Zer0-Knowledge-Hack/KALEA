@@ -43,6 +43,7 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 | `YADIO_RATES=true` | Live free-market reference rates for BOB and PEN from Yadio, no key | Demo rates, labelled as such |
 | `REFLECTOR_NETWORK=testnet` | Cross-check of the CoinGecko rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
 | `ESCROW_CONTRACT_ID` | The API follows the events of that Stellar escrow. `STELLAR_RPC_URL` sets the RPC server: optional on testnet, required on `stellar:pubnet` | No escrow watcher; orders move only through the simulated lifecycle |
+| `FEE_SPONSOR_SECRET` | The scheduled pass of the Worker submits `expire` and `dispute` when they are due, paid by that account; needs `ESCROW_CONTRACT_ID` | Nothing is submitted |
 | `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
 
 `apps/api/.env.example` describes every variable in it, and [Local development](#local-development) explains the formats.
@@ -163,7 +164,7 @@ bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
 ### Limits
 
 - Testnet only, and not audited.
-- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. It does not build or send the transactions yet, so its own lifecycle endpoints are still a simulation ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
+- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. Its lifecycle endpoints do not build or send transactions yet, so they are still a simulation ([#112](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/112)); with `FEE_SPONSOR_SECRET`, only `expire` and `dispute` are submitted, by the Worker.
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)
@@ -267,11 +268,13 @@ Demo credentials use comma-separated `<id>:<value>` pairs:
 
 - API `DATABASE_URL`: PostgreSQL connection string (`postgres://user:password@host:5432/kalea`). Migrations run at startup. Unset keeps state in memory, which a restart loses.
 - API `ESCROW_CONTRACT_ID`: Stellar escrow contract whose events move the orders. Unset runs no watcher. `STELLAR_RPC_URL` sets its RPC server; the public one is the default on testnet, and `stellar:pubnet` requires it.
+- API `FEE_SPONSOR_SECRET`: Stellar secret key (`S...`) of an account that only pays network fees. With it and `ESCROW_CONTRACT_ID`, the scheduled pass of the Worker submits `expire` and `dispute` when they are due. Use a testnet account of its own, and never commit it.
 - API `SEED_DEMO_DATA`: `true` or `false`. Unset seeds the demo integrators and merchants only without `DATABASE_URL`. See [docs/operator-guide.md](docs/operator-guide.md) to add real pilot users.
 - API `INTEGRATOR_API_KEYS`: integrator id and raw API key (at least 24 characters), e.g. `int_wallet:<key>,int_payments:<key>`. Keys are hashed at startup. The integrator must be stored: with `DATABASE_URL`, `int_wallet` and the other demo ids exist only with `SEED_DEMO_DATA=true`. The same applies to the merchant ids in `MERCHANT_*`. A missing one is named in a startup warning.
 - API `MERCHANT_ACCOUNTS`: merchant id and the Stellar public key it signs SEP-10 challenges with, e.g. `mer_andes:G...,mer_rio:G...,mer_azteca:G...`.
 - API `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` (optional, set together): enable `POST /v1/merchants/auth/privy`, which verifies a Privy access token (ES256, issuer and audience pinned) and returns the same merchant JWT as SEP-10. Use the app's public verification key, never the Privy app secret. `MERCHANT_PRIVY_USERS` links merchants to Privy users as `<merchantId>:<did:privy:...>` pairs.
 - API `MERCHANT_SOLANA_ACCOUNTS`: `<merchantId>:<base58 public key>` pairs allowed to sign in with a Solana wallet message (`GET /v1/merchants/auth/solana/challenge`, `POST /v1/merchants/auth/solana/token`). The challenge is single use, expires in 5 minutes and is bound to the account, the home domain and `solana:devnet`. No third party is involved. Set `HOME_DOMAIN` to the host of the web app that shows the sign-in button: the wallet compares it with the page it is signing for and warns when they differ.
+- API `LOCK_TIMEOUT_SECS`: seconds after which an order whose escrow was not locked expires, from 60 to 604800 (default `300`).
 - API `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`: escrow timeouts of new orders in seconds, from 60 to 604800 (defaults `300` and `900`). The first is the time to pay the fiat after the lock, the second the time to confirm it after it was marked as paid.
 - API `TRUST_PROXY`: number of reverse proxies in front of the API (default `0`). Rate limits (demo routes 30/min, `/v1/merchants/auth/*` 60/min, per client address) use the socket address, or with a value above 0 the Nth entry from the right of `X-Forwarded-For`. Set the real number: with `0` behind a proxy every client shares one bucket, and a value larger than the real one lets clients pick their own.
 - Web `PUBLIC_API_URL`: API base URL, inlined at build time (default `http://localhost:8787`). Set it in the environment or in `apps/web/.env`.
