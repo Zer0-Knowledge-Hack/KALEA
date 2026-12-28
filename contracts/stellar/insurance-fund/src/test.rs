@@ -179,3 +179,16 @@ fn pending_admin_is_required_to_accept() {
     s.env.set_auths(&[]);
     assert_eq!(s.fund.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
 }
+
+#[test]
+fn many_paid_cases_do_not_fill_the_instance_entry() {
+    let s = setup();
+    for n in 0u32..1_500 {
+        let mut bytes = [0u8; 32];
+        bytes[..4].copy_from_slice(&n.to_be_bytes());
+        let case = BytesN::from_array(&s.env, &bytes);
+        auth_payout(&s, &s.recipient, 1, &case);
+        s.fund.payout(&s.recipient, &1, &case);
+    }
+    assert_eq!(s.token.balance(&s.recipient), 1_500);
+}

@@ -9,8 +9,8 @@
 //! - **merchant**: withdraws its own vested rewards.
 //! - **arbiter**: applies a resolved dispute loss against unvested rewards. Slashed rewards always
 //!   go to the configured insurance fund, and every slash carries a unique case reference.
-//! - **admin**: configuration only; it never moves rewards directly. Escrow/arbiter rotations and
-//!   admin transfers are delayed or two-step and visible on-chain.
+//! - **admin**: configuration only; it never moves rewards directly. The escrow is set once, arbiter
+//!   rotations are delayed and admin transfers are two-step, all visible on-chain.
 //!
 //! The vault holds USDC (the configured token). Credits are recorded in daily vesting buckets and
 //! must be backed by the vault's token balance: `credit` only records the ledger entry, and the
@@ -76,12 +76,11 @@ enum Key {
     Arbiter,
     PendingArbiter,
     Escrow,
-    PendingEscrow,
     Token,
     InsuranceFund,
     TotalOwed,
     Credits(Address),
-    UsedSlashes,
+    UsedSlash(BytesN<32>),
 }
 
 #[contractevent]
@@ -110,17 +109,6 @@ pub struct Slashed {
 
 #[contractevent]
 pub struct EscrowChanged {
-    pub escrow: Address,
-}
-
-#[contractevent]
-pub struct EscrowProposed {
-    pub escrow: Address,
-    pub ready_at: u64,
-}
-
-#[contractevent]
-pub struct EscrowProposalCancelled {
     pub escrow: Address,
 }
 
@@ -223,6 +211,22 @@ fn save_credits(env: &Env, merchant: &Address, credits: &Map<u64, i128>) {
         .extend_ttl(&key, CREDITS_THRESHOLD, CREDITS_BUMP);
 }
 
+/// Sums every vested bucket into today's, so rewards a merchant leaves in the vault cannot grow its
+/// ledger entry until `credit`, and with it the release, no longer fits.
+fn merge_vested(env: &Env, credits: Map<u64, i128>, now_day: u64) -> Result<Map<u64, i128>, Error> {
+    let vested = vested_of(&credits, now_day)?;
+    let mut merged = Map::new(env);
+    for (day, amount) in credits.iter() {
+        if day > now_day {
+            merged.set(day, amount);
+        }
+    }
+    if vested > 0 {
+        merged.set(now_day, vested);
+    }
+    Ok(merged)
+}
+
 fn vested_of(credits: &Map<u64, i128>, now_day: u64) -> Result<i128, Error> {
     let mut total = 0i128;
     for (day, amount) in credits.iter() {
@@ -263,8 +267,9 @@ impl KaleaRewardVault {
         bump_instance(&env);
     }
 
-    /// Registers the escrow allowed to credit rewards. This bootstrap call is allowed once; later
-    /// rotations go through `propose_escrow` and the rotation delay.
+    /// Registers the escrow allowed to credit rewards. Allowed once: every order keeps the vault
+    /// named at lock, so moving a vault to another escrow would make its open orders impossible to
+    /// release. An escrow upgrade keeps the address; a new escrow needs a new vault.
     pub fn set_escrow(env: Env, escrow: Address) -> Result<(), Error> {
         admin(&env).require_auth();
         if env.storage().instance().has(&Key::Escrow) {
@@ -274,61 +279,6 @@ impl KaleaRewardVault {
         env.storage().instance().set(&Key::Escrow, &escrow);
         bump_instance(&env);
         EscrowChanged { escrow }.publish(&env);
-        Ok(())
-    }
-
-    pub fn propose_escrow(env: Env, escrow: Address) -> Result<(), Error> {
-        admin(&env).require_auth();
-        validate_escrow(&env, &escrow)?;
-        let ready_at = env
-            .ledger()
-            .timestamp()
-            .checked_add(ROTATION_DELAY_SECS)
-            .ok_or(Error::Overflow)?;
-        let pending = PendingChange {
-            address: escrow.clone(),
-            ready_at,
-        };
-        env.storage().instance().set(&Key::PendingEscrow, &pending);
-        bump_instance(&env);
-        EscrowProposed { escrow, ready_at }.publish(&env);
-        Ok(())
-    }
-
-    pub fn cancel_escrow(env: Env) -> Result<(), Error> {
-        admin(&env).require_auth();
-        let pending: PendingChange = env
-            .storage()
-            .instance()
-            .get(&Key::PendingEscrow)
-            .ok_or(Error::NoPendingChange)?;
-        env.storage().instance().remove(&Key::PendingEscrow);
-        bump_instance(&env);
-        EscrowProposalCancelled {
-            escrow: pending.address,
-        }
-        .publish(&env);
-        Ok(())
-    }
-
-    /// Applies a proposed escrow rotation once the delay has passed. Anyone can trigger it, since
-    /// the new escrow was already announced by the admin.
-    pub fn apply_escrow(env: Env) -> Result<(), Error> {
-        let pending: PendingChange = env
-            .storage()
-            .instance()
-            .get(&Key::PendingEscrow)
-            .ok_or(Error::NoPendingChange)?;
-        if env.ledger().timestamp() < pending.ready_at {
-            return Err(Error::ChangeNotReady);
-        }
-        env.storage().instance().remove(&Key::PendingEscrow);
-        env.storage().instance().set(&Key::Escrow, &pending.address);
-        bump_instance(&env);
-        EscrowChanged {
-            escrow: pending.address,
-        }
-        .publish(&env);
         Ok(())
     }
 
@@ -411,7 +361,7 @@ impl KaleaRewardVault {
         let vest_day = vest_at.checked_add(DAY_SECS - 1).ok_or(Error::Overflow)? / DAY_SECS;
         let vest_at = vest_day.checked_mul(DAY_SECS).ok_or(Error::Overflow)?;
 
-        let mut credits = load_credits(&env, &merchant);
+        let mut credits = merge_vested(&env, load_credits(&env, &merchant), now / DAY_SECS)?;
         let current = credits.get(vest_day).unwrap_or(0);
         let bucket = current.checked_add(amount).ok_or(Error::Overflow)?;
         credits.set(vest_day, bucket);
@@ -481,12 +431,8 @@ impl KaleaRewardVault {
         if to != insurance_fund(&env) {
             return Err(Error::InvalidDestination);
         }
-        let mut used: Map<BytesN<32>, bool> = env
-            .storage()
-            .instance()
-            .get(&Key::UsedSlashes)
-            .unwrap_or_else(|| Map::new(&env));
-        if used.get(case_ref.clone()).unwrap_or(false) {
+        let used = Key::UsedSlash(case_ref.clone());
+        if env.storage().persistent().has(&used) {
             return Err(Error::CaseAlreadyUsed);
         }
 
@@ -528,8 +474,11 @@ impl KaleaRewardVault {
             .checked_sub(amount)
             .ok_or(Error::Overflow)?;
         env.storage().instance().set(&Key::TotalOwed, &owed);
-        used.set(case_ref.clone(), true);
-        env.storage().instance().set(&Key::UsedSlashes, &used);
+        // An archived entry still exists and is restored before it is read, so a case stays used.
+        env.storage().persistent().set(&used, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&used, CREDITS_THRESHOLD, CREDITS_BUMP);
         bump_instance(&env);
 
         token::Client::new(&env, &token_address(&env)).transfer(
@@ -613,10 +562,6 @@ impl KaleaRewardVault {
 
     pub fn get_escrow(env: Env) -> Result<Address, Error> {
         escrow(&env)
-    }
-
-    pub fn get_pending_escrow(env: Env) -> Option<PendingChange> {
-        env.storage().instance().get(&Key::PendingEscrow)
     }
 
     pub fn get_token(env: Env) -> Address {

@@ -332,7 +332,7 @@ fn only_the_arbiter_can_slash() {
 }
 
 #[test]
-fn admin_rotation_is_delayed_and_bootstrap_escrow_is_one_time() {
+fn arbiter_rotation_is_delayed_and_the_escrow_is_set_once() {
     let s = setup();
     let new_escrow = s.env.register(MockEscrow, (s.token.address.clone(),));
     let new_arbiter = Address::generate(&s.env);
@@ -343,20 +343,7 @@ fn admin_rotation_is_delayed_and_bootstrap_escrow_is_one_time() {
         Err(Ok(Error::EscrowAlreadySet))
     );
 
-    let proposed_at = s.env.ledger().timestamp();
-    s.vault.propose_escrow(&new_escrow);
-    assert_eq!(
-        s.vault.get_pending_escrow(),
-        Some(PendingChange {
-            address: new_escrow.clone(),
-            ready_at: proposed_at + ROTATION_DELAY_SECS,
-        })
-    );
-    assert_eq!(s.vault.try_apply_escrow(), Err(Ok(Error::ChangeNotReady)));
-    advance(&s, ROTATION_DELAY_SECS);
-    s.vault.apply_escrow();
-    assert_eq!(s.vault.get_escrow(), new_escrow.clone());
-    assert_eq!(s.vault.get_pending_escrow(), None);
+    assert_eq!(s.vault.get_escrow(), s.escrow);
 
     s.vault.propose_arbiter(&new_arbiter);
     advance(&s, ROTATION_DELAY_SECS);
@@ -365,7 +352,6 @@ fn admin_rotation_is_delayed_and_bootstrap_escrow_is_one_time() {
 
     // The old admin can still propose, but non-admin callers cannot.
     s.env.set_auths(&[]);
-    assert!(s.vault.try_propose_escrow(&s.escrow).is_err());
     assert!(s.vault.try_propose_arbiter(&s.arbiter).is_err());
     assert!(s.vault.try_propose_admin(&s.admin).is_err());
 }
@@ -417,4 +403,42 @@ fn ledger_ttls_are_extended_on_use() {
         .as_contract(&s.vault.address, || s.env.storage().instance().get_ttl());
     assert!(persistent_after > 10);
     assert!(instance_after > 10);
+}
+
+#[test]
+fn many_slash_cases_do_not_fill_the_instance_entry() {
+    let s = setup();
+    credit(&s, &s.merchant, 2_000 * UNIT);
+    for n in 0u32..1_500 {
+        let mut bytes = [0u8; 32];
+        bytes[..4].copy_from_slice(&n.to_be_bytes());
+        slash(
+            &s,
+            &s.merchant,
+            UNIT,
+            &s.fund,
+            &BytesN::from_array(&s.env, &bytes),
+        );
+    }
+    assert_eq!(s.vault.total_owed(), 500 * UNIT);
+}
+
+#[test]
+fn matured_rewards_left_in_the_vault_share_one_bucket() {
+    let s = setup();
+    for _ in 0..40 {
+        credit(&s, &s.merchant, UNIT);
+        advance(&s, DAY);
+    }
+    let buckets = s.env.as_contract(&s.vault.address, || {
+        s.env
+            .storage()
+            .persistent()
+            .get::<Key, Map<u64, i128>>(&Key::Credits(s.merchant.clone()))
+            .unwrap()
+            .len()
+    });
+    assert!(buckets <= 9, "{buckets} buckets");
+    assert_eq!(s.vault.total(&s.merchant), 40 * UNIT);
+    assert_eq!(withdraw(&s, &s.merchant), 34 * UNIT);
 }

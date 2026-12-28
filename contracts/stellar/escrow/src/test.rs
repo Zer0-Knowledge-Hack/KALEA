@@ -1279,3 +1279,26 @@ fn longest_order_settles_inside_the_upgrade_window() {
 
 #[path = "vectors.rs"]
 mod vectors;
+
+#[test]
+fn lock_rejects_a_reward_for_a_vault_not_registered_to_this_escrow() {
+    let s = setup();
+    let g = || Address::generate(&s.env);
+    // a plain account as vault: the credit on release would fail for every order pinned to it
+    let id = s.env.register(
+        KaleaEscrow,
+        (
+            s.admin.clone(),
+            s.arbiter.clone(),
+            s.usdc.address.clone(),
+            g(),
+            s.fund.clone(),
+        ),
+    );
+    let esc = KaleaEscrowClient::new(&s.env, &id);
+    let mut p = params(&s, &s.merchant, &s.user, &s.merchant, 1);
+    p.reward_vault = esc.get_config().reward_vault;
+    assert_eq!(esc.try_lock(&p), Err(Ok(Error::InvalidVault)));
+    p.reward = 0;
+    esc.lock(&p);
+}

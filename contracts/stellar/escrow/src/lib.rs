@@ -517,6 +517,9 @@ impl KaleaEscrow {
         }
         check_timeout(p.payment_timeout)?;
         check_timeout(p.confirmation_timeout)?;
+        if p.reward > 0 {
+            check_vault_registered(&env, &c.reward_vault)?;
+        }
         let ref_key = Key::Ref(p.depositor.clone(), p.external_ref.clone());
         if env.storage().persistent().has(&ref_key) {
             return Err(Error::DuplicateRef);

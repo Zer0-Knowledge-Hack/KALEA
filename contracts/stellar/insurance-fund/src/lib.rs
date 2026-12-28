@@ -7,13 +7,14 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN,
-    Env, Map,
+    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN, Env,
 };
 
 const DAY_LEDGERS: u32 = 17_280; // ~5 s per ledger
 const INSTANCE_BUMP: u32 = 30 * DAY_LEDGERS;
 const INSTANCE_THRESHOLD: u32 = INSTANCE_BUMP - DAY_LEDGERS;
+const CASE_BUMP: u32 = 60 * DAY_LEDGERS;
+const CASE_THRESHOLD: u32 = CASE_BUMP - DAY_LEDGERS;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -31,7 +32,7 @@ enum Key {
     Admin,
     PendingAdmin,
     Token,
-    PaidCases,
+    PaidCase(BytesN<32>),
 }
 
 #[contractevent]
@@ -91,12 +92,8 @@ impl KaleaInsuranceFund {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
-        let mut paid: Map<BytesN<32>, bool> = env
-            .storage()
-            .instance()
-            .get(&Key::PaidCases)
-            .unwrap_or_else(|| Map::new(&env));
-        if paid.get(case_ref.clone()).unwrap_or(false) {
+        let paid = Key::PaidCase(case_ref.clone());
+        if env.storage().persistent().has(&paid) {
             return Err(Error::CaseAlreadyPaid);
         }
 
@@ -106,8 +103,11 @@ impl KaleaInsuranceFund {
             return Err(Error::InsufficientBalance);
         }
 
-        paid.set(case_ref.clone(), true);
-        env.storage().instance().set(&Key::PaidCases, &paid);
+        // An archived entry still exists and is restored before it is read, so a case stays paid.
+        env.storage().persistent().set(&paid, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&paid, CASE_THRESHOLD, CASE_BUMP);
         token.transfer(&me, &to, &amount);
         bump_instance(&env);
         Payout {
