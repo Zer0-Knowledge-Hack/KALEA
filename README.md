@@ -163,7 +163,7 @@ bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
 ### Limits
 
 - Testnet only, and not audited.
-- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. With `FEE_SPONSOR_SECRET` too, it builds the transactions of an order for their owners to sign, and submits them ([how](docs/order-lifecycle.md#transactions-of-an-order)). This has been tested without a network only: no order has gone through these endpoints on testnet yet. Without that key, the lifecycle endpoints are a simulation.
+- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. With `FEE_SPONSOR_SECRET` too, it builds the transactions of an order for their owners to sign, and submits them ([how](docs/order-lifecycle.md#transactions-of-an-order)). One buy order has gone through these endpoints on testnet, with throwaway accounts; the pilot has not enabled them yet. Without that key, the lifecycle endpoints are a simulation.
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)
