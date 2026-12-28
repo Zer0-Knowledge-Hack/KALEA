@@ -442,3 +442,47 @@ fn matured_rewards_left_in_the_vault_share_one_bucket() {
     assert_eq!(s.vault.total(&s.merchant), 40 * UNIT);
     assert_eq!(withdraw(&s, &s.merchant), 34 * UNIT);
 }
+
+#[test]
+fn only_the_admin_registers_an_escrow_that_holds_the_same_token() {
+    let s = setup();
+    let vault_id = s.env.register(
+        KaleaRewardVault,
+        (
+            s.admin.clone(),
+            s.arbiter.clone(),
+            s.token.address.clone(),
+            s.fund.clone(),
+        ),
+    );
+    let vault = KaleaRewardVaultClient::new(&s.env, &vault_id);
+    s.env.set_auths(&[]);
+    assert!(vault.try_set_escrow(&s.escrow).is_err());
+
+    s.env.mock_all_auths();
+    let other_token = Address::generate(&s.env);
+    let other = s.env.register(MockEscrow, (other_token,));
+    assert_eq!(vault.try_set_escrow(&other), Err(Ok(Error::InvalidEscrow)));
+    assert_eq!(vault.try_get_escrow(), Err(Ok(Error::NotInitialized)));
+}
+
+#[test]
+fn arbiter_rotation_waits_and_only_the_admin_cancels_it() {
+    let s = setup();
+    s.env.mock_all_auths();
+    s.vault.propose_arbiter(&Address::generate(&s.env));
+    assert_eq!(s.vault.try_apply_arbiter(), Err(Ok(Error::ChangeNotReady)));
+    s.env.set_auths(&[]);
+    assert!(s.vault.try_cancel_arbiter().is_err());
+    assert!(s.vault.get_pending_arbiter().is_some());
+}
+
+#[test]
+fn only_the_proposed_admin_accepts() {
+    let s = setup();
+    s.env.mock_all_auths();
+    s.vault.propose_admin(&Address::generate(&s.env));
+    s.env.set_auths(&[]);
+    assert!(s.vault.try_accept_admin().is_err());
+    assert_eq!(s.vault.get_admin(), s.admin);
+}

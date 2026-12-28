@@ -1302,3 +1302,50 @@ fn lock_rejects_a_reward_for_a_vault_not_registered_to_this_escrow() {
     p.reward = 0;
     esc.lock(&p);
 }
+
+#[test]
+fn set_reward_vault_rejects_a_vault_of_another_escrow_or_token() {
+    let s = setup();
+    // registered to this escrow, but holding another token
+    let other_token = Address::generate(&s.env);
+    let wrong_token = s
+        .env
+        .register(MockVault, (s.esc.address.clone(), other_token));
+    assert_eq!(
+        s.esc.try_set_reward_vault(&wrong_token),
+        Err(Ok(Error::InvalidVault))
+    );
+    // same token, registered to another escrow
+    let wrong_escrow = s.env.register(
+        MockVault,
+        (Address::generate(&s.env), s.usdc.address.clone()),
+    );
+    assert_eq!(
+        s.esc.try_set_reward_vault(&wrong_escrow),
+        Err(Ok(Error::InvalidVault))
+    );
+}
+
+mod mock_vault {
+    use soroban_sdk::{contract, contractimpl, Address, Env};
+
+    #[contract]
+    pub struct MockVault;
+
+    #[contractimpl]
+    impl MockVault {
+        pub fn __constructor(env: Env, escrow: Address, token: Address) {
+            env.storage().instance().set(&0u32, &escrow);
+            env.storage().instance().set(&1u32, &token);
+        }
+
+        pub fn get_escrow(env: Env) -> Address {
+            env.storage().instance().get(&0u32).unwrap()
+        }
+
+        pub fn get_token(env: Env) -> Address {
+            env.storage().instance().get(&1u32).unwrap()
+        }
+    }
+}
+use mock_vault::MockVault;

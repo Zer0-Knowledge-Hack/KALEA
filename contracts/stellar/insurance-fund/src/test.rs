@@ -192,3 +192,13 @@ fn many_paid_cases_do_not_fill_the_instance_entry() {
     }
     assert_eq!(s.token.balance(&s.recipient), 1_500);
 }
+
+#[test]
+fn only_the_proposed_admin_accepts() {
+    let s = setup();
+    s.env.mock_all_auths();
+    s.fund.propose_admin(&Address::generate(&s.env));
+    s.env.set_auths(&[]);
+    assert!(s.fund.try_accept_admin().is_err());
+    assert_eq!(s.fund.get_admin(), s.admin);
+}
