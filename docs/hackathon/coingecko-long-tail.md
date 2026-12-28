@@ -128,7 +128,7 @@ pnpm test
 ## Limits
 
 - CoinGecko does not quote BOB or PEN, so Bolivia and Peru keep their demo rates. A second source would be its own issue.
-- No API is hosted today, so the public website shows demo rates. The live rates run locally.
+- No API is hosted today, so the public website shows demo rates. The live rates run locally. (Update, 27 December 2026: an API is hosted now, and the public website shows its live rates for Brazil and Mexico.)
 - Testnet and devnet only. Neither escrow is audited.
 
 Powered by [CoinGecko](https://www.coingecko.com/en/api).

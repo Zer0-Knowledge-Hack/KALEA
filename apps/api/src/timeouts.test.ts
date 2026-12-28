@@ -1,3 +1,4 @@
+import { TransactionUnknownError } from '@kalea/settlement';
 import { SEEDED } from './test-helpers.js';
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order, type OrderStatus } from '@kalea/shared';
@@ -7,6 +8,7 @@ import { createMemoryPersistence } from './persistence/memory.js';
 import { createPostgresPersistence } from './persistence/postgres.js';
 import {
   CLAIM_LEASE_MS,
+  MAX_SUBMISSIONS,
   createPgTimeoutClaimStore,
   MAX_ESCROW_LOOKUPS,
   runOrderTimeouts,
@@ -64,9 +66,9 @@ function claimStore(): TimeoutClaimStore {
   const claimed = new Set<string>();
   return {
     async claim(key) {
-      if (claimed.has(key)) return false;
+      if (claimed.has(key)) return null;
       claimed.add(key);
-      return true;
+      return key;
     },
     async release(key) {
       claimed.delete(key);
@@ -75,6 +77,7 @@ function claimStore(): TimeoutClaimStore {
 }
 
 const actions = () => ({
+  handles: vi.fn<TimeoutActionPort['handles']>(() => true),
   submitExpire: vi.fn<TimeoutActionPort['submitExpire']>(async () => {}),
   submitDispute: vi.fn<TimeoutActionPort['submitDispute']>(async () => {}),
 });
@@ -201,6 +204,44 @@ describe('runOrderTimeouts', () => {
     expect(second.expireSubmitted).toEqual(['ord_bad']);
   });
 
+  it('keeps the claim of a submission that may have run', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'), SEEDED);
+    const port = actions();
+    port.submitExpire.mockRejectedValueOnce(new TransactionUnknownError('ab'.repeat(32)));
+    const settlement = { actions: port, claims: claimStore() };
+
+    expect((await run(persistence, T0 + 600_000, settlement, vi.fn())).failed).toEqual(['ord_e']);
+    await run(persistence, T0 + 600_000, settlement);
+    expect(port.submitExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('claims and submits nothing for an order without an escrow it handles', async () => {
+    const persistence = memory();
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'), SEEDED);
+    const port = actions();
+    port.handles.mockReturnValue(false);
+    const claims = claimStore();
+    const claim = vi.spyOn(claims, 'claim');
+
+    await run(persistence, T0 + 600_000, { actions: port, claims });
+    expect(claim).not.toHaveBeenCalled();
+    expect(port.submitExpire).not.toHaveBeenCalled();
+  });
+
+  it('submits a limited number of actions in one pass, and the rest in the next', async () => {
+    const persistence = memory();
+    const ids = Array.from({ length: MAX_SUBMISSIONS + 1 }, (_, i) => `ord_${i}`);
+    for (const id of ids) await persistence.orders.save(makeOrder(id, 'escrow_locked'), SEEDED);
+    const port = actions();
+    const settlement = { actions: port, claims: claimStore() };
+
+    await run(persistence, T0 + 600_000, settlement);
+    expect(port.submitExpire).toHaveBeenCalledTimes(MAX_SUBMISSIONS);
+    await run(persistence, T0 + 600_000, settlement);
+    expect(port.submitExpire).toHaveBeenCalledTimes(ids.length);
+  });
+
   it('submits once when two passes overlap', async () => {
     const persistence = memory();
     await persistence.orders.save(makeOrder('ord_c', 'created'), SEEDED);
@@ -298,16 +339,21 @@ describe('PostgreSQL claims', () => {
     const first = createPgTimeoutClaimStore(db, () => now);
     const second = createPgTimeoutClaimStore(db, () => now);
 
-    expect(await first.claim('a')).toBe(true);
-    expect(await second.claim('a')).toBe(false);
+    expect(await first.claim('a')).toBeTruthy();
+    expect(await second.claim('a')).toBeNull();
     now = T0 + CLAIM_LEASE_MS;
-    expect(await second.claim('a')).toBe(false);
+    expect(await second.claim('a')).toBeNull();
     now = T0 + CLAIM_LEASE_MS + 1;
-    expect(await second.claim('a')).toBe(true);
-    expect(await first.claim('a')).toBe(false);
+    const taken = await second.claim('a');
+    expect(taken).toBeTruthy();
+    expect(await first.claim('a')).toBeNull();
 
-    await second.release('a');
-    expect(await first.claim('a')).toBe(true);
+    // A pass that outlived its lease cannot release the claim of the next one.
+    await first.release('a', new Date(T0).toISOString());
+    expect(await first.claim('a')).toBeNull();
+
+    await second.release('a', taken!);
+    expect(await first.claim('a')).toBeTruthy();
   }, 30_000);
 
   it('expires and submits over a real schema', async () => {
@@ -341,7 +387,10 @@ describe('created orders that can have an escrow', () => {
       'stellar:testnet:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' as const,
   };
   const due = T0 + LOCK_TIMEOUT_SECS * 1000;
-  const found = (escrowId: string) => ({ ref: { chain: 'stellar:testnet', escrowId } });
+  const found = (escrowId: string, status = 'escrow_locked') => ({
+    ref: { chain: 'stellar:testnet', escrowId },
+    status,
+  });
   const lookup = (answer: () => Promise<unknown> = async () => null) => ({
     chain: 'stellar:testnet' as const,
     findEscrow: vi.fn(answer) as any,
@@ -380,6 +429,18 @@ describe('created orders that can have an escrow', () => {
       expect.stringMatching(/^[0-9a-f]{64}$/),
     );
   });
+
+  it.each(['expired', 'cancelled'])(
+    'expires an order whose escrow is %s, which holds no funds',
+    async (status) => {
+      const { result, statusOf } = await run([order('a')], {
+        lookup: lookup(async () => found('CC:1', status)),
+        eventsRead: true,
+      });
+      expect(await statusOf('a')).toBe('expired');
+      expect(result).toMatchObject({ expiredCreated: ['a'], failed: [] });
+    },
+  );
 
   it('expires an order without an escrow, or whose escrow was rejected', async () => {
     const none = await run([order('a')], { lookup: lookup(), eventsRead: true });

@@ -5,9 +5,9 @@ import { env as config } from './env.js';
 import { createPgDatabase, type Database } from './persistence/database.js';
 import { postgresPersistence } from './persistence/postgres.js';
 import { liveRates } from './rates/live.js';
-import { liveEscrowLookup, liveSettlementSync } from './settlement-live.js';
+import { liveEscrowLookup, liveSettlementSync, liveTimeoutActions } from './settlement-live.js';
 import { RECONCILE_EVERY_MS } from './settlement-sync.js';
-import { runOrderTimeouts } from './timeouts.js';
+import { createPgTimeoutClaimStore, runOrderTimeouts } from './timeouts.js';
 
 interface Bindings {
   HYPERDRIVE: { connectionString: string };
@@ -44,6 +44,10 @@ const app = createApp({ ...(rates ? { rates } : {}), persistence });
 
 const sync = liveSettlementSync(persistence);
 const lookup = liveEscrowLookup(persistence);
+const actions = liveTimeoutActions(persistence);
+const claims = createPgTimeoutClaimStore({
+  query: (text, params) => current().query(text, params),
+});
 const MINUTE_MS = 60_000;
 
 export default {
@@ -63,8 +67,9 @@ export default {
             await sync({
               reconcile:
                 Math.floor(scheduledTime / MINUTE_MS) % (RECONCILE_EVERY_MS / MINUTE_MS) === 0,
-              // The free plan allows 50 network requests per run, and an order takes up to two.
-              limit: 15,
+              // The free plan allows 50 network requests per run, an order takes up to two, and the
+              // timeouts that are submitted need their share.
+              limit: actions ? 8 : 15,
               signal,
             });
             // A pass that runs out of time resolves too.
@@ -79,6 +84,7 @@ export default {
           persistence,
           lockTimeoutSecs: config.lockTimeoutSecs,
           ...(lookup ? { escrows: { lookup, eventsRead } } : {}),
+          ...(actions ? { settlement: { actions, claims } } : {}),
           now: () => scheduledTime,
         });
         // So that the run shows as failed in Cloudflare; the next one retries.

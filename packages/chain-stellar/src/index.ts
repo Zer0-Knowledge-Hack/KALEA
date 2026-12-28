@@ -4,9 +4,15 @@ export {
   createStellarKeypair,
   createStellarWalletAuth,
   signStellarChallenge,
+  stellarAccountOf,
   type StellarChainId,
   type StellarWalletAuthConfig,
 } from './auth';
+export {
+  SponsorRejectedError,
+  TransactionFailedError,
+  TransactionUnknownError,
+} from '@kalea/settlement';
 export { lockCall, markPaidCall, releaseCall, type LockTerms } from './escrow-calls';
 export {
   createStellarSettlementReader,
@@ -14,8 +20,6 @@ export {
   type StellarSettlementReaderConfig,
 } from './settlement';
 export {
-  TransactionFailedError,
-  TransactionUnknownError,
   authorize,
   requestAuthorization,
   submitSponsored,
@@ -24,4 +28,11 @@ export {
   type SponsoredCallContext,
   type SubmittedCall,
 } from './sponsored-call';
+export {
+  createStellarFeeSponsor,
+  createStellarSettlement,
+  signStellarTransaction,
+  type StellarFeeSponsorConfig,
+  type StellarSettlementConfig,
+} from './transactions';
 export { EventHistoryGapError } from './watch';
