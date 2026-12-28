@@ -79,6 +79,10 @@ export const docsEn = {
   },
   rateLimits: { demo: '30 requests per minute per IP', auth: '60 requests per minute per IP' },
   params: {
+    action: 'What the owner is going to sign.',
+    evidence: 'SHA-256 hash of the payment receipt, in lowercase hex. Only for `mark_paid`.',
+    transactionId: 'The `id` of the transaction the API built.',
+    signedPayload: 'What the wallet returned after signing the `payload`.',
     id: 'Order id returned when the order was created, for example `ord_…`.',
     country:
       'ISO 3166-1 alpha-2 country code from the catalog: BO, AR, BR, CO, PE, MX, CL or EC. Only BO, BR, PE and MX have demo pricing.',
@@ -150,10 +154,20 @@ export const docsEn = {
       purpose:
         'Prefunded USDC balance, the part reserved by fees of open orders, what is available, and the fees paid so far.',
     },
+    buildTransaction: {
+      summary: 'Build an order transaction',
+      purpose:
+        'Returns what the owner of an action has to sign, on a network that settles on-chain. On a buy order the merchant locks and releases, and the integrator marks the payment or cancels; on a sell order it is the other way around. Either party can dispute. It has to be submitted within one minute.',
+    },
+    submitTransaction: {
+      summary: 'Submit a signed transaction',
+      purpose:
+        'Takes the signed payload, checks it against what the API built, pays the network fee and submits it once. The order does not change here: it moves when the event of its escrow arrives. With `confirmed: false` the result is not known yet, so read the order instead of signing again.',
+    },
     orderEvent: {
       summary: 'Advance the order lifecycle (simulation)',
       purpose:
-        'Moves an order through the lifecycle. Today this is a simulation of what the escrow will do on-chain: no funds move and the escrow id is synthetic. Each transition is checked with `canTransition()` and with who is allowed to perform it. Repeating the transition that produced the current status returns the order unchanged.',
+        'Moves an order through the lifecycle, only where nothing settles on-chain. It is a simulation of what the escrow will do on-chain: no funds move and the escrow id is synthetic. Each transition is checked with `canTransition()` and with who is allowed to perform it. Repeating the transition that produced the current status returns the order unchanged.',
     },
     challenge: {
       summary: 'Start a merchant sign-in (SEP-10)',
@@ -204,14 +218,27 @@ export const docsEn = {
     quote_already_used:
       'The quote already created an order with a different `endUserRef`, `endUserAccount` or `payee`. Request a new quote.',
     not_found: 'The route does not exist.',
+    settlement_unavailable:
+      'This order does not settle on-chain, so it has no transactions to sign.',
+    settled_on_chain: 'This order changes only through its escrow. Request a transaction instead.',
+    lock_in_flight:
+      'The lock of this order was already sent, so the order cannot be cancelled by request.',
+    lock_window_closed: 'The order is about to expire, so there is no time left to sign its lock.',
+    action_refused:
+      'The escrow would refuse the action now, for example because a deadline passed.',
+    transaction_not_found: 'The transaction does not exist, or someone else requested it.',
+    transaction_expired: 'It was not submitted within one minute. Request a new one.',
+    transaction_in_progress: 'It was already sent. Read the order to see its result.',
+    transaction_rejected:
+      'The signed payload is not what the API built, or its signature is not valid.',
+    transaction_failed: 'The network rejected it and nothing changed. Request a new one.',
     invalid_transition: 'The order cannot move from its current status to the requested one.',
     no_merchant_capacity: 'No merchant serves that country and rail with enough free capacity.',
     rate_limited:
       'Too many requests from this IP. Wait for the number of seconds in the `Retry-After` header.',
     internal_error: 'Unexpected server error. The body never contains internal details.',
     reference_rate_unavailable: 'The reference rate for that country is degraded. Retry shortly.',
-    network_unavailable:
-      'The settlement network could not be read to check the account. Retry shortly.',
+    network_unavailable: 'The settlement network could not be reached. Retry shortly.',
   },
   home: {
     arch: {

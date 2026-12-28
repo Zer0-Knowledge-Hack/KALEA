@@ -78,6 +78,11 @@ export const docsPtBr: DocsDictionary = {
     auth: '60 requisições por minuto por IP',
   },
   params: {
+    action: 'O que o dono da ação vai assinar.',
+    evidence:
+      'Hash SHA-256 do comprovante de pagamento, em hexadecimal minúsculo. Só para `mark_paid`.',
+    transactionId: 'O `id` da transação que a API construiu.',
+    signedPayload: 'O que a carteira devolveu depois de assinar o `payload`.',
     id: 'Id da ordem devolvido na criação, por exemplo `ord_…`.',
     country:
       'Código de país ISO 3166-1 alfa-2 do catálogo: BO, AR, BR, CO, PE, MX, CL ou EC. Só BO, BR, PE e MX têm preços demo.',
@@ -149,10 +154,20 @@ export const docsPtBr: DocsDictionary = {
       purpose:
         'Saldo USDC pré-financiado, a parte reservada por tarifas de ordens abertas, o que está disponível e as tarifas pagas até agora.',
     },
+    buildTransaction: {
+      summary: 'Construir uma transação da ordem',
+      purpose:
+        'Devolve o que o dono de uma ação precisa assinar, em uma rede que liquida on-chain. Em uma ordem de compra o merchant bloqueia e libera, e o integrador marca o pagamento ou cancela; em uma ordem de venda é o contrário. Qualquer uma das partes pode abrir uma disputa. Deve ser enviada em até um minuto.',
+    },
+    submitTransaction: {
+      summary: 'Enviar uma transação assinada',
+      purpose:
+        'Recebe o conteúdo assinado, compara com o que a API construiu, paga a taxa da rede e o envia uma única vez. A ordem não muda aqui: ela muda quando chega o evento do seu escrow. Com `confirmed: false` o resultado ainda não é conhecido; consulte a ordem em vez de assinar de novo.',
+    },
     orderEvent: {
       summary: 'Avançar o ciclo de vida da ordem (simulação)',
       purpose:
-        'Move uma ordem pelo ciclo de vida. Hoje é uma simulação do que o escrow fará on-chain: nenhum fundo se move e o id do escrow é sintético. Cada transição é verificada com `canTransition()` e conforme quem pode executá-la. Repetir a transição que produziu o status atual devolve a ordem sem alteração.',
+        'Move uma ordem pelo ciclo de vida, só onde nada é liquidado on-chain. É uma simulação do que o escrow fará on-chain: nenhum fundo se move e o id do escrow é sintético. Cada transição é verificada com `canTransition()` e conforme quem pode executá-la. Repetir a transição que produziu o status atual devolve a ordem sem alteração.',
     },
     challenge: {
       summary: 'Iniciar o login de um merchant (SEP-10)',
@@ -204,14 +219,26 @@ export const docsPtBr: DocsDictionary = {
     quote_already_used:
       'A cotação já criou uma ordem com outro `endUserRef`, `endUserAccount` ou `payee`. Peça uma nova cotação.',
     not_found: 'A rota não existe.',
+    settlement_unavailable:
+      'Esta ordem não é liquidada on-chain, então não tem transações para assinar.',
+    settled_on_chain: 'Esta ordem só muda por meio do seu escrow. Solicite uma transação.',
+    lock_in_flight:
+      'O bloqueio desta ordem já foi enviado, então ela não pode ser cancelada por solicitação.',
+    lock_window_closed: 'A ordem está prestes a expirar e não há tempo para assinar o bloqueio.',
+    action_refused: 'O escrow recusaria a ação agora, por exemplo porque um prazo venceu.',
+    transaction_not_found: 'A transação não existe ou foi solicitada por outra parte.',
+    transaction_expired: 'Não foi enviada em até um minuto. Solicite uma nova.',
+    transaction_in_progress: 'Já foi enviada. Consulte a ordem para ver o resultado.',
+    transaction_rejected:
+      'O conteúdo assinado não é o que a API construiu, ou a assinatura não é válida.',
+    transaction_failed: 'A rede a rejeitou e nada mudou. Solicite uma nova.',
     invalid_transition: 'A ordem não pode passar do status atual para o solicitado.',
     no_merchant_capacity:
       'Nenhum merchant atende esse país e trilho com capacidade livre suficiente.',
     rate_limited:
       'Requisições demais deste IP. Aguarde os segundos indicados no cabeçalho `Retry-After`.',
     internal_error: 'Erro inesperado do servidor. O corpo nunca traz detalhes internos.',
-    network_unavailable:
-      'Não foi possível ler a rede de liquidação para verificar a conta. Tente em instantes.',
+    network_unavailable: 'Não foi possível acessar a rede de liquidação. Tente em instantes.',
     reference_rate_unavailable:
       'A taxa de referência desse país está degradada. Tente de novo em instantes.',
   },
