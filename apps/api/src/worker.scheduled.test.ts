@@ -9,6 +9,7 @@ import worker from './worker.js';
 const network = vi.hoisted(() => ({
   sync: (async () => {}) as () => Promise<void>,
   escrow: null as { ref: { escrowId: string } } | null,
+  expired: [] as string[],
 }));
 
 vi.mock('./settlement-live.js', () => ({
@@ -16,6 +17,13 @@ vi.mock('./settlement-live.js', () => ({
   liveEscrowLookup: () => ({
     chain: 'stellar:testnet',
     findEscrow: async () => network.escrow,
+  }),
+  liveTimeoutActions: () => ({
+    handles: () => true,
+    submitExpire: async ({ id }: { id: string }) => {
+      network.expired.push(id);
+    },
+    submitDispute: async () => {},
   }),
 }));
 
@@ -146,6 +154,21 @@ describe('Worker scheduled handler', () => {
     await scheduled(T0 + 360_000);
     expect((await persistence.orders.get('ord_f'))?.status).toBe('expired');
     warn.mockRestore();
+  });
+
+  it('submits expire once for a locked order past its payment deadline', async () => {
+    await persistence.orders.save({
+      ...order('ord_h'),
+      ...accounts,
+      status: 'escrow_locked',
+      escrowId: 'CC:3',
+      paymentDeadline: new Date(T0 + 600_000).toISOString(),
+    });
+    network.sync = async () => {};
+
+    await scheduled(T0 + 600_000);
+    await scheduled(T0 + 660_000);
+    expect(network.expired).toEqual(['ord_h']);
   });
 
   it('expires no order of the network when its events cannot be read', async () => {

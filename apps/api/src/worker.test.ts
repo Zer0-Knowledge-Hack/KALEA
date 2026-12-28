@@ -4,7 +4,10 @@ import worker from './worker.js';
 
 // Covered in worker.scheduled.test.ts: here nothing listens on the database.
 const timeouts = vi.hoisted(() => vi.fn(async () => ({ failed: [] as string[] })));
-vi.mock('./timeouts.js', () => ({ runOrderTimeouts: timeouts }));
+vi.mock('./timeouts.js', () => ({
+  runOrderTimeouts: timeouts,
+  createPgTimeoutClaimStore: () => ({}),
+}));
 
 // Nothing listens here, so a request that reaches the database fails instead of answering.
 const HYPERDRIVE = { connectionString: 'postgres://postgres:postgres@127.0.0.1:1/postgres' };
@@ -51,6 +54,7 @@ describe('Worker entry', () => {
       vi.doMock('./settlement-live.js', () => ({
         liveSettlementSync: () => sync,
         liveEscrowLookup: () => undefined,
+        liveTimeoutActions: () => undefined,
       }));
       vi.resetModules();
       const configured = (await import('./worker.js')).default;
@@ -61,6 +65,20 @@ describe('Worker entry', () => {
       expect(calls.map(([options]) => options.reconcile)).toEqual([true, false, false, true]);
       for (const [options] of calls)
         expect(options).toMatchObject({ limit: 15, signal: expect.any(AbortSignal) });
+    }, 30_000);
+
+    it('leaves part of the request limit to the timeouts it submits', async () => {
+      const sync = vi.fn(async () => {});
+      vi.doMock('./settlement-live.js', () => ({
+        liveSettlementSync: () => sync,
+        liveEscrowLookup: () => undefined,
+        liveTimeoutActions: () => ({}),
+      }));
+      vi.resetModules();
+      const configured = (await import('./worker.js')).default;
+      vi.doUnmock('./settlement-live.js');
+      await configured.scheduled({ scheduledTime: 0 }, env);
+      expect(sync).toHaveBeenCalledWith(expect.objectContaining({ limit: 8 }));
     }, 30_000);
 
     it('fails when the pass fails, so that Cloudflare marks the run as an error', async () => {

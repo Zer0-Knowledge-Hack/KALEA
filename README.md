@@ -42,6 +42,7 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 | `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
 | `REFLECTOR_NETWORK=testnet` | Cross-check of the live rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
 | `ESCROW_CONTRACT_ID` | The API follows the events of that Stellar escrow. `STELLAR_RPC_URL` sets the RPC server: optional on testnet, required on `stellar:pubnet` | No escrow watcher; orders move only through the simulated lifecycle |
+| `FEE_SPONSOR_SECRET` | The scheduled pass of the Worker submits `expire` and `dispute` when they are due, paid by that account; needs `ESCROW_CONTRACT_ID` | Nothing is submitted |
 | `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
 
 `apps/api/.env.example` describes every variable in it, and [Local development](#local-development) explains the formats.
@@ -162,7 +163,7 @@ bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
 ### Limits
 
 - Testnet only, and not audited.
-- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. It does not build or send the transactions yet, so its own lifecycle endpoints are still a simulation ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)).
+- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. Its lifecycle endpoints do not build or send transactions yet, so they are still a simulation ([#112](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/112)); with `FEE_SPONSOR_SECRET`, only `expire` and `dispute` are submitted, by the Worker.
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)
@@ -257,6 +258,7 @@ Demo credentials use comma-separated `<id>:<value>` pairs:
 
 - API `DATABASE_URL`: PostgreSQL connection string (`postgres://user:password@host:5432/kalea`). Migrations run at startup. Unset keeps state in memory, which a restart loses.
 - API `ESCROW_CONTRACT_ID`: Stellar escrow contract whose events move the orders. Unset runs no watcher. `STELLAR_RPC_URL` sets its RPC server; the public one is the default on testnet, and `stellar:pubnet` requires it.
+- API `FEE_SPONSOR_SECRET`: Stellar secret key (`S...`) of an account that only pays network fees. With it and `ESCROW_CONTRACT_ID`, the scheduled pass of the Worker submits `expire` and `dispute` when they are due. Use a testnet account of its own, and never commit it.
 - API `SEED_DEMO_DATA`: `true` or `false`. Unset seeds the demo integrators and merchants only without `DATABASE_URL`. See [docs/operator-guide.md](docs/operator-guide.md) to add real pilot users.
 - API `INTEGRATOR_API_KEYS`: integrator id and raw API key (at least 24 characters), e.g. `int_wallet:<key>,int_payments:<key>`. Keys are hashed at startup. The integrator must be stored: with `DATABASE_URL`, `int_wallet` and the other demo ids exist only with `SEED_DEMO_DATA=true`. The same applies to the merchant ids in `MERCHANT_*`. A missing one is named in a startup warning.
 - API `MERCHANT_ACCOUNTS`: merchant id and the Stellar public key it signs SEP-10 challenges with, e.g. `mer_andes:G...,mer_rio:G...,mer_azteca:G...`.
