@@ -390,19 +390,30 @@ fn ledger_ttls_are_extended_on_use() {
     let s = setup();
     credit(&s, &s.merchant, 100 * UNIT);
     let key = Key::Credits(s.merchant.clone());
-    s.env.as_contract(&s.vault.address, || {
-        s.env.storage().persistent().extend_ttl(&key, 0, 10);
-        s.env.storage().instance().extend_ttl(0, 10);
-    });
+    let ttls = || {
+        s.env.as_contract(&s.vault.address, || {
+            (
+                s.env.storage().persistent().get_ttl(&key),
+                s.env.storage().instance().get_ttl(),
+            )
+        })
+    };
+    // two days later both entries are below their threshold
+    let two_days = || {
+        s.env
+            .ledger()
+            .with_mut(|l| l.sequence_number += 2 * DAY_LEDGERS)
+    };
+
+    two_days();
+    assert!(ttls().0 < CREDITS_THRESHOLD);
     let _ = s.vault.vested(&s.merchant);
-    let persistent_after: u32 = s.env.as_contract(&s.vault.address, || {
-        s.env.storage().persistent().get_ttl(&key)
-    });
-    let instance_after: u32 = s
-        .env
-        .as_contract(&s.vault.address, || s.env.storage().instance().get_ttl());
-    assert!(persistent_after > 10);
-    assert!(instance_after > 10);
+    assert_eq!(ttls().0, CREDITS_BUMP);
+
+    assert!(ttls().1 < INSTANCE_THRESHOLD);
+    s.env.mock_all_auths();
+    s.vault.propose_arbiter(&Address::generate(&s.env));
+    assert_eq!(ttls().1, INSTANCE_BUMP);
 }
 
 #[test]
@@ -485,4 +496,16 @@ fn only_the_proposed_admin_accepts() {
     s.env.set_auths(&[]);
     assert!(s.vault.try_accept_admin().is_err());
     assert_eq!(s.vault.get_admin(), s.admin);
+}
+
+#[test]
+fn a_cancelled_arbiter_rotation_never_applies() {
+    let s = setup();
+    s.env.mock_all_auths();
+    s.vault.propose_arbiter(&Address::generate(&s.env));
+    s.vault.cancel_arbiter();
+    assert_eq!(s.vault.get_pending_arbiter(), None);
+    advance(&s, ROTATION_DELAY_SECS);
+    assert_eq!(s.vault.try_apply_arbiter(), Err(Ok(Error::NoPendingChange)));
+    assert_eq!(s.vault.get_arbiter(), s.arbiter);
 }
