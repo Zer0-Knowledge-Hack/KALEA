@@ -8,6 +8,8 @@ export interface ReferenceRate {
   asOf: string;
   /** A currency that should be live is being served from the demo value. */
   degraded: boolean;
+  /** Set when a second, independent source agreed with this rate within the configured bound. */
+  checkedBy?: 'reflector';
 }
 
 /** Port for market reference rates (`docs/architecture.md`). Adapters live next to this file. */

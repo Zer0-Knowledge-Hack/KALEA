@@ -11,12 +11,13 @@ fi
 
 case "$1" in
   contracts)
-    pattern='^(contracts/|\.github/workflows/ci\.yml$|scripts/ci-changed\.sh$)'
+    # The escrow test vectors are compiled into the contract tests.
+    pattern='^(contracts/|docs/escrow-test-vectors\.json$|\.github/workflows/ci\.yml$|scripts/ci-changed\.sh$)'
     grep -qE "$pattern" <<<"$files" && echo true || echo false
     ;;
   code)
     # Paths the Node suite does not depend on.
-    ignored='^(docs/|contracts/|programs/|[^/]+\.md$|\.github/)'
+    ignored='^(docs/|contracts/|[^/]+\.md$|\.github/)'
     always='^\.github/workflows/ci\.yml$'
     if grep -qE "$always" <<<"$files" || grep -qvE "$ignored" <<<"$files"; then
       echo true

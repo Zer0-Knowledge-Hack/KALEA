@@ -3,6 +3,7 @@
  * Business rules: odd/tasks/b2b-latam-ramp.md ("Business model"), docs/business-model.md
  * and docs/order-lifecycle.md.
  */
+import { CHAIN_USDC_DECIMALS, type AccountRef, type ChainId } from './chain';
 
 // ---------------------------------------------------------------------------
 // Countries, currencies and rails
@@ -57,6 +58,7 @@ export interface Merchant {
   alias: string;
   countries: Country[];
   rails: Rail[];
+  chains: ChainId[];
   rating: number;
   /** USDC-equivalent liquidity the merchant can commit to open orders (either side). */
   capacityUsdc: number;
@@ -93,6 +95,7 @@ export interface QuoteBreakdown {
 
 /** What the end user sees: one all-in rate and exact amounts. `breakdown` is internal. */
 export interface Quote {
+  chain: ChainId;
   side: Side;
   country: Country;
   fiatCurrency: FiatCurrency;
@@ -108,6 +111,8 @@ export interface Quote {
 export interface QuoteInput {
   pricing: CorridorPricing;
   integrator: Pick<Integrator, 'feeBps'>;
+  /** Settlement network; determines USDC decimals. Defaults to `stellar:testnet`. */
+  chain?: ChainId;
   side: Side;
   rail: Rail;
   amount: number;
@@ -139,6 +144,8 @@ export class QuoteError extends Error {
  * Display formatting (e.g. 2 USDC decimals) is a presentation concern.
  */
 export const USDC_DECIMALS = 7;
+/** Smallest `recipientUsdc` the escrow contracts accept (Soroban and Solana): below it, `lock` fails. */
+export const MIN_RECIPIENT_USDC = 1;
 const RATE_DECIMALS = 6;
 
 type RoundMode = 'floor' | 'ceil' | 'round';
@@ -149,11 +156,13 @@ export function roundTo(value: number, decimals: number, mode: RoundMode = 'roun
   return Math[mode](scaled) / factor;
 }
 
-const bps = (value: number, basisPoints: number) =>
-  roundTo((value * basisPoints) / 10_000, USDC_DECIMALS, 'floor');
+const bps = (value: number, basisPoints: number, decimals: number) =>
+  roundTo((value * basisPoints) / 10_000, decimals, 'floor');
 
 export function computeQuote(input: QuoteInput): Quote {
   const { pricing, integrator, side, rail, amount, amountIn, now } = input;
+  const chain = input.chain ?? 'stellar:testnet';
+  const usdcDecimals = CHAIN_USDC_DECIMALS[chain];
   const { country } = pricing;
   const { currency, fiatDecimals } = COUNTRY_CATALOG[country];
 
@@ -171,26 +180,33 @@ export function computeQuote(input: QuoteInput): Quote {
   let usdcAmount: number;
   if (amountIn === 'fiat') {
     fiatAmount = roundTo(amount, fiatDecimals);
-    usdcAmount = roundTo(fiatAmount / rate, USDC_DECIMALS, side === 'buy' ? 'floor' : 'ceil');
+    usdcAmount = roundTo(fiatAmount / rate, usdcDecimals, side === 'buy' ? 'floor' : 'ceil');
   } else {
-    usdcAmount = roundTo(amount, USDC_DECIMALS);
+    usdcAmount = roundTo(amount, usdcDecimals);
     fiatAmount = roundTo(usdcAmount * rate, fiatDecimals, side === 'buy' ? 'ceil' : 'floor');
   }
 
-  const merchantRewardUsdc = bps(usdcAmount, pricing.merchantRewardBps);
-  const insuranceUsdc = bps(usdcAmount, pricing.insuranceBps);
+  const merchantRewardUsdc = bps(usdcAmount, pricing.merchantRewardBps, usdcDecimals);
+  const insuranceUsdc = bps(usdcAmount, pricing.insuranceBps, usdcDecimals);
   // buy: the merchant locks end-user amount + reward + insurance.
   // sell: the end user locks the amount; reward and insurance come out of the merchant's share.
   const escrowUsdc =
     side === 'buy'
-      ? roundTo(usdcAmount + merchantRewardUsdc + insuranceUsdc, USDC_DECIMALS)
+      ? roundTo(usdcAmount + merchantRewardUsdc + insuranceUsdc, usdcDecimals)
       : usdcAmount;
   const recipientUsdc =
     side === 'buy'
       ? usdcAmount
-      : roundTo(usdcAmount - merchantRewardUsdc - insuranceUsdc, USDC_DECIMALS);
+      : roundTo(usdcAmount - merchantRewardUsdc - insuranceUsdc, usdcDecimals);
+  // Checked on the rounded amount the escrow would lock, which also rejects amounts that round to zero.
+  if (recipientUsdc < MIN_RECIPIENT_USDC)
+    throw new QuoteError(
+      'invalid_amount',
+      `Amount is too small: the recipient must get at least ${MIN_RECIPIENT_USDC} USDC`,
+    );
 
   return {
+    chain,
     side,
     country,
     fiatCurrency: currency,
@@ -204,7 +220,7 @@ export function computeQuote(input: QuoteInput): Quote {
       insuranceUsdc,
       escrowUsdc,
       recipientUsdc,
-      integratorFeeUsdc: bps(usdcAmount, integrator.feeBps),
+      integratorFeeUsdc: bps(usdcAmount, integrator.feeBps, usdcDecimals),
     },
     expiresAt: new Date(now + QUOTE_TTL_MS).toISOString(),
   };
@@ -217,17 +233,23 @@ export function computeQuote(input: QuoteInput): Quote {
 export interface MerchantCriteria {
   country: Country;
   rail: Rail;
+  chain: ChainId;
   /** USDC the merchant must be able to commit (use the escrow amount on buy). */
   usdcAmount: number;
 }
 
-/** Best-rated merchant serving the country and rail with enough capacity; ties go to the larger capacity. */
-export function selectMerchant(
-  merchants: readonly Merchant[],
+/** Best-rated merchant serving the country, rail and chain with enough capacity; ties go to the larger capacity. */
+export function selectMerchant<M extends Merchant>(
+  merchants: readonly M[],
   criteria: MerchantCriteria,
-): Merchant | undefined {
+): M | undefined {
   return merchants
-    .filter((m) => m.countries.includes(criteria.country) && m.rails.includes(criteria.rail))
+    .filter(
+      (m) =>
+        m.countries.includes(criteria.country) &&
+        m.rails.includes(criteria.rail) &&
+        m.chains.includes(criteria.chain),
+    )
     .filter((m) => m.capacityUsdc >= criteria.usdcAmount)
     .sort((a, b) => b.rating - a.rating || b.capacityUsdc - a.capacityUsdc)[0];
 }
@@ -271,13 +293,23 @@ export type OrderKind = 'transfer' | 'qr_payment';
 export const isOrderKindAllowed = (side: Side, kind: OrderKind): boolean =>
   kind === 'transfer' || side === 'sell';
 
-/** Amounts are fixed at creation and never change afterwards. */
+/** Amounts and chain are fixed at creation and never change afterwards. */
 export interface Order {
   id: string;
+  /** Quote the order was created from: its price and amounts are the order's. A quote creates one order. */
+  quoteId: string;
   integratorId: string;
   /** Opaque end-user reference supplied by the integrator. */
   endUserRef: string;
+  /**
+   * The end user's account on `chain`: it receives the USDC on a buy and provides it on a sell. Every new order has
+   * it; absent only on orders stored before it existed, which cannot settle on-chain.
+   */
+  readonly endUserAccount?: AccountRef;
   merchantId: string;
+  /** The account linked to the merchant on `chain` at creation. Absent where the network does not settle on-chain and on older orders. */
+  readonly merchantAccount?: AccountRef;
+  readonly chain: ChainId;
   side: Side;
   /** Defaults to "transfer". */
   kind?: OrderKind;
@@ -294,8 +326,16 @@ export interface Order {
   /** ISO 8601 time of that reference rate. */
   rateAsOf?: string;
   breakdown: QuoteBreakdown;
+  /** Seconds the fiat payer has to pay and mark the payment, counted from the escrow lock. Fixed at creation. */
+  readonly paymentTimeoutSecs: number;
+  /** Seconds the other party has to confirm the payment, counted from when it was marked. Fixed at creation. */
+  readonly confirmationTimeoutSecs: number;
+  /** ISO 8601 time at which the time to pay ends; null until the escrow is locked. */
+  paymentDeadline: string | null;
   /** Soroban escrow identifier; null until the escrow is created. */
   escrowId: string | null;
+  /** An escrow with this order's reference that the order does not accept: other terms, or locked after it closed. Internal. */
+  rejectedEscrowId?: string;
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
@@ -334,6 +374,7 @@ export const DEMO_MERCHANTS: Merchant[] = [
     alias: 'Andes Liquidity',
     countries: ['BO', 'PE'],
     rails: ['qr_simple', 'bank_transfer', 'yape'],
+    chains: ['stellar:testnet'],
     rating: 4.9,
     capacityUsdc: 20_000,
   },
@@ -342,6 +383,7 @@ export const DEMO_MERCHANTS: Merchant[] = [
     alias: 'Rio Liquidity',
     countries: ['BR'],
     rails: ['pix'],
+    chains: ['stellar:testnet'],
     rating: 4.8,
     capacityUsdc: 50_000,
   },
@@ -350,6 +392,7 @@ export const DEMO_MERCHANTS: Merchant[] = [
     alias: 'Azteca Liquidity',
     countries: ['MX'],
     rails: ['spei'],
+    chains: ['stellar:testnet'],
     rating: 4.7,
     capacityUsdc: 15_000,
   },

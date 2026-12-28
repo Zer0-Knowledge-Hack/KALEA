@@ -1,4 +1,4 @@
-import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk';
+import { createStellarKeypair, signStellarChallenge } from '@kalea/chain-stellar';
 import { createApp, type AppConfig } from './app.js';
 import { hashApiKey } from './auth.js';
 
@@ -8,19 +8,29 @@ export const KEYS = {
   payments: 'kalea_test_payments_0123456789abcd',
 } as const;
 
+/** The end user's account on the default chain in test orders. */
+export const END_USER = 'stellar:testnet:GBDQ3IJVB5IS5TNGFC4Q3KNRMVLHHLZMBEVD35SSX4EIZY5WP5I2FCR4';
+
 export const T0 = Date.parse('2026-11-08T12:00:00.000Z');
+
+export interface TestKeypair {
+  publicKey: string;
+  secret: string;
+}
 
 /** Builds an isolated app with fresh in-memory state, test keys and a controllable clock. */
 export function setup(overrides: Partial<AppConfig> = {}) {
   const clock = { now: T0 };
-  const merchantKp = Keypair.random();
+  const merchantKp = createStellarKeypair();
   const app = createApp({
     integratorKeys: [
       { integratorId: 'int_wallet', keyHash: hashApiKey(KEYS.wallet) },
       { integratorId: 'int_payments', keyHash: hashApiKey(KEYS.payments) },
     ],
-    merchantAccounts: [{ merchantId: 'mer_andes', account: merchantKp.publicKey() }],
+    merchantAccounts: [{ merchantId: 'mer_andes', account: merchantKp.publicKey }],
     now: () => clock.now,
+    // Tests send `X-Forwarded-For: <client>, <proxy>`: two proxies in front, so the client is the second from the right.
+    trustedProxies: 2,
     ...overrides,
   });
 
@@ -45,19 +55,36 @@ export function setup(overrides: Partial<AppConfig> = {}) {
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
 
-  async function merchantLogin(kp = merchantKp, signer = kp) {
-    const res = await app.request(`/v1/merchants/auth/challenge?account=${kp.publicKey()}`);
-    const { transaction, networkPassphrase } = await res.json();
-    const tx = TransactionBuilder.fromXDR(transaction, networkPassphrase);
-    tx.sign(signer);
-    return app.request('/v1/merchants/auth/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transaction: tx.toXDR() }),
+  /** Quotes `input` and creates the order from that quote. Returns the quote's response if quoting fails. */
+  async function placeOrder(
+    { payee, ...input }: { payee?: { qrPayload: string } } & Record<string, unknown>,
+    {
+      key = KEYS.wallet as string,
+      endUserRef = 'user-42',
+      endUserAccount = END_USER as string,
+    } = {},
+  ) {
+    const quoted = await call('/v1/quotes', { key, body: input });
+    if (quoted.status !== 200) return quoted;
+    const { quote } = await quoted.json();
+    return call('/v1/orders', {
+      key,
+      body: { quoteId: quote.id, endUserRef, endUserAccount, payee },
     });
   }
 
-  return { app, clock, call, merchantKp, merchantLogin };
+  async function merchantLogin(kp: TestKeypair = merchantKp, signer: TestKeypair = kp) {
+    const res = await app.request(`/v1/merchants/auth/challenge?account=${kp.publicKey}`);
+    const { transaction } = await res.json();
+    const signed = signStellarChallenge(transaction, 'stellar:testnet', signer.secret);
+    return app.request('/v1/merchants/auth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transaction: signed }),
+    });
+  }
+
+  return { app, clock, call, placeOrder, merchantKp, merchantLogin };
 }
 
 export const buyBo = {

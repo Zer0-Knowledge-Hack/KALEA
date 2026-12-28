@@ -24,5 +24,5 @@ export const btnGhostDark = `${btn} border border-white/40 text-white hover:bord
 
 export const REPO = 'https://github.com/Zer0-Knowledge-Hack/KALEA';
 export const DOCS_URL = `${REPO}/tree/main/docs`;
-// TODO: real contact channel. GitHub issues are a placeholder until a demo booking or sales inbox exists.
+// Questions about the brand. TODO: a real inbox; customers use the waitlist form.
 export const CONTACT_URL = `${REPO}/issues`;

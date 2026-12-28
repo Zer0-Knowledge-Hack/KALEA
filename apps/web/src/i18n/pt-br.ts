@@ -8,13 +8,12 @@ import type { Dictionary } from './en';
  */
 export const ptBr: Dictionary = {
   meta: {
-    title:
-      'Kalea: infraestrutura de rampas de stablecoins e pagamentos locais para empresas na LATAM',
+    title: 'Kalea: API de rampas USDC para empresas na LATAM',
     keywords:
       'rampas de stablecoins, on-ramp USDC, API de rampas, pagamentos LATAM, Pix, SPEI, Yape, pagamentos QR, API fiat para USDC',
     description:
-      'Uma única API para rampas de entrada e de saída entre moeda local e stablecoins, e pagamentos via QR na América Latina, com cotações fixas com tudo incluído, trilhos locais e liquidação on-chain. Ao vivo na devnet da Solana e na testnet da Stellar.',
-    ogImageAlt: 'Logo da Kalea sobre uma rua em perspectiva',
+      'Adicione rampas USDC e pagamentos via QR ao seu produto com uma única API: Pix, SPEI, Yape e QR Simple. Hoje em testnet.',
+    ogImageAlt: 'Kalea: rampas USDC para empresas na LATAM',
   },
   nav: {
     product: 'Produto',
@@ -23,7 +22,7 @@ export const ptBr: Dictionary = {
     developers: 'Desenvolvedores',
     pricing: 'Preços',
     faq: 'FAQ',
-    cta: 'Agende uma demo',
+    cta: 'Lista de espera',
     menu: 'Menu',
     home: 'Página inicial da Kalea',
     language: 'Idioma',
@@ -45,8 +44,8 @@ export const ptBr: Dictionary = {
       ['Sem', 'complicação.'],
     ],
     sub: 'Uma única API para rampas de entrada, rampas de saída e pagamentos via QR em toda a América Latina.',
-    primary: 'Explore a API',
-    secondary: 'Entenda como funciona',
+    primary: 'Entre na lista de espera',
+    secondary: 'Explore a API',
     diagram: {
       title: 'Fluxo de integração',
       note: 'Hoje a API simula o ciclo de vida da ordem; os contratos de escrow estão implantados em redes de teste.',
@@ -211,10 +210,14 @@ export const ptBr: Dictionary = {
     none: 'Nenhuma',
     amountIn: 'Valor em {currency}',
     invalid: 'Digite um valor válido.',
+    tooSmall: 'Valor muito baixo: a ordem deve entregar pelo menos 1 USDC. Digite um valor maior.',
     unavailable: 'Cotação indisponível',
     rateLimited: 'Muitas cotações em pouco tempo; exibindo preços de demonstração locais.',
     sourceLive: 'Cotação ao vivo · API de demonstração em testnet',
     sourceDemo: 'Preços de demonstração · valores ilustrativos',
+    rateRefLive: 'Referência de preço médio de mercado da CoinGecko',
+    rateUpdated: ', atualizada às {time}',
+    rateRefDemo: 'Taxa de referência de demonstração; não é um dado de mercado ao vivo',
     poweredBy: 'Com tecnologia',
   },
   coverage: {
@@ -223,9 +226,9 @@ export const ptBr: Dictionary = {
     sub: 'Feita para suportar USDC e USDT em blockchains EVM e não EVM.',
     columns: ['País', 'Moeda', 'Trilhos', 'Status'],
     legend:
-      'Ao vivo: corredor de demonstração com preços, liquidado na devnet da Solana e na testnet da Stellar.',
+      'Testnet: corredor de demonstração com preços; contratos de escrow na devnet da Solana e na testnet da Stellar.',
     networksLabel: 'Stablecoins e redes',
-    live: 'Ao vivo',
+    live: 'Testnet',
     next: 'Em breve',
     liveAsset: 'USDC na Solana e na Stellar',
     liveNote: 'Hoje, em testnet.',
@@ -247,7 +250,6 @@ export const ptBr: Dictionary = {
     featuresNext: ['Webhooks e um SDK'],
     next: '— em breve',
     docs: 'Leia a documentação',
-    key: 'Solicite uma chave de API',
     response: 'Resposta',
     apiTitle: 'API em 1 minuto',
     tabRequest: 'Requisição',
@@ -289,7 +291,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Quais redes e stablecoins vocês suportam?',
-          a: 'Hoje, USDC na devnet da Solana, onde o programa de escrow está ao vivo, e na testnet da Stellar. A Kalea foi feita para suportar USDC e USDT em redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) e Tron; essas vêm a seguir.',
+          a: 'Hoje, USDC na devnet da Solana, onde o programa de escrow está implantado, e na testnet da Stellar. A Kalea foi feita para suportar USDC e USDT em redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) e Tron; essas vêm a seguir.',
         },
         {
           q: 'Quais países são atendidos?',
@@ -324,10 +326,18 @@ export const ptBr: Dictionary = {
     },
   },
   cta: {
-    headline: 'Adicione rampas LATAM ao seu produto.',
-    sub: 'Comece no sandbox em testnet ou revise seus corredores com o time.',
-    start: 'Comece a construir',
-    demo: 'Agende uma demo',
+    headline: 'Saiba primeiro quando a Kalea estiver disponível.',
+    sub: 'Hoje a Kalea funciona em redes de teste. Deixe seu e-mail e avisaremos quando ela funcionar na mainnet.',
+    email: 'E-mail de trabalho',
+    placeholder: 'voce@empresa.com',
+    country: 'País',
+    choose: 'Escolha um',
+    other: 'Outro',
+    submit: 'Entrar na lista',
+    notice: 'Usamos seu e-mail e seu país apenas para avisar sobre o lançamento.',
+    invalid: 'Digite um e-mail válido e escolha um país.',
+    failed: 'Não foi possível salvar seu e-mail. Tente novamente em instantes.',
+    success: 'Você está na lista. Avisaremos quando a Kalea estiver disponível.',
   },
   pwa: {
     offline:
@@ -341,7 +351,7 @@ export const ptBr: Dictionary = {
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',
-    status: 'Ao vivo na devnet da Solana e na testnet da Stellar · mais redes em breve',
+    status: 'Escrow na devnet da Solana e na testnet da Stellar · mais redes em breve',
     brand: 'Marca',
     github: 'GitHub',
   },

@@ -4,11 +4,11 @@
 FROM ubuntu:24.04
 
 # Agave must match the version that built the deployed program
-# (programs/solana-escrow/deployments/devnet.md), or `cargo build-sbf`
+# (contracts/solana/escrow/deployments/devnet.md), or `cargo build-sbf`
 # produces a binary with a different hash.
 ARG AGAVE_VERSION=4.4.2
 # Host Rust for cargo and the LiteSVM tests, which need rustc 1.97.1 or newer.
-# Matches programs/solana-escrow/tests-litesvm/rust-toolchain.toml, so rustup
+# Matches contracts/solana/escrow/tests-litesvm/rust-toolchain.toml, so rustup
 # does not download another toolchain on every run.
 ARG RUST_VERSION=1.98.1
 # Anchor CLI is only used to build the IDL (`anchor idl build`); the program
@@ -38,8 +38,8 @@ RUN curl -fsSL -o /usr/local/bin/anchor \
 
 # Pre-create volume mount points owned by the dev user; new named volumes copy this ownership.
 RUN mkdir -p \
-        /workspace/programs/solana-escrow/target \
-        /workspace/programs/solana-escrow/tests-litesvm/target \
+        /workspace/contracts/solana/escrow/target \
+        /workspace/contracts/solana/escrow/tests-litesvm/target \
     && chown -R ubuntu:ubuntu /workspace
 
 USER ubuntu

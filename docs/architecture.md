@@ -30,10 +30,10 @@ flowchart LR
 | --- | --- | --- |
 | Integrator API / SDK | Quotes, orders, balance, webhooks. Scoped per integrator | Planned (`/v1`) |
 | Matching and pricing engine | Picks a merchant for each order. Prices per country and side over a reference rate: buy = mid + markup, sell = mid - discount | Planned |
-| Soroban order escrow (`kalea-escrow`) | One escrow per order in Stellar USDC. Fixed amounts, configurable timeouts, fee/reward/insurance split on release, refund on timeout | Deployed on Stellar testnet ([contracts](../contracts/README.md)) and ported to Solana devnet ([program](../programs/solana-escrow/README.md)); not wired into the API |
-| Merchant reward vault | Holds rewards in 7-day cycles before merchants can withdraw | Implemented in `contracts/reward-vault`; testnet redeploy pending |
-| Insurance fund | Receives ~0.1% per order; covers losses from resolved disputes | Implemented in `contracts/insurance-fund`; testnet redeploy pending |
-| Disputes | Freezes the escrow, collects evidence, resolves to release or refund | Contract freeze/resolve implemented; API resolution planned |
+| Soroban order escrow (`kalea-escrow`) | One escrow per order in Stellar USDC. Fixed amounts, configurable timeouts, fee/reward/insurance split on release, refund on timeout | Deployed on Stellar testnet ([contracts](../contracts/README.md)) and ported to Solana devnet ([program](../contracts/solana/escrow/README.md)); not wired into the API |
+| Merchant reward vault | Holds rewards in 7-day cycles before merchants can withdraw | Implemented in `contracts/stellar/reward-vault`; testnet deployment pending |
+| Insurance fund | Receives ~0.1% per order; covers losses from resolved disputes | Implemented in `contracts/stellar/insurance-fund`; testnet deployment pending |
+| Disputes | Freezes the escrow, collects evidence, resolves to release or refund | Planned |
 | Identity port | KYC/liveness and social-proof providers behind one interface | Planned |
 | Wallet / auth port | Wallet and account provider behind one interface | Planned |
 | Prefunded balance ledger | Integrator USDC balances and per-order fee debits | Planned |
@@ -45,7 +45,7 @@ Kalea builds B2B fiat <-> USDC clearing infrastructure optimized for **Stellar a
 | Dimension | EVM Solutions | Kalea on Stellar (Soroban) |
 | :--- | :--- | :--- |
 | **User Onboarding** | Requires Account Abstraction (ERC-4337) and deploying smart contract proxy wallets (EIP-1167) per user. | Native ed25519 accounts (Freighter, mobile wallets); no contract proxy needed. |
-| **Fee Sponsorship** | Complex Paymaster contracts burning volatile ETH/gas. | Native Fee-Bump Transactions ([CAP-0015](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0015.md)); relayer wraps transaction and pays XLM base fee. |
+| **Fee Sponsorship** | Complex Paymaster contracts burning volatile ETH/gas. | A sponsor account is the transaction source and pays the XLM fee; the user signs only a Soroban authorization entry. No extra contract. |
 | **Settlement Finality** | Probabilistic or L2 batch-submission delays; vulnerable to block reorganizations. | Deterministic 5-second ledger consensus without reorgs; instant clearing certainty. |
 | **Token Standard** | ERC-20 with allowance/permit approval steps. | Stellar Asset Contract (SAC / SEP-41) with unified Soroban interop. |
 | **Contract Footprint** | Bloated state often storing off-chain metadata on-chain. | Strict off-chain/on-chain boundary; Soroban storage TTL minimized per order. |
@@ -71,9 +71,9 @@ To maintain high throughput, low latency, and minimal gas costs, Kalea enforces 
 
 ## Gasless UX: Fee Sponsorship & Pollar Status
 
-- **Protocol Mechanism**: Stellar's native Fee-Bump Transactions (CAP-0015) allow a designated relayer to pay network fees while the user signs with their own key.
-- **Pollar (`pollar.xyz`)**: Planned relayer infrastructure to sponsor contract transitions (`lock`, `mark_fiat_sent`, `release`, `cancel`, `expire`) so end users and merchants never need XLM.
-- **Current Status**: **Planned / Architectural Design**. Pollar integration is specified for production rollout and is out-of-scope for the foundational MVP codebase (see `odd/tasks/b2b-latam-ramp.md`). The Soroban contract and API signatures are designed to be transparently enveloped by fee-bump relayers without modifying contract business logic.
+- **Protocol Mechanism**: A sponsor account is the source of the transaction and pays the network fee. The owner of the action signs only the Soroban authorization entry ([ADR 0002](adr/0002-stellar-testnet-pilot.md)).
+- **Pollar (`pollar.xyz`)**: Candidate hosted relayer for later. Whether it supports this flow has not been verified; the pilot uses its own fee account.
+- **Current Status**: `packages/chain-stellar` implements it for every order action, up to a maximum fee per transaction. `pnpm demo:stellar` uses it on testnet for `lock`, `mark_paid` and `release`. The API does not use it yet ([#112](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/112)).
 
 ## Authentication
 

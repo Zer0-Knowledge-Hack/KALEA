@@ -1,14 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import { Keypair } from '@stellar/stellar-sdk';
-import { decodeJwt } from 'jose';
+import {
+  STELLAR_NETWORK_PASSPHRASE,
+  createStellarAdapter,
+  createStellarKeypair,
+} from '@kalea/chain-stellar';
+import { createChainRegistry, type WalletAuthPort } from '@kalea/settlement';
+import { formatAccountRef, type ChainId } from '@kalea/shared';
+import { SignJWT, decodeJwt } from 'jose';
+import { env } from './env';
 import { KEYS, T0, buyBo, sellBo, setup } from './test-helpers';
+
+const SOLANA_DEVNET: ChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
+
+function mockSolanaAuth(): WalletAuthPort {
+  return {
+    chain: SOLANA_DEVNET,
+    isValidAccount: (account) => account.startsWith(`${SOLANA_DEVNET}:`),
+    createChallenge: async (account) => ({
+      chain: SOLANA_DEVNET,
+      account,
+      message: `challenge:${account}`,
+      expiresAt: '2026-11-08T12:05:00.000Z',
+    }),
+    verifyChallenge: async (signed) =>
+      signed.account ?? formatAccountRef(SOLANA_DEVNET, signed.signedMessage),
+  };
+}
 
 const DAY = 24 * 60 * 60_000;
 
 async function withOrder(body: object = buyBo, ctx = setup()) {
-  const { order } = await (
-    await ctx.call('/v1/orders', { key: KEYS.wallet, body: { endUserRef: 'u1', ...body } })
-  ).json();
+  const { order } = await (await ctx.placeOrder({ ...body })).json();
   const { token } = await (await ctx.merchantLogin()).json();
   const asMerchant = (type: string) =>
     ctx.call(`/v1/orders/${order.id}/events`, { token, body: { type } });
@@ -18,22 +40,47 @@ async function withOrder(body: object = buyBo, ctx = setup()) {
 }
 
 describe('merchant SEP-10 auth', () => {
-  it('issues a merchant JWT whose subject is the Stellar account', async () => {
+  it('issues a merchant JWT whose subject is a CAIP-10 AccountRef', async () => {
     const { merchantLogin, merchantKp } = setup();
     const res = await merchantLogin();
     const body = await res.json();
+    const expectedSub = `stellar:testnet:${merchantKp.publicKey}`;
     expect(res.status).toBe(200);
-    expect(body).toMatchObject({ account: merchantKp.publicKey(), merchantId: 'mer_andes' });
-    expect(decodeJwt(body.token)).toMatchObject({ sub: merchantKp.publicKey(), role: 'merchant' });
+    expect(body).toMatchObject({ account: expectedSub, merchantId: 'mer_andes' });
+    expect(decodeJwt(body.token)).toMatchObject({ sub: expectedSub, role: 'merchant' });
+  });
+
+  it('returns the network passphrase with the challenge so wallets sign on the right network', async () => {
+    const { app, merchantKp } = setup();
+    const res = await app.request(`/v1/merchants/auth/challenge?account=${merchantKp.publicKey}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      networkPassphrase: STELLAR_NETWORK_PASSPHRASE['stellar:testnet'],
+      chain: 'stellar:testnet',
+    });
+  });
+
+  it('rejects a raw G... JWT subject like any other invalid subject', async () => {
+    const { call, merchantKp } = setup();
+    const rawToken = await new SignJWT({ role: 'merchant' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject(merchantKp.publicKey)
+      .setIssuer(env.homeDomain)
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(env.jwtSecret);
+    const res = await call('/v1/merchants/me/orders', { token: rawToken });
+    expect(res.status).toBe(401);
+    expect((await res.json()).error.code).toBe('invalid_token');
   });
 
   it('rejects invalid accounts, unknown merchants, wrong signers and missing transactions', async () => {
     const { app, merchantLogin } = setup();
     expect((await app.request('/v1/merchants/auth/challenge?account=nope')).status).toBe(400);
-    const unknown = await merchantLogin(Keypair.random());
+    const unknown = await merchantLogin(createStellarKeypair());
     expect(unknown.status).toBe(403);
     expect((await unknown.json()).error.code).toBe('unknown_merchant');
-    const kp = Keypair.random();
+    const kp = createStellarKeypair();
     expect((await merchantLogin(undefined, kp)).status).toBe(401);
     const missing = await app.request('/v1/merchants/auth/token', {
       method: 'POST',
@@ -48,6 +95,91 @@ describe('merchant SEP-10 auth', () => {
     expect((await ctx.call('/v1/balance', { token })).status).toBe(401);
     expect((await ctx.call('/v1/merchants/me/orders', { key: KEYS.wallet })).status).toBe(401);
   });
+
+  it('links one CAIP-10 account per chain to the same merchantId via WalletAuthPort', async () => {
+    const stellarKp = createStellarKeypair();
+    const solAccount = formatAccountRef(
+      SOLANA_DEVNET,
+      'So1anaMerchant11111111111111111111111111111',
+    );
+    const chainRegistry = createChainRegistry([
+      createStellarAdapter({ chain: 'stellar:testnet', homeDomain: 'localhost' }),
+      { chain: SOLANA_DEVNET, walletAuth: mockSolanaAuth() },
+    ]);
+    const ctx = setup({
+      chainRegistry,
+      merchantAccounts: [
+        {
+          merchantId: 'mer_andes',
+          account: formatAccountRef('stellar:testnet', stellarKp.publicKey),
+        },
+        { merchantId: 'mer_andes', account: solAccount },
+      ],
+    });
+
+    const stellarRes = await (await ctx.merchantLogin(stellarKp)).json();
+    expect(stellarRes.merchantId).toBe('mer_andes');
+
+    const solChallenge = await ctx.app.request(
+      `/v1/merchants/auth/challenge?account=${encodeURIComponent(solAccount)}`,
+    );
+    expect(solChallenge.status).toBe(200);
+    const { transaction } = await solChallenge.json();
+    const solTokenRes = await ctx.call('/v1/merchants/auth/token', {
+      body: { chain: SOLANA_DEVNET, account: solAccount, transaction },
+    });
+    expect(solTokenRes.status).toBe(200);
+    expect(await solTokenRes.json()).toMatchObject({
+      account: solAccount,
+      merchantId: 'mer_andes',
+    });
+  });
+
+  it('rejects duplicate CAIP-10 accounts for the same merchant and chain', () => {
+    const kp1 = createStellarKeypair();
+    const kp2 = createStellarKeypair();
+    expect(() =>
+      setup({
+        merchantAccounts: [
+          { merchantId: 'mer_andes', account: formatAccountRef('stellar:testnet', kp1.publicKey) },
+          { merchantId: 'mer_andes', account: formatAccountRef('stellar:testnet', kp2.publicKey) },
+        ],
+      }),
+    ).toThrow(/Duplicate merchant account/);
+  });
+
+  it('starts with a Stellar, a Solana and a Privy entry for the same merchant', async () => {
+    const stellarKp = createStellarKeypair();
+    const ctx = setup({
+      merchantAccounts: [
+        { merchantId: 'mer_andes', account: stellarKp.publicKey },
+        { merchantId: 'mer_andes', account: 'So11111111111111111111111111111111111111112' },
+        { merchantId: 'mer_andes', account: 'did:privy:abc123' },
+      ],
+    });
+    const res = await ctx.merchantLogin(stellarKp);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ merchantId: 'mer_andes' });
+  });
+
+  it('still rejects two raw Stellar accounts, or one Privy id linked twice', () => {
+    expect(() =>
+      setup({
+        merchantAccounts: [
+          { merchantId: 'mer_andes', account: createStellarKeypair().publicKey },
+          { merchantId: 'mer_andes', account: createStellarKeypair().publicKey },
+        ],
+      }),
+    ).toThrow(/Duplicate merchant account/);
+    expect(() =>
+      setup({
+        merchantAccounts: [
+          { merchantId: 'mer_andes', account: 'did:privy:abc123' },
+          { merchantId: 'mer_other', account: 'did:privy:abc123' },
+        ],
+      }),
+    ).toThrow(/Duplicate merchant link/);
+  });
 });
 
 describe('buy lifecycle simulation', () => {
@@ -57,9 +189,12 @@ describe('buy lifecycle simulation', () => {
     expect(locked.order).toMatchObject({
       status: 'escrow_locked',
       escrowId: expect.stringMatching(/^sim_/),
+      paymentDeadline: new Date(T0 + 300_000).toISOString(),
     });
     expect((await (await asIntegrator('fiat_sent')).json()).order.status).toBe('fiat_sent');
-    expect((await (await asMerchant('released')).json()).order.status).toBe('released');
+    const released = await (await asMerchant('released')).json();
+    expect(released.order.status).toBe('released');
+    expect(released.order.chain).toBe('stellar:testnet');
   });
 
   it('forbids the wrong actor and invalid transitions', async () => {
@@ -188,5 +323,6 @@ describe('cancellation and scoping', () => {
     });
     expect(orders[0].integratorFeeUsdc).toBeUndefined();
     expect(orders[0].integratorId).toBeUndefined();
+    expect(orders[0].quoteId).toBeUndefined();
   });
 });

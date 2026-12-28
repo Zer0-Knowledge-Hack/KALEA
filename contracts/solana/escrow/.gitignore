@@ -1,0 +1,5 @@
+target/
+node_modules/
+# Keypairs are ignored repo-wide by the root .gitignore (id.json, *keypair*.json,
+# keypairs/, **/.config/solana/) and their contents are matched by the
+# solana-keypair-json rule in .gitleaks.toml.

@@ -9,12 +9,12 @@ import { COUNTRY_NAMES, RAIL_NAMES } from '../lib/catalog';
  */
 export const en = {
   meta: {
-    title: 'Kalea: stablecoin ramp and local payments infrastructure for LATAM businesses',
+    title: 'Kalea: USDC ramp API for LATAM businesses',
     keywords:
       'stablecoin ramps, USDC on-ramp, off-ramp API, LATAM payments, Pix, SPEI, Yape, QR payments, fiat to USDC API',
     description:
-      'One API for fiat <-> stablecoin on-ramps, off-ramps and QR payments across Latin America, with fixed all-in quotes, local rails and on-chain settlement. Live on Solana devnet and Stellar testnet.',
-    ogImageAlt: 'Kalea logo over a street in perspective',
+      'Add USDC on-ramps, off-ramps and QR payments to your product with one API: Pix, SPEI, Yape and QR Simple. Now on testnet.',
+    ogImageAlt: 'Kalea: USDC ramps for LATAM businesses',
   },
   nav: {
     product: 'Product',
@@ -23,7 +23,7 @@ export const en = {
     developers: 'Developers',
     pricing: 'Pricing',
     faq: 'FAQ',
-    cta: 'Book a demo',
+    cta: 'Join the waitlist',
     menu: 'Menu',
     home: 'Kalea home',
     language: 'Language',
@@ -46,8 +46,8 @@ export const en = {
       ['Without', 'the', 'complexity.'],
     ],
     sub: 'One API for on-ramps, off-ramps and QR payments across Latin America.',
-    primary: 'Explore the API',
-    secondary: 'Understand how it works',
+    primary: 'Join the waitlist',
+    secondary: 'Explore the API',
     diagram: {
       title: 'Integration flow',
       note: 'The API simulates the order lifecycle today; escrow contracts are deployed on test networks.',
@@ -210,10 +210,14 @@ export const en = {
     none: 'None',
     amountIn: 'Amount in {currency}',
     invalid: 'Enter a valid amount.',
+    tooSmall: 'Amount too small: an order must deliver at least 1 USDC. Enter a larger amount.',
     unavailable: 'Quote unavailable',
     rateLimited: 'Too many quotes in a short time, showing local demo pricing.',
     sourceLive: 'Live quote · testnet demo API',
     sourceDemo: 'Demo pricing · illustrative values',
+    rateRefLive: 'Mid-market reference from CoinGecko',
+    rateUpdated: ', updated {time}',
+    rateRefDemo: 'Demo reference rate, not live market data',
     poweredBy: 'Powered by',
   },
   coverage: {
@@ -221,9 +225,9 @@ export const en = {
     headline: 'Local rails, one integration.',
     sub: 'Built to support USDC and USDT across EVM and non-EVM chains.',
     columns: ['Country', 'Currency', 'Rails', 'Status'],
-    legend: 'Live: priced demo corridor, settled on Solana devnet and Stellar testnet.',
+    legend: 'Testnet: priced demo corridor; escrow contracts on Solana devnet and Stellar testnet.',
     networksLabel: 'Stablecoins & networks',
-    live: 'Live',
+    live: 'Testnet',
     next: 'Next',
     liveAsset: 'USDC on Solana and Stellar',
     liveNote: 'Testnet today.',
@@ -245,7 +249,6 @@ export const en = {
     featuresNext: ['Webhooks and an SDK'],
     next: '— next',
     docs: 'Read the docs',
-    key: 'Request an API key',
     response: 'Response',
     apiTitle: 'API in 1 minute',
     tabRequest: 'Request',
@@ -280,7 +283,7 @@ export const en = {
         },
         {
           q: 'Which networks and stablecoins do you support?',
-          a: 'Today, USDC on Solana devnet, where the escrow program is live, and on the Stellar testnet. Kalea is built to support USDC and USDT across EVM networks (Ethereum, Base, Polygon, Arbitrum, BNB Chain) and Tron; those are next.',
+          a: 'Today, USDC on Solana devnet, where the escrow program is deployed, and on the Stellar testnet. Kalea is built to support USDC and USDT across EVM networks (Ethereum, Base, Polygon, Arbitrum, BNB Chain) and Tron; those are next.',
         },
         {
           q: 'Which countries are covered?',
@@ -315,10 +318,18 @@ export const en = {
     },
   },
   cta: {
-    headline: 'Add LATAM ramps to your product.',
-    sub: 'Start on the testnet sandbox, or walk through your corridors with the team.',
-    start: 'Start building',
-    demo: 'Book a demo',
+    headline: 'Be the first to know when Kalea launches.',
+    sub: 'Kalea runs on test networks today. Leave your email and we will write to you when it works on mainnet.',
+    email: 'Work email',
+    placeholder: 'you@company.com',
+    country: 'Country',
+    choose: 'Choose one',
+    other: 'Other',
+    submit: 'Join the waitlist',
+    notice: 'We use your email and country only to tell you about the launch.',
+    invalid: 'Enter a valid email and choose a country.',
+    failed: 'We could not save your email. Please try again in a moment.',
+    success: 'You are on the list. We will write to you when Kalea launches.',
   },
   pwa: {
     offline:
@@ -332,7 +343,7 @@ export const en = {
   },
   footer: {
     copyright: '© 2026 Kalea · Zer0 Knowledge Hack',
-    status: 'Live on Solana devnet and Stellar testnet · more networks next',
+    status: 'Escrow on Solana devnet and Stellar testnet · more networks next',
     brand: 'Brand',
     github: 'GitHub',
   },

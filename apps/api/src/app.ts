@@ -2,46 +2,69 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import {
+  CHAIN_USDC_DECIMALS,
   COUNTRIES,
   COUNTRY_CATALOG,
   DEMO_CORRIDOR_PRICING,
   DEMO_INTEGRATORS,
+  DEMO_MERCHANTS,
   USDC_DECIMALS,
   computeQuote,
   isOrderKindAllowed,
+  parseAccountRef,
   roundTo,
   selectMerchant,
+  toBaseUnits,
+  type AccountRef,
+  type ChainId,
   type CorridorPricing,
   type Integrator,
   type Order,
   type Rail,
 } from '@kalea/shared';
 import { env } from './env.js';
-import { createAuth, type Actor, type AppEnv, type AuthConfig } from './auth.js';
-import { ApiError, notFound, onError, parseBody } from './errors.js';
 import {
-  EVENT_TYPES,
-  applyEvent,
-  committedUsdc,
-  integratorView,
-  merchantView,
-  reservedFeesUsdc,
-} from './lifecycle.js';
+  assertMerchantLinks,
+  createAuth,
+  merchantAccountOn,
+  type Actor,
+  type AppEnv,
+  type AuthConfig,
+} from './auth.js';
+import { ApiError, notFound, onError, parseBody } from './errors.js';
+import { EVENT_TYPES, applyEvent, integratorView, merchantView } from './lifecycle.js';
 import { rateLimit, type RateLimitConfig } from './rate-limit.js';
 import type { RateSource } from './rates/port.js';
 import { createStaticRates } from './rates/static.js';
-import { createStore, type StoreSeed } from './store.js';
+import { createMemoryPersistence } from './persistence/memory.js';
+import type { Persistence, Repositories, Seed, StoredQuote } from './persistence/port.js';
 
-export interface AppConfig
-  extends AuthConfig, Partial<Pick<StoreSeed, 'integrators' | 'merchants' | 'pricing'>> {
-  integratorKeys: StoreSeed['integratorKeys'];
-  merchantAccounts: StoreSeed['merchantAccounts'];
+export interface AppConfig extends AuthConfig, Partial<Pick<Seed, 'integrators' | 'merchants'>> {
+  /** False keeps the demo integrators and merchants out of the seed. */
+  demoData?: boolean;
+  integratorKeys: Seed['integratorKeys'];
+  pricing?: CorridorPricing[];
+  /**
+   * The API's state. The default is in memory, seeded from the fields above and the demo data; a persistence
+   * passed in must already be seeded.
+   */
+  persistence?: Persistence;
   webOrigin: string;
   stellarNetwork: string;
+  /** Escrow timeouts of new orders. An order keeps the ones it was created with. */
+  paymentTimeoutSecs: number;
+  confirmationTimeoutSecs: number;
   /** Epoch milliseconds; injectable so tests control quote expiry and reward unlock times. */
   now: () => number;
   /** Per-IP fixed window shared by the public demo routes. */
   demoRateLimit: RateLimitConfig;
+  /**
+   * Reverse proxies in front of the API whose `X-Forwarded-For` entries are trusted (0 = none, use the socket
+   * address). Rate limits key on the client address, so a wrong value lets clients pick their own bucket.
+   */
+  trustedProxies: number;
+  /** Per-IP fixed window for the public merchant sign-in routes. */
+  authRateLimit: RateLimitConfig;
   /**
    * Mid-market reference rates. The default adapter serves each corridor's configured `midRate` from `pricing`;
    * the public demo routes read their mid rate from the same source.
@@ -49,7 +72,7 @@ export interface AppConfig
   rates?: RateSource;
 }
 
-const corridorsOf = (pricing: readonly CorridorPricing[], rates: RateSource) =>
+const corridorsOf = (pricing: readonly CorridorPricing[], rates: RateSource, chains: ChainId[]) =>
   Promise.all(
     pricing.map(async ({ country }) => {
       const rate = await rates.get(country);
@@ -58,6 +81,7 @@ const corridorsOf = (pricing: readonly CorridorPricing[], rates: RateSource) =>
         currency: COUNTRY_CATALOG[country].currency,
         fiatDecimals: COUNTRY_CATALOG[country].fiatDecimals,
         rails: COUNTRY_CATALOG[country].rails,
+        chains,
         sides: ['buy', 'sell'],
         orderKinds: { buy: ['transfer'], sell: ['transfer', 'qr_payment'] },
         rateSource: rate.source,
@@ -70,34 +94,93 @@ const quoteSchema = z.object({
   country: z.enum(COUNTRIES),
   side: z.enum(['buy', 'sell']),
   rail: z.string().min(1),
+  chain: z.string().optional(),
   // Positivity is checked by computeQuote so it surfaces as the shared `invalid_amount` QuoteError.
   amount: z.number(),
   amountIn: z.enum(['fiat', 'usdc']),
   kind: z.enum(['transfer', 'qr_payment']).default('transfer'),
 });
 
-const orderSchema = quoteSchema
-  .extend({
-    endUserRef: z.string().min(1).max(128),
-    payee: z.object({ qrPayload: z.string().min(1).max(2048) }).optional(),
-  })
-  .refine((o) => (o.kind === 'qr_payment') === (o.payee !== undefined), {
-    path: ['payee'],
-    message: 'payee.qrPayload is required for qr_payment orders and not allowed otherwise',
-  });
+/** Client text that gets stored or looked up: the database rejects NUL and unpaired surrogates. */
+const storedText = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((s) => !/[\0\p{Surrogate}]/u.test(s), 'must not contain NUL or unpaired surrogates');
+
+// Strict: the price and amounts come from the quote, so sending them here is an error instead of being ignored.
+const orderSchema = z.strictObject({
+  quoteId: storedText(64),
+  endUserRef: storedText(128),
+  endUserAccount: storedText(200),
+  payee: z.object({ qrPayload: storedText(2048) }).optional(),
+});
+
+/** How long an expired quote still answers `quote_expired`; after that it is forgotten. */
+const EXPIRED_QUOTE_RETENTION_MS = 60 * 60_000;
 
 const eventSchema = z.object({ type: z.enum(EVENT_TYPES) });
+
+/** What the API stores at startup: the configured keys and account links over the demo parties. */
+export const seedOf = (
+  config: Pick<
+    AppConfig,
+    'demoData' | 'integrators' | 'merchants' | 'integratorKeys' | 'merchantAccounts'
+  >,
+): Seed => ({
+  integrators: config.integrators ?? (config.demoData === false ? [] : DEMO_INTEGRATORS),
+  merchants: config.merchants ?? (config.demoData === false ? [] : DEMO_MERCHANTS),
+  integratorKeys: config.integratorKeys,
+  merchantAccounts: config.merchantAccounts,
+});
+
+/** Names the configured keys and account links that cannot work because their owner is not stored. */
+async function warnMissingOwners(
+  persistence: Persistence,
+  { integratorKeys, merchantAccounts }: Pick<Seed, 'integratorKeys' | 'merchantAccounts'>,
+) {
+  for (const id of new Set(integratorKeys.map((k) => k.integratorId)))
+    if (!(await persistence.integrators.get(id)))
+      console.warn(
+        `INTEGRATOR_API_KEYS: integrator "${id}" is not stored, so its key will be rejected.`,
+      );
+  const stored = new Set((await persistence.merchants.list()).map((m) => m.id));
+  for (const id of new Set(merchantAccounts.map((a) => a.merchantId)))
+    if (!stored.has(id))
+      console.warn(
+        `MERCHANT_* accounts: merchant "${id}" is not stored, so its account cannot use the API.`,
+      );
+}
+
+/** Seeds a persistence, rejecting conflicting account links before anything is stored. */
+export async function seedPersistence(
+  persistence: Persistence,
+  config: Parameters<typeof seedOf>[0] & Pick<AppConfig, 'defaultChain'>,
+) {
+  assertMerchantLinks(config.merchantAccounts, config.defaultChain);
+  // Operator links stay stored, so the configured ones must not conflict with them either.
+  const made = await persistence.merchants.operatorAccounts();
+  const added = config.merchantAccounts.filter(
+    (a) => !made.some((m) => m.account === a.account && m.merchantId === a.merchantId),
+  );
+  assertMerchantLinks([...made, ...added], config.defaultChain);
+  await persistence.seed(seedOf(config));
+  await warnMissingOwners(persistence, config);
+}
 
 export function createApp(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...env,
     now: Date.now,
     demoRateLimit: { limit: 30, windowMs: 60_000 },
+    authRateLimit: { limit: 60, windowMs: 60_000 },
     ...overrides,
   };
-  const store = createStore(config);
-  const rates = config.rates ?? createStaticRates(store.pricing, config.now);
-  const auth = createAuth(store, config);
+  const persistence = config.persistence ?? createMemoryPersistence(seedOf(config));
+  const pricingTable = config.pricing ?? DEMO_CORRIDOR_PRICING;
+  const rates = config.rates ?? createStaticRates(pricingTable, config.now);
+  const auth = createAuth(persistence, config);
   const { requireIntegrator, requireMerchant, requireActor } = auth;
 
   const integratorOf = (actor: Actor): Integrator => {
@@ -106,13 +189,13 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   };
 
   /**
-   * Prices a quote from the reference rate. Integrator quotes and orders are never priced on an outdated demo
+   * Prices a quote from the reference rate. Integrator quotes are never priced on an outdated demo
    * value: a degraded rate answers 503 unless `allowDegraded` (the public demo, which is labelled as such).
    */
   async function quote(
     integrator: Integrator,
     input: z.infer<typeof quoteSchema>,
-    corridors = store.pricing,
+    corridors: readonly CorridorPricing[] = pricingTable,
     { allowDegraded = false } = {},
   ) {
     const pricing = corridors.find((p) => p.country === input.country);
@@ -138,16 +221,22 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       );
     const q = computeQuote({
       ...input,
+      chain: auth.resolveChain(input.chain),
       pricing: { ...pricing, midRate: reference.midRate },
       integrator,
       rail: input.rail as Rail,
       now: config.now(),
     });
-    return { ...q, rateSource: reference.source, rateAsOf: reference.asOf };
+    return {
+      ...q,
+      rateSource: reference.source,
+      rateAsOf: reference.asOf,
+      rateCheckedBy: reference.checkedBy ?? null,
+    };
   }
 
-  function findOrder(id: string, actor: Actor): Order {
-    const order = store.orders.get(id);
+  async function findOrder(repos: Repositories, id: string, actor: Actor): Promise<Order> {
+    const order = await repos.orders.get(id);
     const owned =
       actor.kind === 'integrator'
         ? order?.integratorId === actor.integrator.id
@@ -156,11 +245,76 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     return order;
   }
 
-  const balanceOf = (integrator: Integrator) => {
-    const reservedUsdc = reservedFeesUsdc(store, integrator.id);
-    const fees = store.feeLedger.filter((f) => f.integratorId === integrator.id);
+  /** Lookup and transition share one unit of work, so concurrent events cannot both apply. */
+  const transition = (id: string, to: Parameters<typeof applyEvent>[2], actor: Actor) =>
+    persistence.transaction(async (repos) =>
+      applyEvent(repos, await findOrder(repos, id, actor), to, actor, config.now()),
+    );
+
+  async function saveQuote(quote: StoredQuote) {
+    await persistence.quotes.deleteExpired(
+      new Date(config.now() - EXPIRED_QUOTE_RETENTION_MS).toISOString(),
+    );
+    await persistence.quotes.save(quote);
+  }
+
+  /** Checks the format only: the account must be CAIP-10 and valid on the network the order settles on. */
+  function accountOn(chain: ChainId, value: string): AccountRef {
+    const invalid = new ApiError(
+      400,
+      'invalid_account',
+      `endUserAccount must be a CAIP-10 account on ${chain}`,
+    );
+    let account: ReturnType<typeof parseAccountRef>;
+    try {
+      account = parseAccountRef(value);
+    } catch {
+      throw invalid;
+    }
+    const { walletAuth } = config.chainRegistry.get(chain);
+    if (account.chain !== chain || !walletAuth.isValidAccount(value)) throw invalid;
+    return value as AccountRef;
+  }
+
+  /**
+   * Rejects an end-user account that could not settle the quote. It reads the network, so it runs before the unit of
+   * work, which would otherwise hold every other write until the network answers. A quote that cannot create an order
+   * is left for the unit of work to report.
+   */
+  async function assertEndUserAccount(integratorId: string, quoteId: string, value: string) {
+    const q = await persistence.quotes.get(quoteId);
+    if (q?.integratorId !== integratorId || Date.parse(q.expiresAt) <= config.now()) return;
+    const account = accountOn(q.chain, value);
+    const { settlement } = config.chainRegistry.get(q.chain);
+    if (!settlement) return;
+    const decimals = CHAIN_USDC_DECIMALS[q.chain];
+    // On a sell the end user only gets back USDC of their own, in a refund.
+    const units = q.side === 'buy' ? toBaseUnits(q.breakdown.recipientUsdc, decimals, 'floor') : 0n;
+    let canReceive: boolean;
+    try {
+      canReceive = await settlement.canReceive(account, { units, decimals });
+    } catch (error) {
+      console.error(error);
+      throw new ApiError(
+        503,
+        'network_unavailable',
+        `Could not check the account on ${q.chain}; try again shortly`,
+      );
+    }
+    if (!canReceive)
+      throw new ApiError(
+        409,
+        'account_cannot_receive_usdc',
+        "The end user's account cannot receive this amount of USDC",
+      );
+  }
+
+  async function balanceOf(repos: Repositories, integratorId: string) {
+    const integrator = (await repos.integrators.get(integratorId))!;
+    const reservedUsdc = await repos.orders.reservedFeesUsdc(integratorId);
+    const fees = await repos.ledger.fees(integratorId);
     return {
-      integratorId: integrator.id,
+      integratorId,
       feeBps: integrator.feeBps,
       balanceUsdc: integrator.prefundedBalanceUsdc,
       reservedUsdc,
@@ -171,14 +325,16 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       ),
       releasedOrders: fees.length,
     };
-  };
+  }
 
   // ---- Public demo (no auth, rate limited) ---------------------------------
   // Fixed demo pricing and a demo integrator so the static web never holds an API key.
   const demo = new Hono<AppEnv>()
-    .use('*', rateLimit(config.demoRateLimit, config.now))
+    .use('*', rateLimit(config.demoRateLimit, config.now, config.trustedProxies))
     .get('/corridors', async (c) =>
-      c.json({ corridors: await corridorsOf(DEMO_CORRIDOR_PRICING, rates) }),
+      c.json({
+        corridors: await corridorsOf(DEMO_CORRIDOR_PRICING, rates, config.chainRegistry.chains()),
+      }),
     )
     .post('/quote', async (c) => {
       const input = await parseBody(c, quoteSchema);
@@ -194,127 +350,171 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
 
   const v1 = new Hono<AppEnv>()
     .route('/demo', demo)
+    .use('/merchants/auth/*', rateLimit(config.authRateLimit, config.now, config.trustedProxies))
     .route('/merchants/auth', auth.merchantAuthRoutes)
 
     // ---- Integrator endpoints (API key) ----------------------------------
     .get('/corridors', requireIntegrator, async (c) =>
-      c.json({ corridors: await corridorsOf(store.pricing, rates) }),
+      c.json({ corridors: await corridorsOf(pricingTable, rates, config.chainRegistry.chains()) }),
     )
     .post('/quotes', requireIntegrator, async (c) => {
       const input = await parseBody(c, quoteSchema);
-      const { breakdown, ...q } = await quote(integratorOf(c.get('actor')), input);
+      const integrator = integratorOf(c.get('actor'));
+      const { breakdown, ...q } = await quote(integrator, input);
+      const id = `qte_${crypto.randomUUID()}`;
+      await saveQuote({ ...q, breakdown, id, integratorId: integrator.id, kind: input.kind });
       return c.json({
-        quote: { ...q, kind: input.kind, integratorFeeUsdc: breakdown.integratorFeeUsdc },
+        quote: { id, ...q, kind: input.kind, integratorFeeUsdc: breakdown.integratorFeeUsdc },
       });
     })
     .post('/orders', requireIntegrator, async (c) => {
       const integrator = integratorOf(c.get('actor'));
-      const { endUserRef, payee, kind, ...input } = await parseBody(c, orderSchema);
-      const q = await quote(integrator, { ...input, kind });
+      const { quoteId, endUserRef, endUserAccount, payee } = await parseBody(c, orderSchema);
+      await assertEndUserAccount(integrator.id, quoteId, endUserAccount);
+      // The quote is checked and used in one unit of work, so concurrent requests share one order; capacity and
+      // fee are reserved by storing that order.
+      const { order, created } = await persistence.transaction(async (repos) => {
+        const used = await repos.orders.byQuote(quoteId);
+        if (used?.integratorId === integrator.id) {
+          // A retry of the request that created the order returns that order, even after the quote expired.
+          if (
+            used.endUserRef === endUserRef &&
+            used.endUserAccount === endUserAccount &&
+            used.payee?.qrPayload === payee?.qrPayload
+          )
+            return { order: used, created: false };
+          throw new ApiError(
+            409,
+            'quote_already_used',
+            'This quote already created an order with a different endUserRef, endUserAccount or payee',
+          );
+        }
 
-      // Merchants commit their escrow amount to each open order; only free capacity counts.
-      const available = store.merchants.map((m) => ({
-        ...m,
-        capacityUsdc: m.capacityUsdc - committedUsdc(store, m.id),
-      }));
-      const merchant = selectMerchant(available, {
-        country: q.country,
-        rail: q.rail,
-        usdcAmount: q.breakdown.escrowUsdc,
+        const q = await repos.quotes.get(quoteId);
+        if (q?.integratorId !== integrator.id)
+          throw new ApiError(404, 'quote_not_found', 'Quote not found');
+        if (Date.parse(q.expiresAt) <= config.now())
+          throw new ApiError(409, 'quote_expired', 'This quote has expired; request a new one');
+        if ((q.kind === 'qr_payment') !== (payee !== undefined))
+          throw new ApiError(
+            400,
+            'invalid_request',
+            'payee: payee.qrPayload is required for qr_payment quotes and not allowed otherwise',
+          );
+
+        // Merchants commit their escrow amount to each open order; only free capacity counts. An escrow needs two
+        // different accounts, so on a network that settles on-chain a merchant without its own cannot take the order.
+        const settles = config.chainRegistry.get(q.chain).settlement !== undefined;
+        const links = await repos.merchants.accounts();
+        const available = [];
+        for (const m of await repos.merchants.list()) {
+          const account = merchantAccountOn(links, m.id, q.chain, config.defaultChain);
+          if (settles && (!account || account === endUserAccount)) continue;
+          available.push({
+            ...m,
+            account,
+            capacityUsdc: m.capacityUsdc - (await repos.orders.committedUsdc(m.id)),
+          });
+        }
+        const merchant = selectMerchant(available, {
+          country: q.country,
+          rail: q.rail,
+          chain: q.chain,
+          usdcAmount: q.breakdown.escrowUsdc,
+        });
+        if (!merchant)
+          throw new ApiError(
+            409,
+            'no_merchant_capacity',
+            'No merchant can take this order right now',
+          );
+
+        // 402: the prefunded balance (minus fees reserved by open orders) must cover this order's fee.
+        if ((await balanceOf(repos, integrator.id)).availableUsdc < q.breakdown.integratorFeeUsdc) {
+          throw new ApiError(
+            402,
+            'insufficient_balance',
+            'Prefunded USDC balance does not cover the order fee',
+          );
+        }
+
+        const at = new Date(config.now()).toISOString();
+        const order: Order = {
+          id: `ord_${crypto.randomUUID()}`,
+          quoteId,
+          integratorId: integrator.id,
+          endUserRef,
+          endUserAccount: accountOn(q.chain, endUserAccount),
+          merchantId: merchant.id,
+          ...(merchant.account ? { merchantAccount: merchant.account } : {}),
+          chain: q.chain,
+          side: q.side,
+          kind: q.kind,
+          ...(payee ? { payee } : {}),
+          country: q.country,
+          fiatCurrency: q.fiatCurrency,
+          rail: q.rail,
+          fiatAmount: q.fiatAmount,
+          usdcAmount: q.usdcAmount,
+          rate: q.rate,
+          rateSource: q.rateSource,
+          rateAsOf: q.rateAsOf,
+          breakdown: q.breakdown,
+          paymentTimeoutSecs: config.paymentTimeoutSecs,
+          confirmationTimeoutSecs: config.confirmationTimeoutSecs,
+          paymentDeadline: null,
+          escrowId: null,
+          status: 'created',
+          createdAt: at,
+          updatedAt: at,
+        };
+        await repos.orders.save(order);
+        await repos.quotes.delete(quoteId);
+        return { order, created: true };
       });
-      if (!merchant)
-        throw new ApiError(
-          409,
-          'no_merchant_capacity',
-          'No merchant can take this order right now',
-        );
-
-      // 402: the prefunded balance (minus fees reserved by open orders) must cover this order's fee.
-      if (balanceOf(integrator).availableUsdc < q.breakdown.integratorFeeUsdc) {
-        throw new ApiError(
-          402,
-          'insufficient_balance',
-          'Prefunded USDC balance does not cover the order fee',
-        );
-      }
-
-      const at = new Date(config.now()).toISOString();
-      const order: Order = {
-        id: `ord_${crypto.randomUUID()}`,
-        integratorId: integrator.id,
-        endUserRef,
-        merchantId: merchant.id,
-        side: q.side,
-        kind,
-        ...(payee ? { payee } : {}),
-        country: q.country,
-        fiatCurrency: q.fiatCurrency,
-        rail: q.rail,
-        fiatAmount: q.fiatAmount,
-        usdcAmount: q.usdcAmount,
-        rate: q.rate,
-        rateSource: q.rateSource,
-        rateAsOf: q.rateAsOf,
-        breakdown: q.breakdown,
-        escrowId: null,
-        status: 'created',
-        createdAt: at,
-        updatedAt: at,
-      };
-      store.orders.set(order.id, order);
-      return c.json({ order: integratorView(order) }, 201);
+      return c.json({ order: integratorView(order) }, created ? 201 : 200);
     })
-    .get('/orders', requireIntegrator, (c) => {
+    .get('/orders', requireIntegrator, async (c) => {
       const { id } = integratorOf(c.get('actor'));
-      return c.json({
-        orders: [...store.orders.values()].filter((o) => o.integratorId === id).map(integratorView),
-      });
+      const orders = await persistence.orders.byIntegrator(id);
+      return c.json({ orders: orders.map(integratorView) });
     })
-    .get('/orders/:id', requireIntegrator, (c) =>
-      c.json({ order: integratorView(findOrder(c.req.param('id'), c.get('actor'))) }),
+    .get('/orders/:id', requireIntegrator, async (c) =>
+      c.json({
+        order: integratorView(await findOrder(persistence, c.req.param('id'), c.get('actor'))),
+      }),
     )
-    .post('/orders/:id/cancel', requireIntegrator, (c) => {
-      const actor = c.get('actor');
-      const order = applyEvent(
-        store,
-        findOrder(c.req.param('id'), actor),
-        'cancelled',
-        actor,
-        config.now(),
-      );
+    .post('/orders/:id/cancel', requireIntegrator, async (c) => {
+      const order = await transition(c.req.param('id'), 'cancelled', c.get('actor'));
       return c.json({ order: integratorView(order) });
     })
-    .get('/balance', requireIntegrator, (c) => c.json(balanceOf(integratorOf(c.get('actor')))))
+    .get('/balance', requireIntegrator, async (c) => {
+      const { id } = integratorOf(c.get('actor'));
+      // One snapshot: a release between the reads would overstate the available balance.
+      return c.json(await persistence.snapshot((repos) => balanceOf(repos, id)));
+    })
 
     // ---- Lifecycle simulation (integrator key or merchant JWT) -----------
     .post('/orders/:id/events', requireActor, async (c) => {
       const actor = c.get('actor');
       const { type } = await parseBody(c, eventSchema);
-      const order = applyEvent(
-        store,
-        findOrder(c.req.param('id'), actor),
-        type,
-        actor,
-        config.now(),
-      );
+      const order = await transition(c.req.param('id'), type, actor);
       return c.json({
         order: actor.kind === 'integrator' ? integratorView(order) : merchantView(order),
       });
     })
 
     // ---- Merchant endpoints (SEP-10 JWT) ---------------------------------
-    .get('/merchants/me/orders', requireMerchant, (c) => {
+    .get('/merchants/me/orders', requireMerchant, async (c) => {
       const actor = c.get('actor');
       const id = actor.kind === 'merchant' ? actor.merchant.id : '';
-      return c.json({
-        orders: [...store.orders.values()].filter((o) => o.merchantId === id).map(merchantView),
-      });
+      const orders = await persistence.orders.byMerchant(id);
+      return c.json({ orders: orders.map(merchantView) });
     })
-    .get('/merchants/me/rewards', requireMerchant, (c) => {
+    .get('/merchants/me/rewards', requireMerchant, async (c) => {
       const actor = c.get('actor');
-      const rewards = store.rewardVault.filter(
-        (r) => actor.kind === 'merchant' && r.merchantId === actor.merchant.id,
-      );
+      const id = actor.kind === 'merchant' ? actor.merchant.id : '';
+      const rewards = await persistence.ledger.rewards(id);
       const now = config.now();
       const total = (locked: boolean) =>
         roundTo(

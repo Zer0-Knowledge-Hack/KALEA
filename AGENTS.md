@@ -24,12 +24,12 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure for Latin America**.
   - Reputation scoring and completion rates.
   - Pricing engine (all-in prices with spreads over mid-market reference).
   - Integrator fee accounting (debited off-chain from prefunded USDC balance).
-- **On-chain (`contracts/escrow` on Stellar, `programs/solana-escrow` on Solana):**
+- **On-chain (`contracts/stellar/escrow` on Stellar, `contracts/solana/escrow` on Solana):**
   - `kalea-escrow` v1: Minimal Soroban escrow enforcing canonical lifecycle (`created -> escrow_locked -> fiat_sent -> released`).
   - Exits: `cancel` (before fiat sent), `expire` (refund after payment timeout), `dispute` (freeze on timeout or conflict).
   - Atomic 3-way split on release: recipient USDC, merchant reward vault (1.5%, `kalea-reward-vault`), insurance fund (~0.1%, `kalea-insurance-fund`).
 - **Fee sponsorship:**
-  - Stellar CAP-0015 Fee-Bump transactions sponsored by a relayer (Pollar, planned) for gasless UX.
+  - On Stellar, the sponsor is the transaction source and the owner signs only the Soroban authorization entry (planned, [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)).
 
 ---
 
@@ -38,9 +38,12 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure for Latin America**.
 | Directory | Role | Stack | Testing |
 | --- | --- | --- | --- |
 | `packages/shared/` | Domain types, corridor catalogs, order lifecycle state machine | Pure TypeScript | Vitest (Unit) |
+| `packages/settlement/` | Chain-agnostic settlement ports and `ChainRegistry` (ADR 0001) | Pure TypeScript | Vitest (Unit) |
+| `packages/rates-reflector/` | Reflector SEP-40 oracle reader for the reference-rate cross-check (read-only simulation) | TypeScript, `@stellar/stellar-sdk` | Vitest (Unit) |
 | `apps/api/` | Integrator `/v1` API, merchant SEP-10 challenge/login, demo endpoints | Hono, Node.js, Zod | Vitest (Unit & Integration) |
 | `apps/web/` | B2B integrator landing (en, es, pt-br), interactive quote demo, brand guidelines | Astro 7 (`^7.4.7`), Preact islands, Tailwind 4 | Playwright (E2E) |
-| `contracts/` | Soroban smart contracts (`kalea-escrow`, `kalea-reward-vault`, `kalea-insurance-fund`) | Rust (`#![no_std]`), Soroban SDK 28 | `cargo test` (Host unit tests) |
+| `contracts/stellar/` | Soroban smart contracts (`kalea-escrow`, `kalea-reward-vault`, `kalea-insurance-fund`) | Rust (`#![no_std]`), Soroban SDK 30 | `cargo test` (Host unit tests) |
+| `contracts/solana/` | Solana escrow program (Anchor) and its LiteSVM tests | Rust, Anchor 1.2 | LiteSVM crate (`tests-litesvm`) |
 | `docs/` | Architectural rationale, business model, order lifecycle specs | Markdown | Review |
 
 ---
@@ -57,7 +60,7 @@ The repository enforces a structured three-tier testing strategy:
 
   ```bash
   pnpm test:unit           # Runs unit tests in packages/shared and apps/api (excludes lifecycle)
-  cargo test               # Runs Soroban smart contract host unit tests (in contracts/)
+  cargo test               # Runs Soroban smart contract host unit tests (in contracts/stellar/)
   ```
 
 ### 4.2 Integration tests
@@ -91,7 +94,7 @@ The repository enforces a structured three-tier testing strategy:
   pnpm test:e2e            # Runs Playwright E2E suite locally against dev server
   ```
 
-  *(Note: E2E is currently a local verification tier before opening web-affecting PRs).*
+  *(Runs in CI via [`.github/workflows/e2e-web.yml`](.github/workflows/e2e-web.yml) on pull requests and pushes to `main` touching `apps/web/**`, `packages/shared/**`, `package.json`, `pnpm-lock.yaml`, or the workflow itself. Fails on flaky tests and uploads the Playwright report and traces as an artifact on failure.)*
 
 ### 4.4 All checks combined
 
@@ -102,7 +105,7 @@ pnpm format:check
 pnpm typecheck
 pnpm test
 pnpm --filter @kalea/web build
-cargo test                 # (if modifying contracts)
+cargo test                 # (if modifying contracts; run in contracts/stellar/)
 ```
 
 For non-code tasks (documentation, security policies, brand assets, CI configuration), automated tests are not required; indicate `N/A: non-code change` in the PR verification evidence checklist.
@@ -121,7 +124,7 @@ For non-code tasks (documentation, security policies, brand assets, CI configura
    - PR descriptions must use `.github/pull_request_template.md` with the verification evidence section completed (test outputs or marked N/A).
    - **At least 1 review approval from someone other than the author** is required before merge.
    - Merges go through the merge queue (squash). It tests each PR on top of `main`, so do not update a branch only to catch up.
-   - All three CI checks (`check`, `contracts`, `scan`) must be green.
+   - All required CI checks (`gate`, `check`, `contracts`, `scan`) must be green.
 4. **Secret hygiene:**
    - **Never commit secrets:** Stellar secret seeds (`S...`), private keys, passwords, or `.env` files.
    - Gitleaks (`.gitleaks.toml`, `.github/workflows/secrets.yml`) verifies every PR and push.

@@ -4,7 +4,7 @@ Research on Solana tooling (issue #43), originally for the Dev3pack Solana Unive
 
 #43 framed this as a migration from Stellar to Solana. [ADR 0001](adr/0001-multichain-settlement.md) supersedes that plan: Solana is added in parallel to Stellar. This note is reference material for the Solana adapter (#65), and the ADR wins wherever they differ.
 
-> **Dated snapshot.** This note records what was known on 2026-11-28, before the hackathon deadline. Versions change quickly, and some recommendations here were later refined. The versions that built the deployed program are in [`programs/solana-escrow/deployments/devnet.md`](../programs/solana-escrow/deployments/devnet.md) (Agave 4.4.2, Anchor 1.2.2), and a pinned Docker toolchain is proposed in #58 (not merged yet).
+> **Dated snapshot.** This note records what was known on 2026-11-28, before the hackathon deadline. Versions change quickly, and some recommendations here were later refined. The versions that built the deployed program are in [`contracts/solana/escrow/deployments/devnet.md`](../contracts/solana/escrow/deployments/devnet.md) (Agave 4.4.2, Anchor 1.2.2), and a pinned Docker toolchain is proposed in #58 (not merged yet).
 
 ## Summary of decisions
 
@@ -16,7 +16,7 @@ Research on Solana tooling (issue #43), originally for the Dev3pack Solana Unive
 | Wallet onboarding | Privy embedded Solana wallets (self-custodial social login); scope undecided, see #65 |
 | Network | Solana **devnet** with Circle devnet USDC |
 | Merchant sign-in | Signed-message sign-in (Sign-In With Solana) behind `WalletAuthPort` |
-| Gasless UX | A Kalea fee payer behind `FeeSponsorPort`; Stellar keeps CAP-0015 fee-bumps |
+| Gasless UX | A Kalea fee payer behind `FeeSponsorPort`; on Stellar the sponsor is the transaction source |
 | Testing | LiteSVM for unit tests; Surfpool or `solana-test-validator` for integration |
 | Dev OS | Linux, macOS or WSL2 (native Windows is not a listed Anchor platform) |
 
@@ -106,13 +106,13 @@ Source: <https://github.com/phantom/sign-in-with-solana>.
 - Circle devnet USDC mint: `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`. Circle's guidance is to look up addresses per chain rather than hardcode them, so keep the mint in configuration.
 - Test USDC comes from <https://faucet.circle.com>: 20 USDC per address every 2 hours, with no account needed.
 - Test SOL comes from <https://faucet.solana.com>.
-- Use Anchor's `token_interface` accounts so the program works with either SPL Token or Token-2022 mints. The devnet USDC mint is an SPL Token mint, as recorded in [`devnet.md`](../programs/solana-escrow/deployments/devnet.md).
+- Use Anchor's `token_interface` accounts so the program works with either SPL Token or Token-2022 mints. The devnet USDC mint is an SPL Token mint, as recorded in [`devnet.md`](../contracts/solana/escrow/deployments/devnet.md).
 
 Source: <https://developers.circle.com/stablecoins/usdc-contract-addresses>.
 
 ## 6. Gasless UX
 
-Each network sponsors fees in its own way ([ADR 0001](adr/0001-multichain-settlement.md), section 1): Stellar keeps CAP-0015 fee-bump transactions, and Solana uses a sponsored fee payer. Two Solana options were reviewed:
+Each network sponsors fees in its own way ([ADR 0001](adr/0001-multichain-settlement.md), section 1): on Stellar the sponsor is the transaction source ([ADR 0002](adr/0002-stellar-testnet-pilot.md)), and Solana uses a sponsored fee payer. Two Solana options were reviewed:
 
 1. **Privy native sponsorship.** Pass `sponsor: true` on `signAndSendTransaction`, enabled per chain in the Privy dashboard. It costs network fees plus a convenience fee (amount not published).
 2. **Kalea fee payer.** The client sets a Kalea relayer key as `feePayer`, the user signs, and the backend adds the fee-payer signature and submits. Privy documents this flow. The fee-payer signature pays the fee and authorizes no token movement. Because it signs whatever the backend accepts, the backend must validate each transaction before it co-signs, or anyone can make it pay for arbitrary transactions and drain its SOL:

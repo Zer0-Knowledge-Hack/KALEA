@@ -1,20 +1,25 @@
 ---
 import RoadArrow from '../ornaments/RoadArrow.astro';
 import StreetPerspective from '../ornaments/StreetPerspective.astro';
+import { COUNTRIES } from '@kalea/shared';
 import { useTranslations, type Locale } from '../../i18n';
-import { CONTACT_URL, btnGhostDark, btnPrimary } from './styles';
+import { btnPrimary } from './styles';
 
 interface Props {
   locale: Locale;
 }
 
-const copy = useTranslations(Astro.props.locale).cta;
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+const copy = t.cta;
+const field =
+  'mt-1.5 block h-12 w-full rounded-[6px] border border-white/40 bg-deep px-3.5 text-base text-white placeholder:text-deep-muted focus-visible:border-white';
 ---
 
 <!-- Dusk: the only gradient in the system. Perspective lines start below the copy; the footer skyline overlaps the bottom. -->
 <section
-  id="contact"
-  class="dusk relative overflow-hidden px-4 pb-28 pt-14 text-white sm:px-6 sm:pb-40 sm:pt-20"
+  id="waitlist"
+  class="dusk relative scroll-mt-16 overflow-hidden px-4 pb-28 pt-14 text-white sm:px-6 sm:pb-40 sm:pt-20"
 >
   <StreetPerspective
     vx={0.5}
@@ -27,19 +32,54 @@ const copy = useTranslations(Astro.props.locale).cta;
     <h2 class="text-[2rem] font-bold leading-[1.05] tracking-tight sm:text-5xl sm:leading-[1.05]">
       {copy.headline}
     </h2>
-    <p class="mx-auto mt-4 max-w-md text-base text-deep-soft sm:mt-6 sm:text-lg">{copy.sub}</p>
-    <!-- Road markings: straight ahead to build, a turn to talk to the team. -->
-    <div class="mt-10 flex flex-wrap items-center justify-center gap-3">
-      <a
-        href="#developers"
-        data-magnetic
-        class:list={[btnPrimary, 'duration-300 ease-[cubic-bezier(.34,1.56,.64,1)]']}
-      >
-        <RoadArrow kind="straight" class="size-5" /> {copy.start}
-      </a>
-      <a href={CONTACT_URL} class:list={[btnGhostDark, 'bg-deep/30']}>
-        <RoadArrow kind="turn" class="size-5 text-apricot" /> {copy.demo}
-      </a>
-    </div>
+    <p class="mx-auto mt-4 max-w-lg text-base text-deep-soft sm:mt-6 sm:text-lg">{copy.sub}</p>
+    <form
+      data-waitlist
+      data-locale={locale}
+      data-invalid={copy.invalid}
+      data-failed={copy.failed}
+      data-success={copy.success}
+      novalidate
+      class="mx-auto mt-8 max-w-2xl text-left"
+    >
+      <div class="grid items-end gap-4 sm:grid-cols-[1.6fr_1fr_auto]">
+        <label class="block text-sm font-medium">
+          {copy.email}
+          <input
+            type="email"
+            name="email"
+            required
+            maxlength="254"
+            autocomplete="email"
+            placeholder={copy.placeholder}
+            class={field}
+          />
+        </label>
+        <label class="block text-sm font-medium">
+          {copy.country}
+          <select name="country" required class={field}>
+            <option value="">{copy.choose}</option>
+            {COUNTRIES.map((c) => (
+              <option value={c}>{t.countries[c]}</option>
+            ))}
+            <option value="OTHER">{copy.other}</option>
+          </select>
+        </label>
+        <!-- Enabled by the script: without it the form has nothing to send the data with. -->
+        <button
+          type="submit"
+          disabled
+          class:list={[btnPrimary, 'h-12 justify-center whitespace-nowrap disabled:opacity-60']}
+        >
+          {copy.submit} <RoadArrow kind="straight" class="size-4 rotate-90" />
+        </button>
+      </div>
+      <!-- Trap for bots: people never see or reach this field. -->
+      <div class="hidden" aria-hidden="true">
+        <input type="text" name="website" tabindex="-1" autocomplete="off" />
+      </div>
+      <p class="mt-4 text-sm text-deep-soft">{copy.notice}</p>
+    </form>
+    <p data-waitlist-status role="status" class="mt-4 min-h-6 text-base font-medium"></p>
   </div>
 </section>

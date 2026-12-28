@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Route } from '@playwright/test';
 
 test.describe('Kalea Landing Page & Quote Demo', () => {
   test('renders navigation and hero section', async ({ page }) => {
@@ -36,6 +36,81 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
     const rateRow = quoteSection.locator('dl dd').first();
     await expect(rateRow).toContainText('1 USDC =');
   });
+
+  // Answers the public demo quote as the API does, with the given reference rate source.
+  // fiatCurrency is BOB because Bolivia is the widget's default corridor.
+  const mockDemoQuote = (rateSource: 'coingecko' | 'demo') => async (route: Route) => {
+    const input = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        demo: true,
+        quote: {
+          side: input.side,
+          country: input.country,
+          fiatCurrency: 'BOB',
+          rail: input.rail,
+          rate: 9.79,
+          fiatAmount: 1000,
+          usdcAmount: 102.14,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          rateSource,
+          rateAsOf: new Date().toISOString(),
+        },
+      },
+    });
+  };
+
+  test('credits CoinGecko next to a live reference rate', async ({ page }) => {
+    await page.route('**/v1/demo/quote', mockDemoQuote('coingecko'));
+    await page.goto('/');
+    await page.locator('#quote').scrollIntoViewIfNeeded();
+
+    const source = page.getByTestId('quote-rate-source');
+    await expect(source).toContainText('Mid-market reference from CoinGecko, updated');
+    const link = source.getByRole('link', { name: 'Powered by CoinGecko' });
+    await expect(link).toHaveAttribute('href', 'https://www.coingecko.com/en/api');
+  });
+
+  test('labels a demo reference rate as demo', async ({ page }) => {
+    await page.route('**/v1/demo/quote', mockDemoQuote('demo'));
+    await page.goto('/');
+    await page.locator('#quote').scrollIntoViewIfNeeded();
+
+    const source = page.getByTestId('quote-rate-source');
+    await expect(source).toHaveText('Demo reference rate, not live market data');
+    await expect(source.getByRole('link')).toHaveCount(0);
+  });
+
+  test('shows no rate source line on local demo pricing', async ({ page }) => {
+    await page.route('**/v1/demo/quote', (route) => route.abort());
+    await page.goto('/');
+    await page.locator('#quote').scrollIntoViewIfNeeded();
+
+    await expect(page.getByTestId('quote-usdc-amount')).not.toHaveText('—');
+    await expect(page.getByTestId('quote-rate-source')).toHaveCount(0);
+  });
+
+  // The message is the same whether the API or the local demo pricing rejects the amount.
+  for (const from of ['API', 'local demo pricing'])
+    test(`explains the minimum amount in the page language (${from})`, async ({ page }) => {
+      await page.route('**/v1/demo/quote', (route) =>
+        from === 'API'
+          ? route.fulfill({
+              status: 400,
+              json: { error: { code: 'invalid_amount', message: 'Amount is too small' } },
+            })
+          : route.abort(),
+      );
+      await page.goto('/es/');
+      const quote = page.locator('#quote');
+      await quote.scrollIntoViewIfNeeded();
+      // Text typed before the island hydrates never reaches its state.
+      await expect(quote.locator('astro-island[ssr]')).toHaveCount(0);
+      await page.getByTestId('quote-amount-input').fill('1');
+      await expect(quote.getByRole('alert')).toHaveText(
+        'Monto muy bajo: la orden debe entregar al menos 1 USDC. Ingresa un monto mayor.',
+      );
+    });
 
   test('displays coverage, developers and pricing sections', async ({ page }) => {
     await page.goto('/');
@@ -108,15 +183,16 @@ test.describe('Product explanation and desktop navigation', () => {
     );
   });
 
-  test('hero links go to the documentation page', async ({ page }) => {
+  test('hero links go to the waitlist and the documentation page', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('link', { name: 'Explore the API' }).first()).toHaveAttribute(
       'href',
       '/docs/#api-overview',
     );
-    await expect(
-      page.getByRole('link', { name: 'Understand how it works' }).first(),
-    ).toHaveAttribute('href', '/docs/#how-flow');
+    await expect(page.getByRole('link', { name: 'Join the waitlist' }).first()).toHaveAttribute(
+      'href',
+      /#waitlist$/,
+    );
   });
 
   test('main navigation scrolls to the six sections and marks the active one', async ({ page }) => {

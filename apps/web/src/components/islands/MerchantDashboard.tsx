@@ -57,6 +57,14 @@ export default function MerchantDashboard() {
               transaction is submitted.
             </p>
             <ConnectButton wallet={wallet} class="mt-6" />
+            <p class="mt-4 text-sm text-deep-soft">Or sign a message with a Solana wallet:</p>
+            <button
+              onClick={wallet.connectSolana}
+              disabled={wallet.status === 'connecting' || wallet.status === 'signing'}
+              class="mt-2 rounded-full border border-deep-line px-4 py-2 font-mono text-xs font-semibold uppercase tracking-wider text-surface transition hover:border-violet disabled:opacity-60"
+            >
+              Sign in with Solana
+            </button>
             {error && <p class="mt-4 text-sm text-error-on-dark">{error}</p>}
           </div>
         ) : (

@@ -228,3 +228,42 @@ if (!reduceMotion) {
     });
   });
 }
+
+// Waitlist form: sent in place; the answer is announced below it.
+const waitlist = document.querySelector<HTMLFormElement>('[data-waitlist]');
+const waitlistStatus = document.querySelector<HTMLElement>('[data-waitlist-status]');
+if (waitlist && waitlistStatus) {
+  const button = waitlist.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const say = (text = '') => (waitlistStatus.textContent = text);
+  button.disabled = false;
+  waitlist.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const invalid = waitlist.querySelector<HTMLElement>('input:invalid, select:invalid');
+    if (invalid) {
+      say(waitlist.dataset.invalid);
+      invalid.focus();
+      return;
+    }
+    say();
+    button.disabled = true;
+    try {
+      const res = await fetch('/api/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...Object.fromEntries(new FormData(waitlist)),
+          locale: waitlist.dataset.locale,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) {
+        waitlist.hidden = true;
+        say(waitlist.dataset.success);
+      } else say(res.status === 400 ? waitlist.dataset.invalid : waitlist.dataset.failed);
+    } catch {
+      say(waitlist.dataset.failed);
+    } finally {
+      button.disabled = false;
+    }
+  });
+}

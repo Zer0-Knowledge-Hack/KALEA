@@ -8,7 +8,7 @@ Every change reaches `main` through a reviewed pull request, and the maintainer 
 2. **Branch from `main`** with a typed name: `feat/<topic>`, `fix/<topic>`, `docs/<topic>` or `chore/<topic>`.
 3. **Build with tests first**, commit in small work units using [Conventional Commits](https://www.conventionalcommits.org/).
 4. **Run the checks locally**: `pnpm format:check`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @kalea/web build`.
-5. **Open a pull request** to `main`, linking the issue. CI (`check`, `contracts`, `scan`) must pass, and the maintainer adds it to the merge queue, which squash-merges it.
+5. **Open a pull request** to `main`, linking the issue. CI (`gate`, `check`, `contracts`, `scan`) must pass, and the maintainer adds it to the merge queue, which squash-merges it.
 
 Pull requests that skip step 1 may be closed without review, even if the code is good. The issue is where scope gets agreed.
 
@@ -26,7 +26,7 @@ Pull requests that skip step 1 may be closed without review, even if the code is
 
 ## Setup
 
-Requirements: Node.js 22 and pnpm 11 (pinned in `package.json`).
+Requirements: Node.js 22.23.4 or later and pnpm 11 (pinned in `package.json`).
 
 ```bash
 pnpm install
@@ -37,19 +37,21 @@ pnpm dev                                 # API on :8787, web on :3000
 
 The web runs on port 3000 because the API only accepts browser requests from `WEB_ORIGIN` (default `http://localhost:3000`).
 
-The Solana program (`programs/solana-escrow`) needs Anchor and the Agave CLI, which run on Linux, macOS or WSL2 only. On Windows, use WSL2. A Docker toolchain is proposed in #58 (not merged yet).
+The Solana program (`contracts/solana/escrow`) needs Anchor and the Agave CLI, which run on Linux, macOS or WSL2 only. On Windows, use WSL2. A Docker toolchain is proposed in #58 (not merged yet).
 
 ## Where things live
 
 | Path | What | Checks |
 | --- | --- | --- |
 | `packages/shared` | Domain model: corridors, rails, quotes, orders, lifecycle | `vitest` |
+| `packages/settlement` | Chain-agnostic settlement ports and chain registry | `vitest`, `tsc` |
 | `apps/api` | Hono API on Node.js: integrator `/v1`, merchant SEP-10, public demo endpoints | `vitest`, `tsc` |
 | `apps/web` | Astro static site with Preact islands | `astro check`, `astro build`, `playwright` (E2E) |
-| `contracts` | Soroban smart contracts (`kalea-escrow` v1) | `cargo test`, `stellar contract build` |
+| `contracts/stellar` | Soroban smart contracts (`kalea-escrow` v1) | `cargo test`, `stellar contract build` |
+| `contracts/solana` | Solana escrow program (Anchor) | LiteSVM tests in `tests-litesvm` |
 | `docs` | Business model, architecture, order lifecycle | Review |
 | `legacy` | Frozen consumer prototype, reference only | Do not edit |
-| `.github/workflows` | CI checks (`ci.yml`), secret detection (`secrets.yml`), issue gate (`issue-gate.yml`) and Rust dependency audit (`contracts-audit.yml`) | Actions |
+| `.github/workflows` | CI checks (`ci.yml`), secret detection (`secrets.yml`), issue gate (`issue-gate.yml`), Rust dependency audit (`contracts-audit.yml`) and website deployment when a change merged to `main` alters the built site (`deploy-web.yml`) | Actions |
 
 > **Note for AI agents:** If you are an AI assistant working on this repository, you must read and adhere to [AGENTS.md](AGENTS.md) in addition to this guide.
 
@@ -60,7 +62,7 @@ The Solana program (`programs/solana-escrow`) needs Anchor and the Agave CLI, wh
 We practice tests-first development across three testing tiers:
 
 1. **Unit tests (`pnpm test:unit` & `cargo test`):**
-   - Pure functions, calculations, corridor catalogs, domain models (`packages/shared`), isolated API handlers (`apps/api`), and host smart contract logic (`contracts/escrow`).
+   - Pure functions, calculations, corridor catalogs, domain models (`packages/shared`), isolated API handlers (`apps/api`), and host smart contract logic (`contracts/stellar/escrow`).
    - Run frequently during development. Fast and deterministic.
 2. **Integration tests (`pnpm test:integration`):**
    - Multi-step simulations of the full order escrow lifecycle in `apps/api/src/lifecycle.test.ts` (quotes, order matching, simulated escrow funding, payment transitions, balance debits, disputes).
@@ -143,7 +145,7 @@ The `issue-gate` check compares the pull request with its issue:
 
 - `main` is protected. Every change must enter through a reviewed pull request. Direct pushes and force pushes are blocked (`allow_force_pushes: false`, `enforce_admins: true`).
 - A PR requires **at least 1 review approval from someone other than the author** before merging.
-- All three status checks must be green: `check` (typecheck, tests, web build, AI commit guard), `contracts` (fmt, clippy, cargo test, wasm build), and `scan` (Gitleaks).
+- All required status checks must be green: `gate` (aggregates `changes`, `check`, and `contracts`), `check` (typecheck, tests, web build), `contracts` (fmt, clippy, cargo test, wasm build), and `scan` (Gitleaks).
 - Stale approvals are dismissed if new commits are pushed, and all conversation threads must be resolved.
 - Address review comments with new commits. Do not force-push over a branch that is under review.
 

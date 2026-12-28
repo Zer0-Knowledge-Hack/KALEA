@@ -138,29 +138,34 @@ export const ENDPOINTS: Endpoint[] = [
     path: '/v1/orders',
     auth: 'apiKey',
     body: [
-      ...quoteBody,
+      { name: 'quoteId', type: 'string (qte_…)', required: true },
       { name: 'endUserRef', type: 'string (1–128)', required: true },
+      { name: 'endUserAccount', type: 'string (CAIP-10)', required: true },
       { name: 'payee', type: '{ qrPayload: string (1–2048) }', required: false },
     ],
-    request: { ...quoteRequest, endUserRef: 'user_8841' },
+    request: {
+      quoteId: samples.quote.body.quote.id,
+      endUserRef: 'user_8841',
+      endUserAccount: samples.createOrder.body.order.endUserAccount,
+    },
     response: s('createOrder'),
     statuses: [
+      { code: 200 },
       { code: 201 },
-      {
-        code: 400,
-        errors: [
-          'invalid_json',
-          'invalid_request',
-          'unsupported_country',
-          'unsupported_order_kind',
-          'unsupported_rail',
-          'invalid_amount',
-        ],
-      },
+      { code: 400, errors: ['invalid_json', 'invalid_request', 'invalid_account'] },
       { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
       { code: 402, errors: ['insufficient_balance'] },
-      { code: 409, errors: ['no_merchant_capacity'] },
-      { code: 503, errors: ['reference_rate_unavailable'] },
+      { code: 404, errors: ['quote_not_found'] },
+      {
+        code: 409,
+        errors: [
+          'quote_expired',
+          'quote_already_used',
+          'account_cannot_receive_usdc',
+          'no_merchant_capacity',
+        ],
+      },
+      { code: 503, errors: ['network_unavailable'] },
     ],
   },
   {
@@ -320,12 +325,17 @@ export const ERROR_CODES: { code: string; status: number }[] = [
   { code: 'forbidden_actor', status: 403 },
   { code: 'unknown_merchant', status: 403 },
   { code: 'order_not_found', status: 404 },
+  { code: 'quote_not_found', status: 404 },
   { code: 'not_found', status: 404 },
   { code: 'invalid_transition', status: 409 },
   { code: 'no_merchant_capacity', status: 409 },
+  { code: 'quote_expired', status: 409 },
+  { code: 'quote_already_used', status: 409 },
+  { code: 'account_cannot_receive_usdc', status: 409 },
   { code: 'rate_limited', status: 429 },
   { code: 'internal_error', status: 500 },
   { code: 'reference_rate_unavailable', status: 503 },
+  { code: 'network_unavailable', status: 503 },
 ];
 
 export const DEMO_COUNTRIES_NOTE = ['BO', 'BR', 'PE', 'MX'];

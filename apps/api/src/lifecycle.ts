@@ -1,12 +1,11 @@
 /**
  * Order lifecycle SIMULATION pending the Soroban escrow (docs/order-lifecycle.md).
  * No funds move on-chain: escrow ids are synthetic, and the fee debit, reward vault credit and
- * insurance contribution are in-memory bookkeeping that mirror what the escrow will do on release.
+ * insurance contribution are off-chain bookkeeping that mirror what the escrow will do on release.
  */
 import {
   USDC_DECIMALS,
   canTransition,
-  isTerminalStatus,
   roundTo,
   type Order,
   type OrderStatus,
@@ -14,7 +13,7 @@ import {
 } from '@kalea/shared';
 import type { Actor } from './auth.js';
 import { ApiError } from './errors.js';
-import type { Store } from './store.js';
+import type { Repositories } from './persistence/port.js';
 
 export const EVENT_TYPES = [
   'escrow_locked',
@@ -55,36 +54,17 @@ const ACTORS: Record<Side, Record<EventType, ActorKind[]>> = {
   },
 };
 
-const sum = (values: number[]) =>
-  roundTo(
-    values.reduce((a, b) => a + b, 0),
-    USDC_DECIMALS,
-  );
-const isOpen = (o: Order) => !isTerminalStatus(o.status);
+/** Prefix of the escrow ids of the API simulation, which exist on no network. */
+export const SIMULATED_ESCROW = 'sim_escrow_';
 
-/** Fees of open orders, held against the integrator's prefunded balance until release or refund. */
-export const reservedFeesUsdc = (store: Store, integratorId: string) =>
-  sum(
-    [...store.orders.values()]
-      .filter((o) => o.integratorId === integratorId && isOpen(o))
-      .map((o) => o.breakdown.integratorFeeUsdc),
-  );
-
-/** USDC a merchant has committed to open orders (the escrow amount on either side). */
-export const committedUsdc = (store: Store, merchantId: string) =>
-  sum(
-    [...store.orders.values()]
-      .filter((o) => o.merchantId === merchantId && isOpen(o))
-      .map((o) => o.breakdown.escrowUsdc),
-  );
-
-export function applyEvent(
-  store: Store,
+/** Must run inside a unit of work that also read `order`. */
+export async function applyEvent(
+  repos: Repositories,
   order: Order,
   to: OrderStatus & EventType,
   actor: Actor,
   now: number,
-): Order {
+): Promise<Order> {
   const allowed = ACTORS[order.side][to].includes(actor.kind);
   // Idempotent retry: repeating the transition that produced the current status returns it unchanged.
   if (order.status === to && allowed) return order;
@@ -107,38 +87,65 @@ export function applyEvent(
       `A ${actor.kind} cannot set ${to} on a ${order.side} order`,
     );
 
+  return applyTransition(
+    repos,
+    order,
+    to,
+    now,
+    to === 'escrow_locked'
+      ? {
+          escrowId: `${SIMULATED_ESCROW}${crypto.randomUUID()}`,
+          paymentDeadline: new Date(now + order.paymentTimeoutSecs * 1000).toISOString(),
+        }
+      : undefined,
+  );
+}
+
+/**
+ * Moves the order at `now` and settles its fee, reward and insurance on release. It does not check who asks: use
+ * `applyEvent` for a request. `lock` is required to reach `escrow_locked`. Must run inside a unit of work that also
+ * read `order`.
+ */
+export async function applyTransition(
+  repos: Repositories,
+  order: Order,
+  to: OrderStatus,
+  now: number,
+  lock?: Pick<Order, 'escrowId' | 'paymentDeadline'>,
+): Promise<Order> {
+  if (!canTransition(order.status, to) || (to === 'escrow_locked') !== (lock !== undefined))
+    throw new Error(`Order ${order.id} cannot move from ${order.status} to ${to}`);
   const at = new Date(now).toISOString();
-  const next: Order = { ...order, status: to, updatedAt: at };
-  if (to === 'escrow_locked') next.escrowId = `sim_escrow_${crypto.randomUUID()}`;
+  const next: Order = { ...order, ...lock, status: to, updatedAt: at };
   if (to === 'released') {
     const { integratorFeeUsdc, merchantRewardUsdc, insuranceUsdc } = order.breakdown;
-    const integrator = store.integrators.get(order.integratorId)!;
-    integrator.prefundedBalanceUsdc = roundTo(
-      integrator.prefundedBalanceUsdc - integratorFeeUsdc,
-      USDC_DECIMALS,
+    const integrator = (await repos.integrators.get(order.integratorId))!;
+    await repos.integrators.setBalance(
+      integrator.id,
+      roundTo(integrator.prefundedBalanceUsdc - integratorFeeUsdc, USDC_DECIMALS),
     );
-    store.feeLedger.push({
+    await repos.ledger.addFee({
       integratorId: integrator.id,
       orderId: order.id,
       amountUsdc: integratorFeeUsdc,
       at,
     });
-    store.rewardVault.push({
+    await repos.ledger.addReward({
       merchantId: order.merchantId,
       orderId: order.id,
       amountUsdc: merchantRewardUsdc,
       releasedAt: at,
       unlockAt: new Date(now + REWARD_LOCK_MS).toISOString(),
     });
-    store.insuranceFundUsdc = roundTo(store.insuranceFundUsdc + insuranceUsdc, USDC_DECIMALS);
+    await repos.ledger.addInsurance(order.id, insuranceUsdc);
   }
-  store.orders.set(next.id, next);
+  await repos.orders.save(next);
   return next;
 }
 
 /** Integrators see exact amounts and the fee they pay, never the internal breakdown. */
 export function integratorView(order: Order) {
-  const { breakdown, ...rest } = order;
+  const { breakdown, rejectedEscrowId: _rejectedEscrowId, ...rest } = order;
   return {
     ...rest,
     kind: order.kind ?? 'transfer',
@@ -148,7 +155,14 @@ export function integratorView(order: Order) {
 
 /** Merchants see exact amounts plus their reward; never the Kalea fee or the integrator's identity. */
 export function merchantView(order: Order) {
-  const { breakdown, integratorId: _integratorId, endUserRef: _endUserRef, ...rest } = order;
+  const {
+    breakdown,
+    quoteId: _quoteId,
+    integratorId: _integratorId,
+    endUserRef: _endUserRef,
+    rejectedEscrowId: _rejectedEscrowId,
+    ...rest
+  } = order;
   return {
     ...rest,
     kind: order.kind ?? 'transfer',

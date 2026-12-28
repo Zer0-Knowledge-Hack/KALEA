@@ -57,7 +57,7 @@ export interface QuoteRequest {
 }
 
 /** `GET /v1/merchants/me/orders` item: exact amounts plus the merchant's reward. */
-export type MerchantOrder = Omit<Order, 'breakdown' | 'integratorId' | 'endUserRef'> & {
+export type MerchantOrder = Omit<Order, 'breakdown' | 'quoteId' | 'integratorId' | 'endUserRef'> & {
   kind: OrderKind;
   merchantRewardUsdc: number;
   escrowUsdc: number;
@@ -89,6 +89,10 @@ export type DemoQuote = Pick<
   'side' | 'country' | 'fiatCurrency' | 'rail' | 'rate' | 'fiatAmount' | 'usdcAmount' | 'expiresAt'
 > & {
   kind?: OrderKind;
+  /** Where the reference rate came from: CoinGecko, or the demo values when no live rate is available. */
+  rateSource?: 'coingecko' | 'demo';
+  /** When the reference rate was read (ISO 8601). */
+  rateAsOf?: string;
 };
 
 export const api = {
@@ -109,6 +113,15 @@ export const api = {
       request<MerchantSession>('/v1/merchants/auth/token', {
         method: 'POST',
         body: { transaction },
+      }),
+    solanaChallenge: (account: string) =>
+      request<{ message: string; challenge: string }>(
+        `/v1/merchants/auth/solana/challenge?account=${encodeURIComponent(account)}`,
+      ),
+    solanaToken: (challenge: string, signature: string) =>
+      request<MerchantSession>('/v1/merchants/auth/solana/token', {
+        method: 'POST',
+        body: { challenge, signature },
       }),
     orders: (token: string) =>
       request<{ orders: MerchantOrder[] }>('/v1/merchants/me/orders', { auth: token }),

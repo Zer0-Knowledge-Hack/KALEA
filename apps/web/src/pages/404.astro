@@ -1,0 +1,30 @@
+---
+// Cloudflare Pages serves the home page with status 200 for unknown addresses unless this page exists.
+// One static file answers every language, so it speaks all three.
+import Base from '../layouts/Base.astro';
+import { LOCALE_META, localizedPath } from '../i18n';
+import { btnGhostDark } from '../components/landing/styles';
+
+const messages = [
+  { locale: 'en', title: 'Page not found', home: 'Go to the home page' },
+  { locale: 'es', title: 'Página no encontrada', home: 'Ir al inicio' },
+  { locale: 'pt-br', title: 'Página não encontrada', home: 'Ir para o início' },
+] as const;
+---
+
+<Base noindex path="/404/" title="Page not found · Kalea">
+  <main class="grid min-h-svh place-items-center bg-deep px-4 py-16 text-white">
+    <div class="w-full max-w-md">
+      <img src="/brand/kalea-lockup-on-dark.svg" alt="Kalea" class="h-9" />
+      <h1 class="sr-only">404</h1>
+      {messages.map(({ locale, title, home }) => (
+        <section lang={LOCALE_META[locale].htmlLang} class="mt-8 border-t border-deep-line pt-6">
+          <h2 class="text-xl font-bold">{title}</h2>
+          <a href={localizedPath(locale)} class:list={[btnGhostDark, 'mt-4']}>
+            {home}
+          </a>
+        </section>
+      ))}
+    </div>
+  </main>
+</Base>

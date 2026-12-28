@@ -2,7 +2,6 @@
 import { Logo } from '../logo';
 import { LOCALES, LOCALE_META, localizedPath, useTranslations, type Locale } from '../../i18n';
 import Icon from '../ui/Icon.astro';
-import { CONTACT_URL } from './styles';
 
 interface Props {
   locale: Locale;
@@ -92,7 +91,7 @@ const languages = LOCALES.map((l) => ({
         {nav.docsMenu}
       </a>
       <a
-        href={CONTACT_URL}
+        href={localizedPath(locale, '/#waitlist')}
         class="hidden whitespace-nowrap rounded-[6px] bg-apricot px-3.5 py-2 text-sm font-semibold text-ink transition hover:brightness-105 min-[480px]:inline-flex"
       >
         {nav.cta}
@@ -161,7 +160,7 @@ const languages = LOCALES.map((l) => ({
       ))}
     </ul>
     <a
-      href={CONTACT_URL}
+      href={localizedPath(locale, '/#waitlist')}
       class="mt-4 flex items-center justify-center rounded-[6px] bg-apricot py-3 text-[15px] font-semibold text-ink"
     >
       {nav.cta}

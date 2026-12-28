@@ -1,8 +1,8 @@
 # ADR 0001: Multichain settlement through ports and chain adapters
 
-- **Status:** Accepted (2026-12-10, #50)
+- **Status:** Accepted (2026-12-10, #50). Fee sponsorship on Stellar amended by [ADR 0002](0002-stellar-testnet-pilot.md)
 - **Date:** 2026-11-30
-- **Scope:** `packages/shared`, `apps/api`, `apps/web`, `contracts/`, `programs/`
+- **Scope:** `packages/shared`, `apps/api`, `apps/web`, `contracts/`
 - **Supersedes:** issues #43, #44, #45 and #46 (Stellar-to-Solana migration plan)
 
 ## Context
@@ -13,8 +13,8 @@ The long-term goal is to support more than one settlement network, starting with
 
 Two escrow implementations already exist with the same lifecycle, signer rules and release split:
 
-- `contracts/escrow/`: Soroban `kalea-escrow` v1 (Stellar testnet).
-- `programs/solana-escrow/`: Anchor port of `kalea-escrow` v1, deployed on Solana devnet (#48).
+- `contracts/stellar/escrow/`: Soroban `kalea-escrow` v1 (Stellar testnet).
+- `contracts/solana/escrow/`: Anchor port of `kalea-escrow` v1, deployed on Solana devnet (#48).
 
 Neither is wired into the API. Off-chain coupling is small and Stellar-only:
 
@@ -76,7 +76,7 @@ export interface WalletPort {
 
 The exact signatures are refined while the Stellar adapter is extracted. The rules they follow do not change: method names come from [order-lifecycle.md](../order-lifecycle.md), and no server-side port receives a key that belongs to a depositor or recipient.
 
-`WalletPort` is the `WalletProvider` port from [architecture.md](../architecture.md): Freighter on Stellar, a Solana wallet adapter, or an embedded wallet provider such as Privy (#46). `FeeSponsorPort` is the relayer: Pollar fee-bump transactions (CAP-0015) on Stellar, and a sponsored fee payer on Solana. On Solana the fee payer adds its own signature, which pays the fee and authorizes no token movement.
+`WalletPort` is the `WalletProvider` port from [architecture.md](../architecture.md): Freighter on Stellar, a Solana wallet adapter, or an embedded wallet provider such as Privy (#46). `FeeSponsorPort` is the relayer. On Stellar the sponsor is the source account of the transaction and the owner signs only the Soroban authorization entry ([ADR 0002](0002-stellar-testnet-pilot.md) section 6, which replaces the CAP-0015 fee-bump first chosen here). On Solana it is a sponsored fee payer, which adds its own signature. In both, the sponsor pays the fee and authorizes no token movement.
 
 ### 1a. Who signs each transition
 
@@ -93,6 +93,8 @@ Kalea is non-custodial for USDC: it holds no key that can sign for a depositor o
 | `resolve`           | `arbiter` role                             | See the open decision below      |
 | Config and upgrades | `admin` role (multisig)                    | Never moves order funds          |
 
+> **Update, 26 December 2026:** [docs/escrow-spec.md](../escrow-spec.md) settled the `operator` decision: the role is removed and only the recipient can cancel (section 2.1).
+
 Open decisions, to be closed in `docs/escrow-spec.md` (rollout step 4) before real settlement (step 5):
 
 - **`operator`:** both contracts currently define it as "Kalea's API key, acting for integrators", allowed to cancel before fiat is sent; a cancel can only refund the depositor. The specification decides whether the integrator holds this key instead, or whether the role is removed.
@@ -106,21 +108,21 @@ The SEP-10 server key (`SERVER_SIGNING_SECRET`) signs authentication challenges 
 packages/
   shared/          # domain (chain-agnostic) + ChainId, AccountRef, base-unit amounts
   settlement/      # ports and ChainRegistry only
-  chain-stellar/   # Soroban tx builder, SEP-10, fee-bump sponsor, Stellar event watcher
+  chain-stellar/   # Soroban tx builder, SEP-10, fee sponsor, Stellar event watcher
   chain-solana/    # @solana/kit tx builder, signed-message auth, fee payer, Solana event watcher
 contracts/
-  stellar/escrow/  # Soroban kalea-escrow v1 (moved from contracts/escrow)
-  solana/escrow/   # Anchor port (moved from programs/solana-escrow)
+  stellar/escrow/  # Soroban kalea-escrow v1 (was contracts/escrow)
+  solana/escrow/   # Anchor port (was programs/solana-escrow)
 apps/api/          # composition root: resolves adapters by order.chain
 ```
 
-Grouping both contracts under `contracts/<network>/` keeps one place for on-chain code. The move is optional and can be deferred if it disrupts open work on either contract. The pull request that moves `programs/solana-escrow` also updates the links to its current path, including `programs/solana-escrow/deployments/devnet.md` and the explorer page at `apps/web/public/solana/index.html`.
+All on-chain code lives in `contracts/<network>/`, and `scripts/check-layout.sh` fails CI when a tracked file sits anywhere else, including `programs/` and the root of `contracts/`. The layout is the same for every contributor: new Soroban contracts go in `contracts/stellar/<name>/` and new Solana programs in `contracts/solana/<name>/`. The move from `contracts/escrow` and `programs/solana-escrow` is done in #105. Open pull requests rebase onto it; git follows the renames, so edits to moved files do not conflict, and a file added at an old path is caught by the layout check.
 
 Chain SDKs (`@stellar/stellar-sdk`, `@solana/kit`, wallet libraries) are imported only inside their adapter package and, for the web app, inside a per-chain wallet module.
 
 ### 3. Chain-agnostic identifiers (CAIP-2 / CAIP-10)
 
-- Networks use CAIP-2 strings: `stellar:testnet`, `stellar:pubnet`, `solana:devnet`.
+- Networks use CAIP-2 strings: `stellar:testnet`, `stellar:pubnet`, `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (Solana devnet). The Solana reference is the first 32 characters of the genesis hash. Wallet Standard names such as `solana:devnet` are not CAIP-2: the Solana adapter maps between the two, and they are never stored.
 - Accounts use CAIP-10 strings: `<namespace>:<reference>:<address>`.
 - Stored accounts, merchant links and JWT subjects use the CAIP-10 form, so the same raw address on two networks never collides.
 
@@ -140,7 +142,7 @@ Rounding follows the rules already in `packages/shared/src/domain.ts`, applied i
 
 - Breakdown components (merchant reward, insurance fund, integrator fee) round down.
 - The variable side of the conversion rounds against the end user by at most one base unit.
-- The quote is computed once, at order creation, in the decimals of `Order.chain`. The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
+- The price is computed once, when the quote is requested, in the decimals of the quote's chain. The order is created from that quote and copies its amounts and its chain into `Order.chain` (amended in #86: the price was computed at order creation). The amounts locked in the escrow are exactly the quoted amounts, so one order never has two payouts.
 - Sub-unit dust never crosses a port: an amount that cannot be expressed in the chain's base units is rounded by the rules above before it reaches the adapter.
 
 ### 6. One escrow specification, one contract per chain
@@ -152,7 +154,7 @@ Rounding follows the rules already in `packages/shared/src/domain.ts`, applied i
   - **Initialization:** on Solana only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy. On Soroban the config is set atomically by `__constructor` at deploy time.
   - **Reward vault and insurance fund:** on Solana both are plain token accounts. On Soroban, #42 turns the reward vault into a contract with 7-day vesting and arbiter slashing, and adds an insurance fund contract. The 7-day lock and covering dispute losses from unvested rewards are product rules ([business-model.md](../business-model.md)), so every network must meet them; only the mechanism may differ.
   - **Fund isolation:** the Soroban contract holds the USDC of every order in one contract balance and tracks each order in storage. The Solana program holds each order's USDC in its own vault PDA (`["vault", order]`). A bug in Soroban accounting can affect every open order; on Solana it is limited to one vault.
-  - **Upgrades:** Soroban upgrades are time-locked (`UPGRADE_DELAY_SECS`, 3 days), so counterparties see a new wasm hash before it applies. On Solana the upgrade authority can replace the program immediately, and the same key gates `initialize`. On devnet one key holds the upgrade authority, admin, arbiter and operator roles.
+  - **Upgrades:** Soroban upgrades are time-locked (`UPGRADE_DELAY_SECS`, 3 days) and apply only when no order is open; new locks are refused while a proposal is pending, and a proposal goes stale 15 days after it becomes ready; an order that never settles holds upgrades back, and such a change ships as a new deployment. On Solana the upgrade authority can replace the program immediately, and the same key gates `initialize`. On devnet one key holds the upgrade authority, admin, arbiter and operator roles. Soroban orders also store the arbiter, reward vault and insurance fund named at lock time, covered by the depositor's signature, so a config change only affects new orders. This is Soroban-only for now: the Solana program reads them from its config when an order settles. Solana is expected to follow, because without it the admin can redirect a locked order's payouts or choose who decides its dispute; the specification records whether this divergence is resolved or accepted as network-specific.
   - The specification states, for each divergence, whether it is resolved (both contracts changed) or accepted as network-specific. A divergence that breaks a business rule cannot be accepted. Before any non-devnet deployment, the Solana upgrade authority moves to a multisig and is either time-locked or made immutable, and the roles are held by separate keys.
 
 ### 7. Chain events enter the domain through `canTransition()`
@@ -176,7 +178,7 @@ Every `WalletAuthPort` implementation keeps the protections SEP-10 gives on Stel
 - The challenge is bound to Kalea's home domain and to the CAIP-2 chain id, so a signature for another site or another network is rejected.
 - A short expiry: at most 5 minutes, the same as the SEP-10 challenge in `apps/api/src/auth.ts` (300 seconds).
 
-JWT subjects move from raw `G...` addresses to CAIP-10 (`stellar:testnet:G...`). During the migration the API accepts both forms, maps a raw `G...` subject to the Stellar network it is configured for, and issues only CAIP-10 subjects. Raw subjects stop being accepted once the tokens issued before the change have expired (JWTs currently last 24 hours).
+Stellar JWT subjects use CAIP-10 (`stellar:testnet:G...`) instead of raw `G...` addresses. The API issues only CAIP-10 subjects for Stellar logins and rejects a raw `G...` subject.
 
 ### 9. Configuration selects enabled chains
 
@@ -191,7 +193,7 @@ JWT subjects move from raw `G...` addresses to CAIP-10 (`stellar:testnet:G...`).
 5. **Real settlement:** replace the lifecycle simulation with transactions built by `SettlementPort`, signed through `WalletPort` and sponsored through `FeeSponsorPort` on Stellar.
 6. **Second chain:** add `chain-solana` on top of the existing Solana program. This step validates that the ports are not shaped like Stellar.
 
-Each step is a separate pull request. Moving the contracts under `contracts/<network>/` can happen in any step once no open pull request touches them.
+Each step is a separate pull request. The layout of section 2 is not a step of its own: it lands in #105 before step 4, so every later step and every open pull request builds on it.
 
 ### Existing work after acceptance
 

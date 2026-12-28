@@ -15,6 +15,7 @@ describe('GET /v1/demo/corridors', () => {
       currency: 'BOB',
       fiatDecimals: 2,
       rails: ['qr_simple', 'bank_transfer'],
+      chains: ['stellar:testnet'],
       sides: ['buy', 'sell'],
       orderKinds: { buy: ['transfer'], sell: ['transfer', 'qr_payment'] },
       rateSource: 'demo',
@@ -30,6 +31,7 @@ describe('POST /v1/demo/quote', () => {
     expect(await res.json()).toEqual({
       demo: true,
       quote: {
+        chain: 'stellar:testnet',
         side: 'buy',
         country: 'BO',
         fiatCurrency: 'BOB',
@@ -41,6 +43,7 @@ describe('POST /v1/demo/quote', () => {
         expiresAt: '2026-11-08T12:05:00.000Z',
         rateSource: 'demo',
         rateAsOf: '2026-11-08T12:00:00.000Z',
+        rateCheckedBy: null,
       },
     });
   });
