@@ -41,4 +41,18 @@ describe('runDemo', () => {
       '\nThe demo stopped: Stopped\n  Cause: timeout',
     );
   });
+
+  it('shows the message and code of a JSON-RPC error, which the SDK throws as a plain object', async () => {
+    const seed = Keypair.random().secret();
+    const cause = { code: -32600, message: `startLedger is out of range ${seed}` };
+    expect(await outputOf(new Error('Stopped', { cause }))).toBe(
+      '\nThe demo stopped: Stopped\n  Cause: startLedger is out of range [secret removed] (code -32600)',
+    );
+  });
+
+  it('shows the content of an object without a message', async () => {
+    expect(await outputOf(new Error('Stopped', { cause: { status: 503 } }))).toBe(
+      '\nThe demo stopped: Stopped\n  Cause: { status: 503 }',
+    );
+  });
 });

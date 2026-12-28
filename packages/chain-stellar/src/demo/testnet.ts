@@ -3,6 +3,7 @@
  * generated here, funded by Friendbot and kept in memory only, so callers see addresses and never a secret.
  */
 import { randomBytes } from 'node:crypto';
+import { inspect } from 'node:util';
 import {
   Asset,
   Contract,
@@ -50,13 +51,22 @@ export const print = (text: string) => console.log(withoutSeeds(text));
 export const txLink = (hash: string) => `${EXPLORER}/tx/${hash}`;
 export const contractLink = (contractId: string) => `${EXPLORER}/contract/${contractId}`;
 
+/** The text of anything thrown: the Stellar SDK throws a JSON-RPC error as a plain `{ code, message }`. */
+function messageOf(thrown: unknown): string {
+  if (thrown instanceof Error) return thrown.message;
+  if (typeof thrown !== 'object' || thrown === null) return String(thrown);
+  const { code, message } = thrown as { code?: unknown; message?: unknown };
+  if (typeof message !== 'string') return inspect(thrown);
+  return code === undefined ? message : `${message} (code ${String(code)})`;
+}
+
 /** The message of an error, and one line for each of its causes. */
 function describeError(error: unknown): string {
   const seen = new Set<unknown>();
   const messages: string[] = [];
   for (let next = error; next !== undefined && !seen.has(next);) {
     seen.add(next);
-    messages.push(next instanceof Error ? next.message : String(next));
+    messages.push(messageOf(next));
     next = next instanceof Error ? next.cause : undefined;
   }
   return messages.join('\n  Cause: ');
