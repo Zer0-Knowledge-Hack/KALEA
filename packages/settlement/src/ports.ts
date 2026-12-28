@@ -89,7 +89,10 @@ export interface CursorStore {
 /** Server side: builds transactions, never signs them for a depositor or recipient. */
 export interface SettlementPort {
   readonly chain: ChainId;
-  /** Every `build` rejects when the network would refuse the action, or when `signer` is not who has to sign it. */
+  /**
+   * Every `build` rejects with `ActionRefusedError` when the network would refuse the action, and with another error
+   * when it cannot be read or `signer` is not who has to sign it.
+   */
   buildLock(input: LockEscrowInput): Promise<UnsignedTx>;
   /** `evidence` is the 32-byte hash of the payment receipt, as hex. */
   buildMarkFiatSent(ref: EscrowRef, signer: AccountRef, evidence: string): Promise<UnsignedTx>;

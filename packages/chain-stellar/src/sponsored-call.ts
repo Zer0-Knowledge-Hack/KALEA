@@ -11,7 +11,11 @@ import {
   type Transaction,
   type xdr,
 } from '@stellar/stellar-sdk';
-import { TransactionFailedError, TransactionUnknownError } from '@kalea/settlement';
+import {
+  ActionRefusedError,
+  TransactionFailedError,
+  TransactionUnknownError,
+} from '@kalea/settlement';
 
 export { TransactionFailedError, TransactionUnknownError };
 
@@ -144,7 +148,7 @@ export async function requestAuthorization(
   const tx = await buildTransaction(context, sponsor, [operation]);
   const simulation = await retry(() => server.simulateTransaction(tx), delayOf(context));
   if (!rpc.Api.isSimulationSuccess(simulation))
-    throw new Error(`${call.method} was refused: ${simulation.error.split('\n')[0]}`);
+    throw new ActionRefusedError(call.method, simulation.error.split('\n')[0]!);
   const { sequence } = await retry(() => server.getLatestLedger(), delayOf(context));
   return {
     entries: simulation.result?.auth ?? [],

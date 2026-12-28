@@ -1,3 +1,14 @@
+/** The network would refuse the action in its current state, so there is nothing to sign. */
+export class ActionRefusedError extends Error {
+  constructor(
+    readonly action: string,
+    readonly reason: string,
+  ) {
+    super(`${action} was refused: ${reason}`);
+    this.name = 'ActionRefusedError';
+  }
+}
+
 /** The network rejected the transaction, so it changed nothing. */
 export class TransactionFailedError extends Error {
   constructor(
