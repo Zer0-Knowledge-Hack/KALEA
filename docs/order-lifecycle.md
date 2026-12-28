@@ -47,13 +47,15 @@ stateDiagram-v2
 
 | Parameter | Applies in | On expiry |
 | --- | --- | --- |
-| `lock_timeout` | `created` | `expired`, nothing to refund |
+| `lock_timeout` | `created` | `expired`, nothing to refund (merchant capacity and integrator fee are released) |
 | `payment_timeout` | `escrow_locked` | `expired`, USDC refunded to the depositor |
 | `confirmation_timeout` | `fiat_sent` | `disputed` (the escrow is never released or refunded automatically after fiat is marked sent) |
 
-`payment_timeout` defaults to 5 minutes and `confirmation_timeout` to 15 minutes, set with `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`. An order keeps the values it was created with (`paymentTimeoutSecs`, `confirmationTimeoutSecs`), and its escrow must be locked with the same ones. `paymentDeadline` holds the exact end of the payment window once the escrow is locked.
+`lock_timeout` is global, set with `LOCK_TIMEOUT_SECS` (default 5 minutes). `payment_timeout` defaults to 5 minutes and `confirmation_timeout` to 15 minutes, set with `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`. An order keeps the values it was created with (`paymentTimeoutSecs`, `confirmationTimeoutSecs`), and its escrow must be locked with the same ones. `paymentDeadline` holds the exact end of the payment window once the escrow is locked.
 
-TODO (open decision): the `lock_timeout` value, and values per country and rail. No timeout runs in the API yet ([#115](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/115)).
+On Cloudflare Workers, the `scheduled` handler runs every minute: it reads the escrow events and then expires the `created` orders past `lock_timeout`. On the network that settles on-chain, such an order expires only after its escrow has been looked up and none holds its funds (a rejected escrow does not count); it is kept when the events or the network cannot be read. A pass looks up at most 5 orders and leaves the rest to the next ones. With a fee sponsor configured (`FEE_SPONSOR_SECRET`), the same pass submits `expire` for an `escrow_locked` order past its `paymentDeadline` and `dispute` for a `fiat_sent` order past its `confirmation_timeout`, with the sponsor as the caller. The order moves only when the event arrives. A pass submits at most 2; a submission that may have run is not repeated for 5 minutes.
+
+TODO (open decision): values per country and rail, and production defaults.
 
 ## Buy (on-ramp: end user pays fiat, receives USDC)
 

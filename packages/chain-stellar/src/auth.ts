@@ -115,6 +115,10 @@ export function createStellarKeypair(): { publicKey: string; secret: string } {
   return { publicKey: kp.publicKey(), secret: kp.secret() };
 }
 
+/** The account of a secret seed (S...). */
+export const stellarAccountOf = (chain: StellarChainId, secret: string): AccountRef =>
+  formatAccountRef(chain, Keypair.fromSecret(secret).publicKey());
+
 /** Signs a SEP-10 challenge XDR with a Stellar secret seed (for tests and local tooling). */
 export function signStellarChallenge(
   challengeXdr: string,
