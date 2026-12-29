@@ -1,4 +1,12 @@
-import type { ChainId, Integrator, Merchant, Order, OrderKind, Quote } from '@kalea/shared';
+import type {
+  ChainId,
+  Integrator,
+  Merchant,
+  Order,
+  OrderKind,
+  Quote,
+  RateSourceName,
+} from '@kalea/shared';
 
 /** SHA-256 hex digest of an integrator API key. Raw keys are never stored. */
 export interface IntegratorKey {
@@ -39,7 +47,7 @@ export interface StoredQuote extends Quote {
   id: string;
   integratorId: string;
   kind: OrderKind;
-  rateSource: 'coingecko' | 'demo';
+  rateSource: RateSourceName;
   rateAsOf: string;
 }
 
