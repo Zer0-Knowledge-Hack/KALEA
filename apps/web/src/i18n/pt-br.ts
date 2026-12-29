@@ -296,7 +296,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Quais países são atendidos?',
-          a: 'Bolívia, Brasil, Peru e México têm preços de demonstração em testnet. Argentina, Colômbia, Chile e Equador estão planejados.',
+          a: 'Bolívia, Brasil, Peru e México têm cotações de teste baseadas em taxas de referência ao vivo. Argentina, Colômbia, Chile e Equador estão planejados.',
         },
         {
           q: 'A Kalea guarda o dinheiro dos meus usuários?',

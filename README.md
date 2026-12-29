@@ -202,7 +202,7 @@ Quotes are priced over a mid-market reference rate. For BRL and MXN the API take
 
 The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a CoinGecko rate, a link to yadio.io next to a Yadio rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. The public site uses the hosted API, which prices Brazil and Mexico from live rates cross-checked with Reflector, and Bolivia and Peru from Yadio. If the API cannot be reached, the widget falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
 
-| Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia, demo rate |
+| Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia without a live source |
 | --- | --- | --- |
 | ![Quote widget for Brazil with the CoinGecko reference rate](docs/screenshots/coingecko-rate/br-coingecko-en.png) | ![Quote widget for Mexico in Spanish with the CoinGecko reference rate](docs/screenshots/coingecko-rate/mx-coingecko-es.png) | ![Quote widget for Bolivia labelled with a demo reference rate](docs/screenshots/coingecko-rate/bo-demo-en.png) |
 

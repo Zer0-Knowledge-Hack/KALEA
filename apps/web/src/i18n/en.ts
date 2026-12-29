@@ -288,7 +288,7 @@ export const en = {
         },
         {
           q: 'Which countries are covered?',
-          a: 'Bolivia, Brazil, Peru and Mexico have demo pricing on testnet. Argentina, Colombia, Chile and Ecuador are planned.',
+          a: 'Bolivia, Brazil, Peru and Mexico have test quotes based on live reference rates. Argentina, Colombia, Chile and Ecuador are planned.',
         },
         {
           q: "Does Kalea hold my users' money?",

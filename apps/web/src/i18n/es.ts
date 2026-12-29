@@ -298,7 +298,7 @@ export const es: Dictionary = {
         },
         {
           q: '¿Qué países cubren?',
-          a: 'Bolivia, Brasil, Perú y México tienen precios demo en testnet. Argentina, Colombia, Chile y Ecuador están planificados.',
+          a: 'Bolivia, Brasil, Perú y México tienen cotizaciones de prueba basadas en tasas de referencia en vivo. Argentina, Colombia, Chile y Ecuador están planificados.',
         },
         {
           q: '¿Kalea retiene el dinero de mis usuarios?',
