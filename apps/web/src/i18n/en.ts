@@ -296,7 +296,7 @@ export const en = {
         },
         {
           q: 'Can I use Kalea with real funds today?',
-          a: 'Not yet. Kalea runs on testnet with demo pricing. Licensing requirements will be assessed per country before operating with real funds.',
+          a: 'Not yet. Kalea runs on testnet with test quotes. Licensing requirements will be assessed per country before operating with real funds.',
         },
       ],
     },

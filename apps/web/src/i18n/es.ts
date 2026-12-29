@@ -306,7 +306,7 @@ export const es: Dictionary = {
         },
         {
           q: '¿Puedo usar Kalea con fondos reales hoy?',
-          a: 'Todavía no. Kalea funciona en testnet con precios demo. Los requisitos de licencias se evaluarán país por país antes de operar con fondos reales.',
+          a: 'Todavía no. Kalea funciona en testnet con cotizaciones de prueba. Los requisitos de licencias se evaluarán país por país antes de operar con fondos reales.',
         },
       ],
     },

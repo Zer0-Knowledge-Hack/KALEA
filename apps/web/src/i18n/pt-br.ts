@@ -304,7 +304,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Posso usar a Kalea com fundos reais hoje?',
-          a: 'Ainda não. A Kalea roda em testnet com preços de demonstração. Os requisitos de licenciamento serão avaliados país a país antes de operar com fundos reais.',
+          a: 'Ainda não. A Kalea roda em testnet com cotações de teste. Os requisitos de licenciamento serão avaliados país a país antes de operar com fundos reais.',
         },
       ],
     },
