@@ -1,6 +1,6 @@
 # Soroban contracts: escrow, reward vault and insurance fund
 
-> **Status:** `escrow/`, `reward-vault/` and `insurance-fund/` implement the rules below. The testnet deployment ([deployments/testnet.md](deployments/testnet.md)) still runs the previous escrow with plain accounts as vault and fund; see [Remaining gaps](#4-remaining-gaps).
+> **Status:** `escrow/`, `reward-vault/` and `insurance-fund/` implement the rules below. The pilot testnet deployment ([deployments/testnet.md](deployments/testnet.md)) still runs the previous escrow with plain accounts as vault and fund; a separate rehearsal deployment with this code is also recorded there, with the post-vesting withdrawal pending; see [Remaining gaps](#4-remaining-gaps).
 
 ---
 
@@ -118,7 +118,7 @@ The detailed lifecycle these contracts enforce is documented in [docs/order-life
 
 ## 4. Remaining gaps
 
-1. The reward vault and insurance fund are not deployed to testnet yet: the orders there still pay plain accounts.
+1. The reward vault and insurance fund are not in the pilot testnet deployment yet: the orders there still pay plain accounts. A separate rehearsal deployment is recorded in [deployments/testnet.md](deployments/testnet.md); its withdrawal after vesting is pending until 2027-01-06.
 2. The testnet arbiter and admin are single test accounts, not the multisigs that [docs/escrow-spec.md](../../docs/escrow-spec.md#22-arbiter-and-admin-custody) requires.
 3. The contract builds with `soroban-sdk` 30 and needs `stellar-cli` 30 or later and a network running protocol 30 or later.
 4. Static analyzers (Scout, OpenZeppelin detectors), GitHub build attestation and an external audit are not done yet.
