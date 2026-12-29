@@ -8,7 +8,6 @@ import {
 import {
   assertIsTransactionWithinSizeLimit,
   decompileTransactionMessage,
-  isSignerRole,
   getBase64EncodedWireTransaction,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
@@ -142,10 +141,9 @@ export function assertSponsorable(
       reject('the sponsor is an account of the token account creation');
   }
 
-  // Each signature adds to the fee: only the sponsor and the escrow instruction's own signers.
-  const expected = new Set<string>([feePayer]);
-  for (const account of escrowAccounts)
-    if (isSignerRole(account.role)) expected.add(account.address);
+  // Each signature adds to the fee. In every sponsored instruction the only signer the program
+  // declares is account 0 (depositor, recipient or caller), so nothing else may sign.
+  const expected = new Set<string>([feePayer, escrowAccounts[0]!.address]);
   const signers = Object.keys(tx.signatures);
   if (signers.length !== expected.size || signers.some((s) => !expected.has(s)))
     reject('unexpected signers');

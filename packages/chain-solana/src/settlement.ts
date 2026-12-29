@@ -81,7 +81,10 @@ export interface SolanaSettlementOptions {
   pollIntervalMs?: number;
   /** Called with errors `watch` recovers from by retrying on the next poll. */
   onWatchError?: (error: unknown) => void;
-  /** Called when a transaction's events may be missing; reconcile open orders when it fires. */
+  /**
+   * Called when a transaction's events may be missing; reconcile open orders when it fires.
+   * Defaults to `onWatchError`, so a missing event is never silent.
+   */
   onIncompleteTransaction?: (error: IncompleteTransactionError) => void;
 }
 
@@ -336,9 +339,7 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
         cursor: options.cursor,
         pollIntervalMs: options.pollIntervalMs ?? 10_000,
         onError: options.onWatchError ?? (() => {}),
-        ...(options.onIncompleteTransaction
-          ? { onIncomplete: options.onIncompleteTransaction }
-          : {}),
+        onIncomplete: options.onIncompleteTransaction ?? options.onWatchError ?? (() => {}),
         externalRefOf: async (order) => {
           const found = await loadOrder({ chain: SOLANA_CHAIN, escrowId: order });
           if (!found) throw new Error(`Escrow not found: ${order}`);
