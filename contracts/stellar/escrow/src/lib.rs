@@ -20,12 +20,13 @@
 //!
 //! The arbiter, reward vault and insurance fund are fixed in each order at lock. The depositor names them in
 //! `LockParams` and the lock fails if they differ from the config, so the signature covers them and a later
-//! config change only applies to new orders. The trade-off: if a pinned vault or fund cannot receive USDC, or a
-//! pinned arbiter key is lost, the admin cannot repoint that order.
+//! config change only applies to new orders. A pinned reward vault or insurance fund that cannot receive USDC
+//! does not block the recipient: its share is deferred to that pinned address and anyone can retry it later.
 //!
-//! Amounts are fixed at lock: `recipient_amount + reward + insurance`. On release they go to the recipient, the
-//! merchant reward vault and the insurance fund. Kalea's fee is never taken from the escrow: it is debited from
-//! the integrator's prefunded balance.
+//! Amounts are fixed at lock: `recipient_amount + reward + insurance`. On release the recipient is paid first and
+//! must receive USDC or the release reverts; the reward vault and insurance fund payments are attempted with
+//! `try_transfer`, and a failed part stays in the contract as a deferred payment owed to the address fixed at lock.
+//! Kalea's fee is never taken from the escrow: it is debited from the integrator's prefunded balance.
 //!
 //! Security properties:
 //! - Every transition requires the signature of the role allowed to make it.
@@ -37,6 +38,9 @@
 //! - Single token fixed in the constructor (no front-runnable `init`); external reference unique per depositor,
 //!   so nobody can squat another party's reference; minimum order size; checked arithmetic (overflow checks are
 //!   also on in release); two-step admin transfer.
+//! - Deferred release payments are stored separately from the order, can only be retried to the address frozen in
+//!   the order at lock, and are reported with events. Future code upgrades must preserve that storage key and
+//!   retry entry point.
 //! - Code upgrades are time-locked and wait for open orders: the admin proposes a wasm hash, no new order can be
 //!   locked while the proposal is pending, and it can only be applied after `UPGRADE_DELAY_SECS` and once no order
 //!   is open (every locked order has been released, cancelled or expired). A proposal not applied within
@@ -47,7 +51,9 @@
 //!
 //! Trust assumptions: the arbiter decides disputed orders, and the admin (meant to be a multisig) can change the
 //! code after the upgrade delay. If the recipient cannot receive the token (no trustline, frozen by the issuer),
-//! `release` fails; the order can then be disputed and the arbiter can refund the depositor.
+//! `release` fails; the order can then be disputed and the arbiter can refund the depositor. If a pinned vault or
+//! fund can never receive the token, its deferred payment remains owed to that address; no admin or caller can
+//! redirect it.
 #![no_std]
 
 use soroban_sdk::{
@@ -105,6 +111,7 @@ pub enum Error {
     OrdersOpen = 20,
     ConfigChanged = 21,
     SameVaults = 22,
+    NoDeferredPayment = 23,
 }
 
 #[contracttype]
@@ -150,6 +157,24 @@ impl Order {
     }
 }
 
+/// Which of the two non-recipient parts of a release was deferred.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PayoutKind {
+    Reward,
+    Insurance,
+}
+
+/// A release payment that could not be sent during the release transaction.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeferredPayment {
+    pub order_id: u64,
+    pub kind: PayoutKind,
+    pub recipient: Address,
+    pub amount: i128,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
@@ -189,6 +214,8 @@ enum Key {
     PendingUpgrade,
     /// Orders not yet released, cancelled or expired.
     OpenOrders,
+    /// A release payment still owed to the address fixed in the order at lock.
+    Deferred(u64, PayoutKind),
 }
 
 #[contracttype]
@@ -241,6 +268,24 @@ pub struct Refunded {
     #[topic]
     pub id: u64,
     pub status: Status,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct PayoutDeferred {
+    #[topic]
+    pub id: u64,
+    pub kind: PayoutKind,
+    pub recipient: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct PayoutRetried {
+    #[topic]
+    pub id: u64,
+    pub kind: PayoutKind,
+    pub recipient: Address,
     pub amount: i128,
 }
 
@@ -388,16 +433,58 @@ fn check_timeout(t: u64) -> Result<(), Error> {
     }
 }
 
-/// Pays the release split. The order must already be saved as `Released`.
+fn record_deferred_payment(
+    env: &Env,
+    id: u64,
+    kind: PayoutKind,
+    recipient: &Address,
+    amount: i128,
+) {
+    let payment = DeferredPayment {
+        order_id: id,
+        kind,
+        recipient: recipient.clone(),
+        amount,
+    };
+    let key = Key::Deferred(id, kind);
+    env.storage().persistent().set(&key, &payment);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, ORDER_THRESHOLD, ORDER_BUMP);
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
+    PayoutDeferred {
+        id,
+        kind,
+        recipient: recipient.clone(),
+        amount,
+    }
+    .publish(env);
+}
+
+fn try_transfer(tk: &token::Client<'_>, from: &Address, to: &Address, amount: i128) -> bool {
+    matches!(tk.try_transfer(from, to, &amount), Ok(Ok(())))
+}
+
+/// Pays the release split. The recipient must receive USDC or the whole transaction reverts. A reward vault or
+/// insurance fund that cannot receive its part leaves that amount deferred in the contract, owed to the address
+/// fixed in the order at lock. The order must already be saved as `Released`.
 fn pay_release(env: &Env, c: &Config, id: u64, o: &Order) {
     let tk = token::Client::new(env, &c.token);
     let me = env.current_contract_address();
     tk.transfer(&me, &o.recipient, &o.recipient_amount);
-    if o.reward > 0 {
-        tk.transfer(&me, &c.reward_vault, &o.reward);
+    if o.reward > 0 && !try_transfer(&tk, &me, &c.reward_vault, o.reward) {
+        record_deferred_payment(env, id, PayoutKind::Reward, &c.reward_vault, o.reward);
     }
-    if o.insurance > 0 {
-        tk.transfer(&me, &c.insurance_fund, &o.insurance);
+    if o.insurance > 0 && !try_transfer(&tk, &me, &c.insurance_fund, o.insurance) {
+        record_deferred_payment(
+            env,
+            id,
+            PayoutKind::Insurance,
+            &c.insurance_fund,
+            o.insurance,
+        );
     }
     Released {
         id,
@@ -598,6 +685,38 @@ impl KaleaEscrow {
         save(&env, id, &o);
         close_order(&env)?;
         pay_release(&env, &order_config(config(&env), &o), id, &o);
+        Ok(())
+    }
+
+    /// Retries a deferred reward or insurance payment to the address fixed in the order at lock. Permissionless,
+    /// and the destination cannot be changed by the caller or the admin.
+    pub fn retry_payout(env: Env, id: u64, kind: PayoutKind) -> Result<(), Error> {
+        let key = Key::Deferred(id, kind);
+        let payment: DeferredPayment = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::NoDeferredPayment)?;
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, ORDER_THRESHOLD, ORDER_BUMP);
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
+        let c = config(&env);
+        token::Client::new(&env, &c.token).transfer(
+            &env.current_contract_address(),
+            &payment.recipient,
+            &payment.amount,
+        );
+        env.storage().persistent().remove(&key);
+        PayoutRetried {
+            id,
+            kind,
+            recipient: payment.recipient,
+            amount: payment.amount,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -830,5 +949,17 @@ impl KaleaEscrow {
 
     pub fn get_config(env: Env) -> Config {
         config(&env)
+    }
+
+    /// The deferred reward or insurance payment still owed for an order, if any.
+    pub fn get_deferred_payment(env: Env, id: u64, kind: PayoutKind) -> Option<DeferredPayment> {
+        let key = Key::Deferred(id, kind);
+        let payment: Option<DeferredPayment> = env.storage().persistent().get(&key);
+        if payment.is_some() {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, ORDER_THRESHOLD, ORDER_BUMP);
+        }
+        payment
     }
 }
