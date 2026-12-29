@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@11.9.0",
   "scripts": {
-    "dev": "pnpm -r --parallel --filter ./apps/* dev",
+    "dev": "pnpm -r --parallel --filter \"./apps/*\" dev",
     "dev:web": "pnpm --filter @kalea/web dev",
     "dev:api": "pnpm --filter @kalea/api dev",
     "build": "pnpm -r build",
@@ -15,6 +15,7 @@
     "test:integration": "pnpm --filter @kalea/api test:integration",
     "test:e2e": "pnpm --filter @kalea/web test:e2e",
     "demo:stellar": "pnpm --silent --filter @kalea/chain-stellar demo:buy",
+    "demo:stellar:api": "pnpm --silent --filter @kalea/api demo:stellar",
     "brand:kit": "node scripts/brand-kit.mjs"
   },
   "devDependencies": {

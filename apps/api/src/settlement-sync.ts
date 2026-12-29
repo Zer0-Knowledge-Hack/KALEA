@@ -2,7 +2,11 @@
 import type { CursorStore, SettlementPort } from '@kalea/settlement';
 import type { ChainId } from '@kalea/shared';
 import type { Persistence } from './persistence/port.js';
-import { createEscrowEventProcessor, cursorStoreOf } from './settlement-events.js';
+import {
+  createEscrowEventProcessor,
+  cursorStoreOf,
+  type EventProcessorConfig,
+} from './settlement-events.js';
 import { reconcileOpenOrders } from './settlement-reconciliation.js';
 
 /** How often the open orders are checked. New events are read on every pass. */
@@ -27,9 +31,14 @@ export function createSettlementSync(
   connect: (
     cursor: CursorStore,
   ) => Pick<SettlementPort, 'chain' | 'poll' | 'getEscrow' | 'findEscrow'>,
+  report?: EventProcessorConfig['report'],
 ): SettlementSync {
   const settlement = connect(cursorStoreOf(persistence, chain));
-  const process = createEscrowEventProcessor({ persistence, settlement });
+  const process = createEscrowEventProcessor({
+    persistence,
+    settlement,
+    ...(report ? { report } : {}),
+  });
   return async ({ reconcile, ...bounds }) => {
     let checked = false;
     const check = async () => {

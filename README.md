@@ -130,7 +130,20 @@ The command:
 3. Runs `lock`, `mark_paid` and `release`, and prints a link to each transaction. The merchant and the user sign only the authorization of each call; a sponsor account sends it and pays the fee.
 4. Reads the order back from the network and checks that the user received the USDC.
 
-The Pix payment is simulated. The API is not involved (see [Limits](#limits)).
+The Pix payment is simulated, and the API is not involved. To include it, run the same order through the API:
+
+```sh
+pnpm demo:stellar:api
+```
+
+This starts the Kalea API on your computer, with its state in memory, and takes about a minute:
+
+1. An integrator requests a quote and creates the order through `/v1`, with an API key generated for the run.
+2. The merchant locks the accounts and amounts that the API stored for that order.
+3. The API reads the escrow events from Stellar, and only they move the order to `escrow_locked`, `fiat_sent` and `released`.
+4. The command fails unless the API and the network both report the order as released, the user received the USDC and the integrator fee was charged once.
+
+The Pix payment is simulated here too, and the command plays the merchant and the user: it sends their transactions itself, not through the API endpoints that build and submit them (see [Limits](#limits)).
 
 This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), whose status is still `Proposed`.
 
@@ -250,6 +263,7 @@ The requirements and the first steps are in [How to run](#how-to-run).
 | `pnpm test:e2e` | Runs the browser tests of the website (Playwright; see [AGENTS.md](AGENTS.md#43-end-to-end-e2e-tests) for the one-time setup) |
 | `pnpm build` | Builds every package |
 | `pnpm demo:stellar` | Runs a buy order on Stellar testnet ([details](#run-a-buy-order-yourself)) |
+| `pnpm demo:stellar:api` | Runs the same order through the API ([details](#run-a-buy-order-yourself)) |
 | `pnpm brand:kit` | Regenerates the downloadable brand kit |
 
 The API reads its settings from `apps/api/.env`. `SERVER_SIGNING_SECRET` is a Stellar secret key used to sign SEP-10 challenges, and `JWT_SECRET` has at least 32 random characters. Locally both are optional; `JWT_SECRET` is required when `NODE_ENV=production`. Use testnet keys only.
