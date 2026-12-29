@@ -24,6 +24,8 @@ interface OrderActionState {
   txHash?: string;
   confirmed?: boolean;
   error?: string;
+  /** The order status when the transaction was sent: no action is offered until it changes. */
+  sentStatus?: MerchantOrder['status'];
 }
 
 interface PendingAction {
@@ -126,6 +128,7 @@ export default function MerchantDashboard({
       setPending(null);
       setOrderState(order.id, {
         phase: 'submitted',
+        sentStatus: order.status,
         txHash: result.txHash,
         confirmed: result.confirmed,
       });
@@ -249,9 +252,9 @@ export default function MerchantDashboard({
                 )}
                 {orders?.length === 0 && <p class="p-6 text-deep-soft">{t.orders.empty}</p>}
                 {orders?.map((o) => {
-                  const actions = allowedMerchantActions(o);
-                  const simulated = isSimulatedOrder(o);
                   const state = actionStates[o.id];
+                  const actions = state?.sentStatus === o.status ? [] : allowedMerchantActions(o);
+                  const simulated = isSimulatedOrder(o);
                   const isBusy =
                     state?.phase === 'building' ||
                     state?.phase === 'signing' ||

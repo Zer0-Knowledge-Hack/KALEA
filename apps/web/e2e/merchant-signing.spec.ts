@@ -330,4 +330,20 @@ test.describe('Merchant dashboard testnet pilot and Stellar signing', () => {
     expect(asked[0]).toContain(`"${TEST_ACCOUNT}"`);
     expect(asked[0]).not.toContain(`stellar:testnet:${TEST_ACCOUNT}`);
   });
+
+  test('does not offer an action again once it was sent', async ({ page }) => {
+    const order = makeOrder({ id: 'ord_sent', status: 'fiat_sent' });
+    await installMockFreighter(page, { address: TEST_ACCOUNT });
+    await seedSession(page);
+    await mockMerchantApi(page, [order]);
+
+    await page.goto('/app/');
+    await page.getByTestId('order-action-ord_sent-release').click();
+    await page.getByTestId('order-confirm-sign-ord_sent').click();
+    await expect(page.getByTestId('order-submitted-ord_sent')).toBeVisible();
+
+    await expect(
+      page.getByTestId('order-row-ord_sent').locator('button[data-testid^="order-action-"]'),
+    ).toHaveCount(0);
+  });
 });
