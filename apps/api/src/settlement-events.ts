@@ -186,7 +186,7 @@ export function createEscrowEventProcessor({
         order &&
         found &&
         found.reason !== 'unknown_order' &&
-        !(found.reason === 'terms_mismatch' && order.rejectedEscrowId === event.escrow.escrowId)
+        order.rejectedEscrowId !== event.escrow.escrowId
       )
         await repos.history.recordRejection({
           orderId: order.id,

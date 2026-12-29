@@ -828,6 +828,44 @@ describe('the history of escrow events', () => {
     ]);
   });
 
+  it('adds no entry for later events of an escrow whose lock was rejected', async () => {
+    const { persistence, id, chain, emit, problems } = await placed();
+    chain.escrow = { ...chain.escrow!, confirmationTimeoutSecs: 60 };
+    await emit('escrow_locked');
+    await emit('fiat_sent');
+    await emit('released');
+    expect(await rejections(persistence, id)).toMatchObject([{ reason: 'terms_mismatch' }]);
+    expect(problems.map((p) => p.reason)).toEqual([
+      'terms_mismatch',
+      'other_escrow',
+      'other_escrow',
+    ]);
+    // Another escrow is not covered by the rejected one.
+    await emit('fiat_sent', { escrowId: 'C1:8' });
+    expect(await rejections(persistence, id)).toMatchObject([
+      { reason: 'terms_mismatch' },
+      { reason: 'other_escrow', to: 'fiat_sent' },
+    ]);
+  });
+
+  it('adds no entry for later events of an escrow that the reconciliation rejected', async () => {
+    const { persistence, id, chain, emit, reconcile } = await placed();
+    chain.escrow = { ...chain.escrow!, confirmationTimeoutSecs: 60 };
+    await reconcile();
+    await emit('fiat_sent');
+    expect(await rejections(persistence, id)).toMatchObject([
+      { actor: 'system', reason: 'terms_mismatch' },
+    ]);
+  });
+
+  it('adds one entry for an escrow that locks after its order closed', async () => {
+    const { persistence, call, id, emit } = await placed();
+    await call(`/v1/orders/${id}/cancel`, { method: 'POST', key: KEYS.wallet });
+    await emit('escrow_locked');
+    await emit('expired');
+    expect(await rejections(persistence, id)).toMatchObject([{ reason: 'order_closed' }]);
+  });
+
   it('records nothing for a payment window that only looks wrong to the reconciliation', async () => {
     const { persistence, id, chain, reconcile } = await placed();
     chain.escrow = { ...chain.escrow!, paymentDeadline: iso(T0 - 90_000 + 300_000) };
