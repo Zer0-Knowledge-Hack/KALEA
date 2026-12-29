@@ -1,67 +1,23 @@
 import { expect, test, type Page } from '@playwright/test';
-import { Address, Keypair, hash, xdr } from '@stellar/stellar-sdk';
+import { hash, xdr } from '@stellar/stellar-sdk';
+import type { MerchantOrder, OrderAction } from '../src/lib/api';
+import {
+  MERCHANT as TEST_ACCOUNT,
+  MERCHANT_KEYPAIR as TEST_KEYPAIR,
+  honestPayload,
+  makeOrder,
+} from './escrow-fixtures';
 
 const SESSION_KEY = 'kalea.merchant-session';
-const TEST_KEYPAIR = Keypair.random();
-const TEST_ACCOUNT = TEST_KEYPAIR.publicKey();
 const TEST_MERCHANT_ID = 'mrc_test_pilot';
-const TEST_CONTRACT = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4';
-
-function buildUnsignedActionXdr(method: 'lock' | 'release', signerAddress: string): string {
-  const contractAddress = new Address(TEST_CONTRACT).toScAddress();
-  const invokeArgs = new xdr.InvokeContractArgs({
-    contractAddress,
-    functionName: method,
-    args: [],
-  });
-  const hostFunction = xdr.HostFunction.hostFunctionTypeInvokeContract(invokeArgs);
-  const authEntry = new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-      new xdr.SorobanAddressCredentials({
-        address: new Address(signerAddress).toScAddress(),
-        nonce: xdr.Int64.fromString('1'),
-        signatureExpirationLedger: 500_000,
-        signature: xdr.ScVal.scvVoid(),
-      }),
-    ),
-    rootInvocation: new xdr.SorobanAuthorizedInvocation({
-      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(invokeArgs),
-      subInvocations: [],
-    }),
-  });
-  return new xdr.InvokeHostFunctionOp({ hostFunction, auth: [authEntry] }).toXDR('base64');
-}
-
-function makeOrder(overrides: Record<string, unknown>) {
-  return {
-    id: 'ord_default',
-    chain: 'stellar:testnet',
-    kind: 'ramp',
-    side: 'buy',
-    country: 'BO',
-    fiatCurrency: 'BOB',
-    rail: 'qr_simple',
-    rate: 10,
-    fiatAmount: 1000,
-    usdcAmount: 100,
-    escrowUsdc: 101.6,
-    merchantRewardUsdc: 1.5,
-    status: 'created',
-    escrowId: 'esc_stellar_1',
-    merchantId: TEST_MERCHANT_ID,
-    merchantAccount: `stellar:testnet:${TEST_ACCOUNT}`,
-    endUserAccount: `stellar:testnet:${Keypair.random().publicKey()}`,
-    createdAt: '2026-12-28T00:00:00.000Z',
-    updatedAt: '2026-12-28T00:00:00.000Z',
-    ...overrides,
-  };
-}
 
 async function installMockFreighter(
   page: Page,
   options: { address: string; rejectAuthEntry?: boolean },
 ) {
-  await page.exposeFunction('__mockSignAuthEntry', (entryXdr: string) => {
+  const asked: string[] = [];
+  await page.exposeFunction('__mockSignAuthEntry', (entryXdr: string, askedFor: string) => {
+    asked.push(askedFor);
     const preimage = xdr.HashIdPreimage.fromXDR(entryXdr, 'base64');
     return Buffer.from(TEST_KEYPAIR.sign(hash(preimage.toXDR()))).toString('base64');
   });
@@ -69,7 +25,16 @@ async function installMockFreighter(
     ({ address, rejectAuthEntry }) => {
       window.addEventListener('message', (event) => {
         const data = event.data as
-          { source?: string; messageId?: number; type?: string; entryXdr?: string } | undefined;
+          | {
+              source?: string;
+              messageId?: number;
+              type?: string;
+              entryXdr?: string;
+              address?: string;
+              accountToSign?: string;
+              opts?: { address?: string };
+            }
+          | undefined;
         if (!data || data.source !== 'FREIGHTER_EXTERNAL_MSG_REQUEST') return;
         const reply = (payload: Record<string, unknown>) => {
           window.postMessage(
@@ -92,9 +57,11 @@ async function installMockFreighter(
             reply({ apiError: { code: -4, message: 'User declined access' } });
           } else {
             const sign = (
-              window as unknown as { __mockSignAuthEntry: (x: string) => Promise<string> }
+              window as unknown as {
+                __mockSignAuthEntry: (x: string, a: string) => Promise<string>;
+              }
             ).__mockSignAuthEntry;
-            void sign(data.entryXdr ?? '').then((signedAuthEntry) =>
+            void sign(data.entryXdr ?? '', JSON.stringify(data)).then((signedAuthEntry) =>
               reply({ signedAuthEntry, signerAddress: address }),
             );
           }
@@ -106,6 +73,7 @@ async function installMockFreighter(
       rejectAuthEntry: options.rejectAuthEntry ?? false,
     },
   );
+  return asked;
 }
 
 async function seedSession(page: Page) {
@@ -117,7 +85,7 @@ async function seedSession(page: Page) {
       key: SESSION_KEY,
       session: {
         token: 'jwt_test_merchant',
-        account: TEST_ACCOUNT,
+        account: `stellar:testnet:${TEST_ACCOUNT}`,
         merchantId: TEST_MERCHANT_ID,
       },
     },
@@ -126,7 +94,7 @@ async function seedSession(page: Page) {
 
 async function mockMerchantApi(
   page: Page,
-  orders: Record<string, unknown>[],
+  orders: MerchantOrder[],
   handlers?: {
     onBuild?: (orderId: string, body: unknown) => Record<string, unknown>;
     onSubmit?: (orderId: string, txId: string, body: unknown) => Record<string, unknown>;
@@ -145,7 +113,10 @@ async function mockMerchantApi(
       orderId,
       action: body.action,
       chain: 'stellar:testnet',
-      payload: buildUnsignedActionXdr(body.action === 'release' ? 'release' : 'lock', TEST_ACCOUNT),
+      payload: honestPayload(
+        orders.find((order) => order.id === orderId)!,
+        body.action as OrderAction,
+      ),
       signer: `stellar:testnet:${TEST_ACCOUNT}`,
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     };
@@ -305,6 +276,42 @@ test.describe('Merchant dashboard testnet pilot and Stellar signing', () => {
     );
     await expect(page.getByTestId('order-status-ord_release_reject')).toHaveText('fiat_sent');
     await expect(page.getByTestId('order-submitted-ord_release_reject')).toHaveCount(0);
+    expect(submitCalled).toBe(false);
+  });
+
+  test('does not ask the wallet to sign a transaction that differs from the order', async ({
+    page,
+  }) => {
+    const order = makeOrder({ id: 'ord_tampered', status: 'fiat_sent' });
+    let submitCalled = false;
+
+    const asked = await installMockFreighter(page, { address: TEST_ACCOUNT });
+    await seedSession(page);
+    await mockMerchantApi(page, [order], {
+      onBuild: () => ({
+        id: 'tx_tampered',
+        orderId: order.id,
+        action: 'release',
+        chain: 'stellar:pubnet',
+        payload: honestPayload(order, 'release'),
+      }),
+      onSubmit: () => {
+        submitCalled = true;
+        return { txHash: 'd'.repeat(64), confirmed: true };
+      },
+    });
+
+    for (const [path, message] of [
+      ['/app/', /does not match this order/i],
+      ['/es/app/', /no coincide con esta orden/i],
+      ['/pt-br/app/', /não corresponde a este pedido/i],
+    ] as const) {
+      await page.goto(path);
+      await page.getByTestId('order-action-ord_tampered-release').click();
+      await page.getByTestId('order-confirm-sign-ord_tampered').click();
+      await expect(page.getByTestId('order-error-ord_tampered')).toContainText(message);
+    }
+    expect(asked).toEqual([]);
     expect(submitCalled).toBe(false);
   });
 });

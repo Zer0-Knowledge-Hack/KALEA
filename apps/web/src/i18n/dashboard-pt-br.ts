@@ -72,6 +72,7 @@ export const dashboardPtBr: DashboardDictionary = {
     submitted: 'Transação enviada. A ordem será atualizada após confirmação on-chain.',
     submittedPending: 'Transação enviada e aguardando confirmação on-chain.',
     txHashLabel: 'Hash da tx',
+    mismatch: 'A transação do servidor não corresponde a este pedido, então nada foi assinado.',
     rejected: 'A assinatura foi rejeitada ou falhou. A ordem não foi alterada.',
   },
   footer:

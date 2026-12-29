@@ -74,6 +74,7 @@ export const dashboardEn = {
     submitted: 'Transaction submitted. The order updates once confirmed on-chain.',
     submittedPending: 'Transaction sent and awaiting confirmation on-chain.',
     txHashLabel: 'Tx hash',
+    mismatch: 'The transaction from the server does not match this order, so nothing was signed.',
     rejected: 'Signature was rejected or failed. The order was not changed.',
   },
   footer:

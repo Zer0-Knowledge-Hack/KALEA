@@ -11,6 +11,7 @@ import {
 } from '../../lib/api';
 import { COUNTRY_NAMES, RAIL_NAMES, formatDate, formatFiat, formatNumber } from '../../lib/catalog';
 import { allowedMerchantActions, isSimulatedOrder, toEvidenceHash } from '../../lib/escrow-actions';
+import { assertTransactionMatches, TransactionMismatchError } from '../../lib/verify-transaction';
 import { useWallet } from '../../lib/wallet';
 
 const card = 'rounded-3xl border border-deep-line bg-deep-2 p-6';
@@ -102,11 +103,17 @@ export default function MerchantDashboard({
           : { action };
       const { transaction } = await api.merchant.buildTransaction(token, order.id, body);
 
-      setOrderState(order.id, { phase: 'signing' });
-      const signed = await signTransaction({
-        chain: transaction.chain,
-        payload: transaction.payload,
+      const unsigned = { chain: transaction.chain, payload: transaction.payload };
+      await assertTransactionMatches({
+        order,
+        action,
+        ...(body.action === 'mark_paid' && { evidence: body.evidence }),
+        account: account!,
+        transaction: unsigned,
       });
+
+      setOrderState(order.id, { phase: 'signing' });
+      const signed = await signTransaction(unsigned);
 
       setOrderState(order.id, { phase: 'submitting' });
       const result = await api.merchant.submitTransaction(
@@ -128,7 +135,9 @@ export default function MerchantDashboard({
         disconnect();
         return;
       }
-      const detail = e instanceof Error && e.message ? e.message : t.orders.rejected;
+      const message = e instanceof Error && e.message ? e.message : t.orders.rejected;
+      const detail =
+        e instanceof TransactionMismatchError ? `${t.orders.mismatch} (${message})` : message;
       setOrderState(order.id, { phase: 'error', error: detail });
     }
   };
