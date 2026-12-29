@@ -80,6 +80,7 @@ Kalea settles USDC through a per-order escrow. Stellar was the first settlement 
 - It enforces the same lifecycle as the Stellar contract: lock, fiat sent, release with an atomic three-way split (recipient, merchant reward vault, insurance fund), and the cancel, expiry and dispute exits. Every path is verified on devnet with signatures in [contracts/solana/escrow/deployments/devnet.md](../../contracts/solana/escrow/deployments/devnet.md).
 - The escrow fixes the USDC amounts at lock time. Those amounts come from a Kalea quote, and the quote's reference rate is the one this feature now takes from CoinGecko.
 - On 15 December 2026 a Brazil buy order for 20 BRL was priced from the live CoinGecko rate (USDC/BRL mid 5.78, all-in 5.8956) and run on devnet with [#78](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/78): order [`7qP9r8TG…4irq4ee1rUa59L1u`](https://explorer.solana.com/address/7qP9r8TG52jetAHjBECDuDa58cKe4irq4ee1rUa59L1u?cluster=devnet) locked 3.446637 USDC ([lock](https://explorer.solana.com/tx/5Rg2NGfWun6JwrvLekMDwTNzqAexWAUf1mMxxePCDE91nc2YyXuVuEkDLStewRCV4nA2zJxoYtJFh2BjimA4UEWa?cluster=devnet)); [mark_paid](https://explorer.solana.com/tx/4cotg61LbSUFi1B696odtivCLNf7oTYpXD5WMsjXZ4v2oU1ZfuMVNvamTU4WcwvyFcUjHw2253RXuFwMXu39LS8v?cluster=devnet) and [release](https://explorer.solana.com/tx/55J9vFNJM21b5nGxEvdtCQxveLVLV1fTs7S5cYxmP2gvB16R7ozwY9HVpdciqfKubT6shLkbADRTUpGNUUPd7rz5?cluster=devnet) then paid 3.39236 USDC to a test end user, 0.050885 to the merchant reward vault and 0.003392 to the insurance fund. The quote, amounts and balances are recorded in `contracts/solana/escrow/deployments/devnet.md` by #78.
+- To repeat it, `pnpm --filter @kalea/api devnet:quote` prints the amounts for a live quote, and `contracts/solana/escrow/scripts/flows.mjs` simulates the lock, or sends it with `--send`.
 
 The escrow is not wired into the API yet: the API still runs the order lifecycle as an in-memory simulation. Wiring it in is ADR 0001 steps 5 and 6.
 
@@ -115,7 +116,7 @@ pnpm dev:api
 curl -s localhost:8787/v1/demo/corridors
 ```
 
-BR and MX show `rateSource: coingecko` with CoinGecko's `rateAsOf`; BO and PE show `rateSource: demo`. Without a key, every corridor shows `rateSource: demo` and quotes still return. The demo endpoints need no integrator key; the authenticated `/v1/quotes` and `/v1/orders` need `INTEGRATOR_API_KEYS` (see the [README](../../README.md#local-development)).
+BR and MX show `rateSource: coingecko` with CoinGecko's `rateAsOf`; BO and PE show `rateSource: demo`. Without a key, every corridor shows `rateSource: demo` and quotes still return. The demo endpoints need no integrator key; the authenticated `/v1/quotes` and `/v1/orders` need `INTEGRATOR_API_KEYS` (see [configuration.md](../configuration.md)).
 
 With the API running, also run `pnpm dev:web` and open http://localhost:3000 to see the labels in the quote widget.
 
