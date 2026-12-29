@@ -314,4 +314,20 @@ test.describe('Merchant dashboard testnet pilot and Stellar signing', () => {
     expect(asked).toEqual([]);
     expect(submitCalled).toBe(false);
   });
+
+  test('asks the wallet to sign with the raw address of a CAIP-10 session', async ({ page }) => {
+    const order = makeOrder({ id: 'ord_address', status: 'fiat_sent' });
+    const asked = await installMockFreighter(page, { address: TEST_ACCOUNT });
+    await seedSession(page);
+    await mockMerchantApi(page, [order]);
+
+    await page.goto('/app/');
+    await page.getByTestId('order-action-ord_address-release').click();
+    await page.getByTestId('order-confirm-sign-ord_address').click();
+    await expect(page.getByTestId('order-submitted-ord_address')).toBeVisible();
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(`"${TEST_ACCOUNT}"`);
+    expect(asked[0]).not.toContain(`stellar:testnet:${TEST_ACCOUNT}`);
+  });
 });

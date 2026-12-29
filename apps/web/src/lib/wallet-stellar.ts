@@ -69,7 +69,8 @@ export function createStellarWallet(
   initialAddress?: string,
 ): WalletPort {
   const networkPassphrase = STELLAR_NETWORK_PASSPHRASE[chain];
-  let cachedAddress: string | undefined = initialAddress;
+  // A session account is CAIP-10; Freighter takes the raw address.
+  let cachedAddress = initialAddress && rawAddressOf(initialAddress as AccountRef, chain);
 
   async function ensureAddress(freighter: FreighterApi): Promise<string> {
     if (cachedAddress) return cachedAddress;
