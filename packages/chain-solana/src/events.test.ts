@@ -96,7 +96,6 @@ describe('decodeOrderEvent', () => {
     const config = getConfigChangedEventEncoder().encode({
       admin: f.arbiter.address,
       arbiter: f.arbiter.address,
-      operator: f.operator.address,
       rewardVault: f.rewardVault,
       insuranceFund: f.insuranceFund,
       paused: true,

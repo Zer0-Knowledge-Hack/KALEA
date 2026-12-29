@@ -12,7 +12,8 @@ import {
   type ReadonlyUint8Array,
 } from '@solana/kit';
 
-export const SOLANA_CHAIN = 'solana:devnet' satisfies ChainId;
+/** Devnet, by the CAIP-2 reference of its genesis hash. */
+export const SOLANA_CHAIN = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1' satisfies ChainId;
 export type SolanaChain = typeof SOLANA_CHAIN;
 
 export const TOKEN_PROGRAM_ADDRESS = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');

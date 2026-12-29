@@ -37,6 +37,8 @@ import type { SolanaSettlementRpc } from './settlement.ts';
 
 export const BLOCKHASH = 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N' as Blockhash;
 export const EXTERNAL_REF = 'ab'.repeat(32);
+/** Time of every transaction the fake RPC returns. */
+export const BLOCK_TIME = 1_700_000_000n;
 
 const reply = <T>(value: T) => ({ send: async () => value });
 
@@ -49,11 +51,19 @@ export interface FakeRpcState {
   accounts: Map<string, StoredAccount>;
   sent: string[];
   signatures: { signature: Signature; err: unknown }[];
-  transactions: Map<string, { meta: { err: unknown; logMessages: string[] } } | null>;
+  transactions: Map<
+    string,
+    { blockTime?: bigint | null; meta: { err: unknown; logMessages: string[] } } | null
+  >;
   signatureRequests: Record<string, unknown>[];
   /** Error returned by simulateTransaction; null means success. */
   simulationError: unknown;
   simulated: string[];
+  /** What `sendTransaction` rejects with; null means it accepts. */
+  sendError: unknown;
+  /** Status of any signature that is not listed in `signatures`; null means unknown. */
+  sentStatus: { err: unknown; confirmationStatus: string } | null;
+  blockhashValid: boolean;
 }
 
 export function fakeRpc(state: Partial<FakeRpcState> = {}) {
@@ -65,6 +75,9 @@ export function fakeRpc(state: Partial<FakeRpcState> = {}) {
     signatureRequests: [],
     simulationError: null,
     simulated: [],
+    sendError: null,
+    sentStatus: null,
+    blockhashValid: true,
     ...state,
   };
   const rpc = {
@@ -88,7 +101,12 @@ export function fakeRpc(state: Partial<FakeRpcState> = {}) {
       reply({ context: { slot: 1n }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 100n } }),
     sendTransaction: (wire: string) => {
       s.sent.push(wire);
-      return reply('5'.repeat(88) as Signature);
+      return {
+        send: async () => {
+          if (s.sendError) throw s.sendError;
+          return '5'.repeat(88) as Signature;
+        },
+      };
     },
     // Newest first, honoring `until`, `before` and `limit` like the real method.
     getSignaturesForAddress: (_: Address, config: Record<string, unknown> = {}) => {
@@ -102,7 +120,20 @@ export function fakeRpc(state: Partial<FakeRpcState> = {}) {
       }
       return reply(list.slice(0, (config.limit as number) ?? 1000));
     },
-    getTransaction: (signature: Signature) => reply(s.transactions.get(signature) ?? null),
+    getTransaction: (signature: Signature) => {
+      const tx = s.transactions.get(signature);
+      return reply(tx ? { blockTime: BLOCK_TIME, ...tx } : null);
+    },
+    getSignatureStatuses: (signatures: Signature[]) =>
+      reply({
+        context: { slot: 1n },
+        value: signatures.map((signature) =>
+          s.signatures.some((x) => x.signature === signature)
+            ? { err: null, confirmationStatus: 'finalized' }
+            : s.sentStatus,
+        ),
+      }),
+    isBlockhashValid: () => reply({ context: { slot: 1n }, value: s.blockhashValid }),
     simulateTransaction: (wire: string) => {
       s.simulated.push(wire);
       return reply({ context: { slot: 1n }, value: { err: s.simulationError, logs: [] } });
@@ -116,7 +147,7 @@ export interface Fixture {
   depositor: KeyPairSigner;
   recipient: KeyPairSigner;
   arbiter: KeyPairSigner;
-  operator: KeyPairSigner;
+  outsider: KeyPairSigner;
   mint: Address;
   rewardVault: Address;
   insuranceFund: Address;
@@ -125,7 +156,7 @@ export interface Fixture {
 }
 
 export async function fixture(): Promise<Fixture> {
-  const [sponsor, depositor, recipient, arbiter, operator, mint, rewardVault, insuranceFund] =
+  const [sponsor, depositor, recipient, arbiter, outsider, mint, rewardVault, insuranceFund] =
     await Promise.all(Array.from({ length: 8 }, () => generateKeyPairSigner()));
   const [config] = await findConfigPda();
   const [order] = await findOrderPda({
@@ -137,7 +168,7 @@ export async function fixture(): Promise<Fixture> {
     depositor: depositor!,
     recipient: recipient!,
     arbiter: arbiter!,
-    operator: operator!,
+    outsider: outsider!,
     mint: mint!.address,
     rewardVault: rewardVault!.address,
     insuranceFund: insuranceFund!.address,
@@ -155,7 +186,6 @@ export function configAccount(f: Fixture, overrides: Partial<ConfigArgs> = {}): 
       admin: f.arbiter.address,
       pendingAdmin: null,
       arbiter: f.arbiter.address,
-      operator: f.operator.address,
       mint: f.mint,
       rewardVault: f.rewardVault,
       insuranceFund: f.insuranceFund,

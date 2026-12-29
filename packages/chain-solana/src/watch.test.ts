@@ -3,11 +3,12 @@ import {
   getFiatMarkedSentEventEncoder,
   getOrderLockedEventEncoder,
 } from '@kalea/escrow-solana-client';
-import type { SettlementEvent } from '@kalea/settlement';
+import type { CursorStore, SettlementEvent } from '@kalea/settlement';
 import { getBase64Decoder, type Signature } from '@solana/kit';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { fakeRpc, fixture, EXTERNAL_REF, type Fixture } from './testing.ts';
-import { pollEscrowEvents, type CursorStore } from './watch.ts';
+import { SOLANA_CHAIN } from './accounts.ts';
+import { BLOCK_TIME, fakeRpc, fixture, EXTERNAL_REF, type Fixture } from './testing.ts';
+import { pollEscrowEvents } from './watch.ts';
 
 let f: Fixture;
 beforeAll(async () => {
@@ -22,11 +23,11 @@ const logsWith = (...events: Uint8Array[]) => [
   `Program ${P} success`,
 ];
 
-function memoryCursor(start: Signature | null): CursorStore & { value: Signature | null } {
+function memoryCursor(start: Signature | null): CursorStore & { value: string | null } {
   const store = {
-    value: start,
+    value: start as string | null,
     load: async () => store.value,
-    save: async (s: Signature) => {
+    save: async (s: string) => {
       store.value = s;
     },
   };
@@ -91,10 +92,18 @@ describe('pollEscrowEvents', () => {
         events.push(e);
       },
     });
-    const escrow = { chain: 'solana:devnet', escrowId: f.order };
+    const escrow = { chain: SOLANA_CHAIN, escrowId: f.order };
+    const at = new Date(Number(BLOCK_TIME) * 1000).toISOString();
     expect(events).toEqual([
-      { txHash: sig(2), eventIndex: 0, escrow, externalRef: EXTERNAL_REF, status: 'escrow_locked' },
-      { txHash: sig(3), eventIndex: 0, escrow, externalRef: EXTERNAL_REF, status: 'fiat_sent' },
+      {
+        txHash: sig(2),
+        eventIndex: 0,
+        escrow,
+        externalRef: EXTERNAL_REF,
+        status: 'escrow_locked',
+        at,
+      },
+      { txHash: sig(3), eventIndex: 0, escrow, externalRef: EXTERNAL_REF, status: 'fiat_sent', at },
     ]);
     // Only the event without its own external reference needs the order account.
     expect(externalRefOf).toHaveBeenCalledTimes(1);
@@ -224,22 +233,41 @@ describe('pollEscrowEvents', () => {
     expect(cursor.value).toBe(sig(2));
   });
 
-  it('gives up when the cursor is not in recent history', async () => {
+  it('reports a cursor too far behind and starts again from the newest transaction', async () => {
     const signatures = Array.from({ length: 20_001 }, (_, i) => ({
       signature: sig(30_000 - i),
       err: { failed: true },
     }));
     const { rpc } = fakeRpc({ signatures });
     const cursor = memoryCursor(sig(1));
+    const onIncomplete = vi.fn();
+    await pollEscrowEvents({
+      rpc,
+      programAddress: P,
+      cursor,
+      handler: vi.fn(),
+      externalRefOf: vi.fn(),
+      onIncomplete,
+    });
+    expect(onIncomplete).toHaveBeenCalledWith(expect.objectContaining({ reason: 'history_gap' }));
+    expect(cursor.value).toBe(sig(30_000));
+  });
+
+  it('reports a cursor the RPC no longer keeps, and waits for it to be handled', async () => {
+    const { rpc } = chain();
+    const cursor = memoryCursor(sig(0));
     await expect(
       pollEscrowEvents({
         rpc,
         programAddress: P,
         cursor,
         handler: vi.fn(),
-        externalRefOf: vi.fn(),
+        externalRefOf: async () => EXTERNAL_REF,
+        onIncomplete: async () => {
+          throw new Error('reconciliation failed');
+        },
       }),
-    ).rejects.toThrow(/not found/);
-    expect(cursor.value).toBe(sig(1));
+    ).rejects.toThrow('reconciliation failed');
+    expect(cursor.value).toBe(sig(0));
   });
 });

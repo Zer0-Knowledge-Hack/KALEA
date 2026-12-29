@@ -1,14 +1,17 @@
 import { CHAIN_USDC_DECIMALS, type AccountRef, type BaseAmount } from '@kalea/shared';
-import type {
-  EscrowRef,
-  EscrowState,
-  LockEscrowInput,
-  SettlementEvent,
-  SettlementPort,
-  SignedTx,
-  TxRef,
-  UnsignedTx,
-  Unsubscribe,
+import {
+  TransactionFailedError,
+  TransactionUnknownError,
+  type CursorStore,
+  type EscrowRef,
+  type EscrowState,
+  type LockEscrowInput,
+  type SettlementEvent,
+  type SettlementPort,
+  type SignedTx,
+  type TxRef,
+  type UnsignedTx,
+  type Unsubscribe,
 } from '@kalea/settlement';
 import {
   KALEA_ESCROW_PROGRAM_ADDRESS,
@@ -36,7 +39,10 @@ import {
   createNoopSigner,
   createTransactionMessage,
   fetchEncodedAccount,
+  getAddressDecoder,
   getBase64EncodedWireTransaction,
+  getSignatureFromTransaction,
+  isSolanaError,
   pipe,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
@@ -44,28 +50,38 @@ import {
   type Base64EncodedWireTransaction,
   type GetAccountInfoApi,
   type GetLatestBlockhashApi,
+  type GetSignatureStatusesApi,
   type GetSignaturesForAddressApi,
   type GetTransactionApi,
   type Instruction,
+  type IsBlockhashValidApi,
   type Rpc,
   type SendTransactionApi,
   type Signature,
+  type SimulateTransactionApi,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
 } from '@solana/kit';
 import {
   SOLANA_CHAIN,
   STATUS_MAP,
+  TOKEN_PROGRAM_ADDRESS,
   bytesToHex,
   createAtaIdempotentInstruction,
   findAssociatedTokenAddress,
   hexToBytes32,
+  toAccountRef,
   toAddress,
 } from './accounts.ts';
-import { watchEscrowEvents, type CursorStore, type IncompleteTransactionError } from './watch.ts';
+import { assertSponsorable, decodeTransaction } from './sponsor.ts';
+import { pollEscrowEvents, watchEscrowEvents, type IncompleteTransactionError } from './watch.ts';
 
 export type SolanaSettlementRpc = Rpc<
   GetAccountInfoApi &
     GetLatestBlockhashApi &
+    SimulateTransactionApi &
     SendTransactionApi &
+    IsBlockhashValidApi &
+    GetSignatureStatusesApi &
     GetSignaturesForAddressApi &
     GetTransactionApi
 >;
@@ -74,19 +90,30 @@ export interface SolanaSettlementOptions {
   rpc: SolanaSettlementRpc;
   /** Address of the fee sponsor's signer. It pays the fee of every transaction built here. */
   feePayer: Address;
-  /** Where `watch` persists the last processed signature. */
+  /** Where `poll` and `watch` persist the last processed signature. */
   cursor: CursorStore;
   programAddress?: Address;
   /** Delay between polls in `watch`. Default 10 s. */
   pollIntervalMs?: number;
-  /** Called with errors `watch` recovers from by retrying on the next poll. */
+  /** Called with errors `watch` recovers from by retrying on the next poll. Default: logs a warning. */
   onWatchError?: (error: unknown) => void;
   /**
    * Called when a transaction's events may be missing; reconcile open orders when it fires.
    * Defaults to `onWatchError`, so a missing event is never silent.
    */
   onIncompleteTransaction?: (error: IncompleteTransactionError) => void;
+  /** How long `submit` waits for a result before it throws `TransactionUnknownError`. Default 30 s. */
+  resultTimeoutMs?: number;
+  /** Delay between the status checks of `submit`. Default 1 s. */
+  retryDelayMs?: number;
 }
+
+/** Size of an SPL token account, and where its fields start. */
+const TOKEN_ACCOUNT_SIZE = 165;
+const OWNER_OFFSET = 32;
+const AMOUNT_OFFSET = 64;
+const STATE_OFFSET = 108;
+const INITIALIZED = 1;
 
 const U64_MAX = 2n ** 64n - 1n;
 const DECIMALS = CHAIN_USDC_DECIMALS[SOLANA_CHAIN];
@@ -137,6 +164,10 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
   const { rpc, feePayer } = options;
   const programAddress = options.programAddress ?? KALEA_ESCROW_PROGRAM_ADDRESS;
   const signer = (account: AccountRef) => createNoopSigner(toAddress(account));
+  const report =
+    options.onWatchError ?? ((error: unknown) => console.warn('Solana escrow watcher:', error));
+  const reportIncomplete = options.onIncompleteTransaction ?? report;
+  const attempts = new Map<Signature, number>();
 
   async function loadConfig(): Promise<Config> {
     const [configAddress] = await findConfigPda({ programAddress });
@@ -171,10 +202,16 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
       (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
       (m) => appendTransactionMessageInstructions(instructions, m),
     );
-    return {
-      chain: SOLANA_CHAIN,
-      payload: getBase64EncodedWireTransaction(compileTransaction(message)),
-    };
+    const payload = getBase64EncodedWireTransaction(compileTransaction(message));
+    const { value } = await rpc
+      .simulateTransaction(payload, {
+        encoding: 'base64',
+        sigVerify: false,
+        commitment: 'confirmed',
+      })
+      .send();
+    if (value.err !== null) throw new Error('The network refuses this action');
+    return { chain: SOLANA_CHAIN, payload };
   }
 
   async function release(ref: EscrowRef, caller: Address, resolve: boolean) {
@@ -280,15 +317,21 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
       ]);
     },
 
-    buildRelease: (ref, account) => release(ref, toAddress(account), false),
+    async buildRelease(ref, account) {
+      const caller = toAddress(account);
+      const { order: data } = await requireOrder(ref);
+      ensure(caller === data.depositor, 'Only the depositor releases');
+      ensure(
+        data.status === Status.FiatSent || data.status === Status.Disputed,
+        'The fiat is not marked as sent',
+      );
+      return release(ref, caller, false);
+    },
 
     async buildCancel(ref, account) {
       const caller = toAddress(account);
-      const [config, { order: data }] = await Promise.all([loadConfig(), requireOrder(ref)]);
-      ensure(
-        caller === data.recipient || caller === config.operator,
-        'Only the recipient or the operator cancels',
-      );
+      const { order: data } = await requireOrder(ref);
+      ensure(caller === data.recipient, 'Only the recipient cancels');
       ensure(data.status === Status.EscrowLocked, 'The escrow is not locked');
       return refund(ref, caller, 'cancel');
     },
@@ -310,43 +353,149 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
         : refund(ref, arbiter, 'resolve_refund');
     },
 
-    async submit(signed: SignedTx): Promise<TxRef> {
-      if (signed.chain !== SOLANA_CHAIN)
-        throw new TypeError(`Transaction is not for ${SOLANA_CHAIN}`);
-      const signature: Signature = await rpc
+    submit: (signed) => submit(signed),
+
+    async canReceive(account, amount) {
+      const owner = toAddress(account);
+      const units = toUnits(amount, 'amount');
+      const { mint } = await loadConfig();
+      const ata = await findAssociatedTokenAddress(owner, mint);
+      const found = await fetchEncodedAccount(rpc, ata);
+      // The settlement creates a missing token account before it pays into it.
+      if (!found.exists) return true;
+      const { data, programAddress: tokenProgram } = found;
+      if (tokenProgram !== TOKEN_PROGRAM_ADDRESS || data.length !== TOKEN_ACCOUNT_SIZE)
+        return false;
+      const view = new DataView(data.buffer, data.byteOffset, data.length);
+      // The owner of a token account can be changed, and the program pays only its original one.
+      const holder = data.subarray(OWNER_OFFSET, AMOUNT_OFFSET);
+      return (
+        data[STATE_OFFSET] === INITIALIZED &&
+        getAddressDecoder().decode(holder) === owner &&
+        view.getBigUint64(AMOUNT_OFFSET, true) + units <= U64_MAX
+      );
+    },
+
+    getEscrow: (ref) => getEscrow(ref),
+
+    async findEscrow(depositor, externalRef) {
+      return getEscrow(await findEscrowRef(depositor, externalRef, programAddress));
+    },
+
+    poll: (handler, { signal, onMissedEvents } = {}) =>
+      pollEscrowEvents({
+        ...watchOptions(handler),
+        attempts,
+        isStopped: () => signal?.aborted ?? false,
+        onIncomplete: async (error) => {
+          // A callback that throws must not hold back the position.
+          try {
+            reportIncomplete(error);
+          } catch (failure) {
+            console.error('Solana escrow poll: the report threw', failure, 'for', error);
+          }
+          await onMissedEvents?.();
+        },
+      }),
+
+    watch: (handler): Unsubscribe =>
+      watchEscrowEvents({
+        ...watchOptions(handler),
+        pollIntervalMs: options.pollIntervalMs ?? 10_000,
+        onError: report,
+        onIncomplete: reportIncomplete,
+      }),
+  };
+
+  function watchOptions(handler: (event: SettlementEvent) => Promise<void>) {
+    return {
+      rpc,
+      programAddress,
+      cursor: options.cursor,
+      externalRefOf: async (order: Address) => {
+        const found = await loadOrder({ chain: SOLANA_CHAIN, escrowId: order });
+        if (!found) throw new Error(`Escrow not found: ${order}`);
+        return bytesToHex(found.order.externalRef);
+      },
+      handler,
+    };
+  }
+
+  async function getEscrow(ref: EscrowRef): Promise<EscrowState | null> {
+    const found = await loadOrder(ref);
+    if (!found) return null;
+    const { order } = found;
+    const amount = (units: bigint) => ({ units, decimals: DECIMALS });
+    return {
+      ref: { chain: SOLANA_CHAIN, escrowId: found.address },
+      externalRef: bytesToHex(order.externalRef),
+      status: STATUS_MAP[order.status],
+      depositor: toAccountRef(order.depositor),
+      recipient: toAccountRef(order.recipient),
+      merchant: toAccountRef(order.merchant),
+      recipientAmount: amount(order.recipientAmount),
+      reward: amount(order.reward),
+      insurance: amount(order.insurance),
+      paymentDeadline: new Date(Number(order.paymentDeadline) * 1000).toISOString(),
+      confirmationTimeoutSecs: Number(order.confirmationTimeout),
+    };
+  }
+
+  /** Only escrow settlement transactions that the sponsor signed are sent, so this is not an open relay. */
+  async function submit(signed: SignedTx): Promise<TxRef> {
+    if (signed.chain !== SOLANA_CHAIN)
+      throw new TypeError(`Transaction is not for ${SOLANA_CHAIN}`);
+    const tx = decodeTransaction(signed.signedPayload);
+    const { blockhash } = assertSponsorable(tx, feePayer, programAddress);
+    const hash = getSignatureFromTransaction(tx);
+
+    const statusOf = async () =>
+      (await rpc.getSignatureStatuses([hash], { searchTransactionHistory: true }).send()).value[0];
+    const isValid = async () =>
+      (await rpc.isBlockhashValid(blockhash, { commitment: 'confirmed' }).send()).value;
+
+    let lastError: unknown;
+    try {
+      await rpc
         .sendTransaction(signed.signedPayload as Base64EncodedWireTransaction, {
           encoding: 'base64',
           preflightCommitment: 'confirmed',
         })
         .send();
-      return { chain: SOLANA_CHAIN, txHash: signature };
-    },
+    } catch (error) {
+      lastError = error;
+      if (
+        isSolanaError(
+          error,
+          SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+        )
+      ) {
+        // A preflight also fails for a transaction that already ran.
+        const known = await statusOf().catch(() => undefined);
+        if (known === null)
+          throw new TransactionFailedError(hash, await isValid().catch(() => false));
+      }
+    }
 
-    async getEscrow(ref: EscrowRef): Promise<EscrowState | null> {
-      const found = await loadOrder(ref);
-      if (!found) return null;
-      return {
-        ref: { chain: SOLANA_CHAIN, escrowId: found.address },
-        externalRef: bytesToHex(found.order.externalRef),
-        status: STATUS_MAP[found.order.status],
-      };
-    },
-
-    watch(handler: (event: SettlementEvent) => Promise<void>): Unsubscribe {
-      return watchEscrowEvents({
-        rpc,
-        programAddress,
-        cursor: options.cursor,
-        pollIntervalMs: options.pollIntervalMs ?? 10_000,
-        onError: options.onWatchError ?? (() => {}),
-        onIncomplete: options.onIncompleteTransaction ?? options.onWatchError ?? (() => {}),
-        externalRefOf: async (order) => {
-          const found = await loadOrder({ chain: SOLANA_CHAIN, escrowId: order });
-          if (!found) throw new Error(`Escrow not found: ${order}`);
-          return bytesToHex(found.order.externalRef);
-        },
-        handler,
-      });
-    },
-  };
+    const deadline = Date.now() + (options.resultTimeoutMs ?? 30_000);
+    do {
+      try {
+        let status = await statusOf();
+        // Read again after the blockhash expired: it may have landed in between.
+        if (!status && !(await isValid())) {
+          status = await statusOf();
+          if (!status) throw new TransactionFailedError(hash, false);
+        }
+        // The same message gives the same signature, so one that failed on-chain cannot run again.
+        if (status?.err) throw new TransactionFailedError(hash, false);
+        if (status && status.confirmationStatus !== 'processed')
+          return { chain: SOLANA_CHAIN, txHash: hash };
+      } catch (error) {
+        if (error instanceof TransactionFailedError) throw error;
+        lastError = error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, options.retryDelayMs ?? 1_000));
+    } while (Date.now() < deadline);
+    throw new TransactionUnknownError(hash, lastError);
+  }
 }

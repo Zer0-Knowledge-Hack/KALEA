@@ -1,4 +1,9 @@
-import type { FeeSponsorPort, SignedTx } from '@kalea/settlement';
+import {
+  SponsorRejectedError,
+  type FeeSponsorPort,
+  type SignedTx,
+  type UnsignedTx,
+} from '@kalea/settlement';
 import {
   KALEA_ESCROW_PROGRAM_ADDRESS,
   KaleaEscrowInstruction,
@@ -8,16 +13,22 @@ import {
 import {
   assertIsTransactionWithinSizeLimit,
   decompileTransactionMessage,
+  getBase64Decoder,
   getBase64EncodedWireTransaction,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
+  getSignatureFromTransaction,
   getTransactionDecoder,
   type Address,
   type Base64EncodedWireTransaction,
+  type Blockhash,
+  type GetSignatureStatusesApi,
   type Instruction,
+  type IsBlockhashValidApi,
   type InstructionWithData,
   type ReadonlyUint8Array,
   type Rpc,
+  type Signature,
   type SimulateTransactionApi,
   type Transaction,
   type TransactionPartialSigner,
@@ -33,16 +44,17 @@ export interface SolanaFeeSponsorOptions {
   /** Kalea's fee payer. Inject a KMS or other managed signer; this package never loads key files. */
   signer: TransactionPartialSigner;
   /** Used to simulate each transaction before signing, so the sponsor never pays for one that fails. */
-  rpc: Rpc<SimulateTransactionApi>;
+  rpc: Rpc<SimulateTransactionApi & GetSignatureStatusesApi & IsBlockhashValidApi>;
   programAddress?: Address;
 }
 
-export class SponsorRejectedError extends Error {
-  override name = 'SponsorRejectedError';
-}
+/** Base64 length of the largest transaction the network accepts (1232 bytes). */
+const MAX_PAYLOAD_LENGTH = 1644;
+/** Bounds the memory of a process that keeps running. */
+const MAX_LIVE = 10_000;
 
 const reject = (reason: string): never => {
-  throw new SponsorRejectedError(`Transaction not sponsored: ${reason}`);
+  throw new SponsorRejectedError(reason);
 };
 
 type Parsed = ParsedKaleaEscrowInstruction<string>;
@@ -66,7 +78,9 @@ const SPONSOR_MAY_CALL = new Set<KaleaEscrowInstruction>([
   KaleaEscrowInstruction.Dispute,
 ]);
 
-function decodeTransaction(payload: string): Transaction {
+export function decodeTransaction(payload: string): Transaction {
+  // Checked before decoding, so an oversized payload costs nothing.
+  if (payload.length > MAX_PAYLOAD_LENGTH) reject('the payload is too large');
   try {
     return getTransactionDecoder().decode(getBase64Encoder().encode(payload));
   } catch {
@@ -83,7 +97,7 @@ export function assertSponsorable(
   tx: Transaction,
   feePayer: Address,
   programAddress: Address = KALEA_ESCROW_PROGRAM_ADDRESS,
-): void {
+): { kind: KaleaEscrowInstruction; order: Address; blockhash: Blockhash } {
   const compiled = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
   if (compiled.version !== 0) reject('only version 0 messages are sponsored');
   if ('addressTableLookups' in compiled && (compiled.addressTableLookups?.length ?? 0) > 0)
@@ -150,35 +164,74 @@ export function assertSponsorable(
   for (const [signer, signature] of Object.entries(tx.signatures)) {
     if (signer !== feePayer && !signature) reject(`missing signature of ${signer}`);
   }
+  const { order } = parsed.accounts as Record<string, { address: Address }>;
+  return { kind, order: order!.address, blockhash: compiled.lifetimeToken as Blockhash };
 }
 
-/** `FeeSponsorPort`: adds the fee payer's signature to a transaction its owner already signed. */
+/**
+ * `FeeSponsorPort`: adds the fee payer's signature to a transaction its owner already signed.
+ *
+ * While a sponsored action can still land, it refuses a second, different transaction for the same order and action,
+ * so that copies with other blockhashes cannot make the sponsor pay twice. The guard lives in this process: an API with
+ * several instances also needs its own limits.
+ */
 export function createSolanaFeeSponsor(options: SolanaFeeSponsorOptions): FeeSponsorPort {
-  const { signer } = options;
+  const { signer, rpc } = options;
+  const busy = new Set<string>();
+  const live = new Map<string, { message: string; hash: Signature; blockhash: Blockhash }>();
+
+  async function mayStillLand({ hash, blockhash }: { hash: Signature; blockhash: Blockhash }) {
+    const { value } = await rpc.getSignatureStatuses([hash]).send();
+    if (value[0]) return false;
+    return (await rpc.isBlockhashValid(blockhash, { commitment: 'confirmed' }).send()).value;
+  }
+
   return {
     chain: SOLANA_CHAIN,
-    async sponsor(signed: SignedTx): Promise<SignedTx> {
-      if (signed.chain !== SOLANA_CHAIN) reject(`the transaction is not for ${SOLANA_CHAIN}`);
+    async sponsor(signed: SignedTx, built: UnsignedTx): Promise<SignedTx> {
+      if (signed.chain !== SOLANA_CHAIN || built.chain !== SOLANA_CHAIN)
+        reject(`the transaction is not for ${SOLANA_CHAIN}`);
       const tx = decodeTransaction(signed.signedPayload);
-      assertSponsorable(tx, signer.address, options.programAddress);
-      const simulation = await options.rpc
-        .simulateTransaction(signed.signedPayload as Base64EncodedWireTransaction, {
-          encoding: 'base64',
-          sigVerify: false,
-          commitment: 'confirmed',
-        })
-        .send();
-      if (simulation.value.err !== null) reject('the transaction fails in simulation');
-      assertIsTransactionWithinSizeLimit(tx);
-      // The lifetime is the message's own blockhash; the signer only needs the bytes it signs.
-      const [signatures] = await signer.signTransactions([
-        tx as Parameters<typeof signer.signTransactions>[0][number],
-      ]);
-      const sponsored = {
-        ...tx,
-        signatures: { ...tx.signatures, ...signatures },
-      } as Parameters<typeof getBase64EncodedWireTransaction>[0];
-      return { chain: SOLANA_CHAIN, signedPayload: getBase64EncodedWireTransaction(sponsored) };
+      const message = getBase64Decoder().decode(tx.messageBytes);
+      if (message !== getBase64Decoder().decode(decodeTransaction(built.payload).messageBytes))
+        reject('it differs from what was built');
+      const { kind, order, blockhash } = assertSponsorable(
+        tx,
+        signer.address,
+        options.programAddress,
+      );
+
+      const key = `${order}:${kind}`;
+      if (busy.has(key)) reject('this action of the order is being sponsored');
+      busy.add(key);
+      try {
+        const previous = live.get(key);
+        if (previous && previous.message !== message && (await mayStillLand(previous)))
+          reject('another transaction of this action can still land');
+        const simulation = await rpc
+          .simulateTransaction(signed.signedPayload as Base64EncodedWireTransaction, {
+            encoding: 'base64',
+            sigVerify: false,
+            commitment: 'confirmed',
+          })
+          .send();
+        if (simulation.value.err !== null) reject('the transaction fails in simulation');
+        assertIsTransactionWithinSizeLimit(tx);
+        // The lifetime is the message's own blockhash; the signer only needs the bytes it signs.
+        const [signatures] = await signer.signTransactions([
+          tx as Parameters<typeof signer.signTransactions>[0][number],
+        ]);
+        const sponsored = {
+          ...tx,
+          signatures: { ...tx.signatures, ...signatures },
+        } as Parameters<typeof getBase64EncodedWireTransaction>[0];
+        live.delete(key);
+        if (live.size >= MAX_LIVE) live.delete(live.keys().next().value!);
+        live.set(key, { message, blockhash, hash: getSignatureFromTransaction(sponsored) });
+        return { chain: SOLANA_CHAIN, signedPayload: getBase64EncodedWireTransaction(sponsored) };
+      } finally {
+        busy.delete(key);
+      }
     },
   };
 }

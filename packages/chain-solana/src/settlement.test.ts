@@ -1,14 +1,34 @@
+import type { ChainId } from '@kalea/shared';
 import {
   KALEA_ESCROW_PROGRAM_ADDRESS,
   KaleaEscrowInstruction,
   Status,
+  getExpireInstructionAsync,
 } from '@kalea/escrow-solana-client';
-import type { LockEscrowInput } from '@kalea/settlement';
-import { address } from '@solana/kit';
+import {
+  SponsorRejectedError,
+  TransactionFailedError,
+  TransactionUnknownError,
+  type LockEscrowInput,
+} from '@kalea/settlement';
+import {
+  AccountRole,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+  SolanaError,
+  address,
+  createNoopSigner,
+  getAddressEncoder,
+  getBase64Encoder,
+  getSignatureFromTransaction,
+  getTransactionDecoder,
+  type Address,
+} from '@solana/kit';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
   findAssociatedTokenAddress,
+  SOLANA_CHAIN,
+  TOKEN_PROGRAM_ADDRESS,
   toAccountRef,
 } from './accounts.ts';
 import { createSolanaSettlement, findEscrowRef } from './settlement.ts';
@@ -19,6 +39,8 @@ import {
   fixture,
   orderAccount,
   rpcWith,
+  signPayload,
+  type FakeRpcState,
   type Fixture,
 } from './testing.ts';
 
@@ -52,12 +74,14 @@ function lockInput(overrides: Partial<LockEscrowInput> = {}): LockEscrowInput {
 const callerOf = (ix: { accounts: object }) =>
   (ix.accounts as { caller?: { address: string } }).caller?.address;
 
-const escrow = () => ({ chain: 'solana:devnet' as const, escrowId: f.order });
+const escrow = () => ({ chain: SOLANA_CHAIN as ChainId, escrowId: f.order });
+
+const inStatus = (status: Status) => rpcWith(f, [[f.order, orderAccount(f, { status })]]).rpc;
 
 describe('buildLock', () => {
   it('builds an unsigned lock paid by the sponsor and signed by the depositor', async () => {
     const unsigned = await adapter().buildLock(lockInput());
-    expect(unsigned.chain).toBe('solana:devnet');
+    expect(unsigned.chain).toBe(SOLANA_CHAIN);
     const { tx, message, instructions, escrow: ix } = decodePayload(unsigned.payload);
 
     expect(message.feePayer.address).toBe(f.sponsor.address);
@@ -94,12 +118,19 @@ describe('buildLock', () => {
     ['an account on another chain', () => ({ depositor: `stellar:testnet:${'G'.repeat(56)}` })],
     ['7-decimal amounts', () => ({ recipientAmount: { units: 1n, decimals: 7 } })],
     ['amounts above u64', () => ({ reward: usdc(2n ** 64n) })],
-    ['a merchant that is not a party', () => ({ merchant: toAccountRef(f.operator.address) })],
+    ['a merchant that is not a party', () => ({ merchant: toAccountRef(f.outsider.address) })],
     ['a short external reference', () => ({ externalRef: 'ab' })],
     ['a timeout under 60 s', () => ({ paymentTimeoutSecs: 59 })],
     ['a timeout over 7 days', () => ({ confirmationTimeoutSecs: 7 * 24 * 3600 + 1 })],
   ] as [string, () => Partial<LockEscrowInput>][])('rejects %s', async (_, overrides) => {
     await expect(adapter().buildLock(lockInput(overrides()))).rejects.toThrow();
+  });
+
+  it('refuses whatever the program refuses in simulation', async () => {
+    const { rpc, state } = rpcWith(f);
+    state.simulationError = { InstructionError: [0, { Custom: 6005 }] };
+    await expect(adapter(rpc).buildLock(lockInput())).rejects.toThrow(/refuses/);
+    await expect(adapter(rpc).buildExpire(escrow())).rejects.toThrow(/refuses/);
   });
 
   it('refuses to build while the escrow is paused', async () => {
@@ -115,7 +146,10 @@ describe('buildLock', () => {
 
 describe('settlement transactions', () => {
   it('release creates the recipient token account if needed and pays the split', async () => {
-    const unsigned = await adapter().buildRelease(escrow(), toAccountRef(f.depositor.address));
+    const unsigned = await adapter(inStatus(Status.FiatSent)).buildRelease(
+      escrow(),
+      toAccountRef(f.depositor.address),
+    );
     const { instructions, escrow: ix } = decodePayload(unsigned.payload);
     const recipientToken = await findAssociatedTokenAddress(f.recipient.address, f.mint);
 
@@ -151,27 +185,37 @@ describe('settlement transactions', () => {
   });
 
   it('cancel refunds to the depositor token account', async () => {
-    const unsigned = await adapter().buildCancel(escrow(), toAccountRef(f.operator.address));
+    const unsigned = await adapter().buildCancel(escrow(), toAccountRef(f.recipient.address));
     const { escrow: ix } = decodePayload(unsigned.payload);
     expect(ix.instructionType).toBe(KaleaEscrowInstruction.Cancel);
     if (ix.instructionType !== KaleaEscrowInstruction.Cancel) return;
-    expect(ix.accounts.caller.address).toBe(f.operator.address);
+    expect(ix.accounts.caller.address).toBe(f.recipient.address);
     expect(ix.accounts.depositorToken.address).toBe(
       await findAssociatedTokenAddress(f.depositor.address, f.mint),
     );
   });
 
-  it('expire is called by the fee payer', async () => {
+  it('expire is called by the fee payer, which the program only reads', async () => {
     const { escrow: ix } = decodePayload((await adapter().buildExpire(escrow())).payload);
     expect(ix.instructionType).toBe(KaleaEscrowInstruction.Expire);
     expect(callerOf(ix)).toBe(f.sponsor.address);
+    // The program declares the caller without `mut`, so it can never debit the sponsor.
+    const instruction = await getExpireInstructionAsync({
+      caller: createNoopSigner(f.sponsor.address),
+      mint: f.mint,
+      order: f.order,
+      depositor: f.depositor.address,
+      depositorToken: f.rewardVault,
+    });
+    expect(instruction.accounts[0].role).toBe(AccountRole.READONLY_SIGNER);
   });
 
   it.each([
     ['release', KaleaEscrowInstruction.ResolveRelease],
     ['refund', KaleaEscrowInstruction.ResolveRefund],
   ] as const)('resolve %s is signed by the configured arbiter', async (outcome, type) => {
-    const { escrow: ix } = decodePayload((await adapter().buildResolve(escrow(), outcome)).payload);
+    const unsigned = await adapter(inStatus(Status.Disputed)).buildResolve(escrow(), outcome);
+    const { escrow: ix } = decodePayload(unsigned.payload);
     expect(ix.instructionType).toBe(type);
     expect(callerOf(ix)).toBe(f.arbiter.address);
   });
@@ -202,8 +246,17 @@ describe('settlement transactions', () => {
     ).rejects.toThrow(/not locked/);
   });
 
+  it('refuses a release by anyone but the depositor, or before the fiat is sent', async () => {
+    await expect(
+      adapter(inStatus(Status.FiatSent)).buildRelease(escrow(), toAccountRef(f.recipient.address)),
+    ).rejects.toThrow(/Only the depositor/);
+    await expect(
+      adapter().buildRelease(escrow(), toAccountRef(f.depositor.address)),
+    ).rejects.toThrow(/not marked/);
+  });
+
   it('fails clearly when the escrow does not exist', async () => {
-    const missing = { chain: 'solana:devnet' as const, escrowId: f.mint };
+    const missing = { chain: SOLANA_CHAIN as ChainId, escrowId: f.mint };
     await expect(
       adapter().buildDispute(missing, toAccountRef(f.recipient.address)),
     ).rejects.toThrow(/not found/);
@@ -224,11 +277,29 @@ describe('getEscrow', () => {
       ref: escrow(),
       externalRef: EXTERNAL_REF,
       status: expected,
+      depositor: toAccountRef(f.depositor.address),
+      recipient: toAccountRef(f.recipient.address),
+      merchant: toAccountRef(f.depositor.address),
+      recipientAmount: usdc(1_000_000n),
+      reward: usdc(15_000n),
+      insurance: usdc(1_000n),
+      paymentDeadline: '1970-01-01T00:16:40.000Z',
+      confirmationTimeoutSecs: 3600,
     });
   });
 
+  it('finds an escrow by depositor and reference', async () => {
+    const found = await adapter().findEscrow(toAccountRef(f.depositor.address), EXTERNAL_REF);
+    expect(found?.ref).toEqual(escrow());
+    expect(
+      await adapter().findEscrow(toAccountRef(f.depositor.address), 'cd'.repeat(32)),
+    ).toBeNull();
+  });
+
   it('returns null for a missing escrow', async () => {
-    expect(await adapter().getEscrow({ chain: 'solana:devnet', escrowId: f.mint })).toBeNull();
+    expect(
+      await adapter().getEscrow({ chain: SOLANA_CHAIN as ChainId, escrowId: f.mint }),
+    ).toBeNull();
   });
 
   it('rejects an account the program does not own', async () => {
@@ -243,12 +314,114 @@ describe('getEscrow', () => {
   });
 });
 
+describe('canReceive', () => {
+  async function withTokenAccount(
+    fields: { owner?: Address; amount?: bigint; state?: number } = {},
+  ) {
+    const ata = await findAssociatedTokenAddress(f.recipient.address, f.mint);
+    const data = new Uint8Array(165);
+    data.set(getAddressEncoder().encode(f.mint), 0);
+    data.set(getAddressEncoder().encode(fields.owner ?? f.recipient.address), 32);
+    new DataView(data.buffer).setBigUint64(64, fields.amount ?? 0n, true);
+    data[108] = fields.state ?? 1;
+    return adapter(rpcWith(f, [[ata, { owner: TOKEN_PROGRAM_ADDRESS, data }]]).rpc);
+  }
+  const account = () => toAccountRef(f.recipient.address);
+
+  it('accepts an account with no token account yet, which the settlement creates', async () => {
+    expect(await adapter().canReceive(account(), usdc(1n))).toBe(true);
+    expect(await (await withTokenAccount()).canReceive(account(), usdc(1n))).toBe(true);
+  });
+
+  it.each([
+    ['frozen', () => ({ state: 2 })],
+    ['owned by someone else', () => ({ owner: f.outsider.address })],
+    ['without room for the amount', () => ({ amount: 2n ** 64n - 1n })],
+  ])('refuses a token account that is %s', async (_, fields) => {
+    expect(await (await withTokenAccount(fields())).canReceive(account(), usdc(1n))).toBe(false);
+  });
+});
+
 describe('submit', () => {
-  it('sends the signed payload and returns its signature', async () => {
-    const { rpc, state } = rpcWith(f);
-    const ref = await adapter(rpc).submit({ chain: 'solana:devnet', signedPayload: 'AQID' });
-    expect(state.sent).toEqual(['AQID']);
-    expect(ref).toEqual({ chain: 'solana:devnet', txHash: '5'.repeat(88) });
+  async function signedExpire() {
+    const payload = (await adapter().buildExpire(escrow())).payload;
+    return { chain: SOLANA_CHAIN as ChainId, signedPayload: await signPayload(payload, f.sponsor) };
+  }
+
+  function submitter(state: Partial<FakeRpcState>) {
+    const fake = rpcWith(f);
+    Object.assign(fake.state, state);
+    return {
+      ...fake,
+      settlement: createSolanaSettlement({
+        rpc: fake.rpc,
+        feePayer: f.sponsor.address,
+        cursor,
+        retryDelayMs: 0,
+        resultTimeoutMs: 20,
+      }),
+    };
+  }
+
+  const preflightFailure = () =>
+    new SolanaError(SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE, {
+      accounts: null,
+      logs: null,
+      returnData: null,
+      unitsConsumed: 0n,
+    } as never);
+
+  const confirmed = { err: null, confirmationStatus: 'confirmed' };
+
+  it('sends the signed payload and returns its signature once confirmed', async () => {
+    const signed = await signedExpire();
+    const { settlement, state } = submitter({ sentStatus: confirmed });
+    const ref = await settlement.submit(signed);
+    expect(state.sent).toEqual([signed.signedPayload]);
+    const tx = getTransactionDecoder().decode(getBase64Encoder().encode(signed.signedPayload));
+    expect(ref).toEqual({ chain: SOLANA_CHAIN, txHash: getSignatureFromTransaction(tx) });
+  });
+
+  it('sends nothing the sponsor would not sign', async () => {
+    const { settlement, state } = submitter({});
+    await expect(
+      settlement.submit({ chain: SOLANA_CHAIN as ChainId, signedPayload: 'AQID' }),
+    ).rejects.toThrow(SponsorRejectedError);
+    const unsigned = await adapter().buildExpire(escrow());
+    await expect(
+      settlement.submit({ chain: SOLANA_CHAIN as ChainId, signedPayload: unsigned.payload }),
+    ).rejects.toThrow();
+    expect(state.sent).toEqual([]);
+  });
+
+  it.each([
+    ['rejected in preflight', { sendError: preflightFailure() }, true],
+    [
+      'rejected in preflight with an expired blockhash',
+      { sendError: preflightFailure(), blockhashValid: false },
+      false,
+    ],
+    ['failed on-chain', { sentStatus: { err: 'x', confirmationStatus: 'confirmed' } }, false],
+    ['never landed before its blockhash expired', { blockhashValid: false }, false],
+  ] as [string, Partial<FakeRpcState>, boolean][])(
+    'reports a transaction that was %s as failed',
+    async (_, state, canSponsorAgain) => {
+      const error = await submitter(state)
+        .settlement.submit(await signedExpire())
+        .catch((e) => e);
+      expect(error).toBeInstanceOf(TransactionFailedError);
+      expect(error.canSponsorAgain).toBe(canSponsorAgain);
+    },
+  );
+
+  it('accepts one that fails preflight because it already ran', async () => {
+    const { settlement } = submitter({ sendError: preflightFailure(), sentStatus: confirmed });
+    await expect(settlement.submit(await signedExpire())).resolves.toBeTruthy();
+  });
+
+  it('keeps the result unknown while the transaction may still land', async () => {
+    const { settlement } = submitter({ sendError: new Error('socket closed') });
+    await expect(settlement.submit(await signedExpire())).rejects.toThrow(TransactionUnknownError);
   });
 
   it('uses the deployed program by default', () => {

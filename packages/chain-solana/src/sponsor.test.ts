@@ -1,4 +1,10 @@
-import { getMarkPaidInstruction, getSetPausedInstructionAsync } from '@kalea/escrow-solana-client';
+import type { ChainId } from '@kalea/shared';
+import {
+  Status,
+  getMarkPaidInstruction,
+  getSetPausedInstructionAsync,
+} from '@kalea/escrow-solana-client';
+import { SponsorRejectedError } from '@kalea/settlement';
 import {
   AccountRole,
   assertIsFullySignedTransaction,
@@ -12,15 +18,17 @@ import {
   SYSTEM_PROGRAM_ADDRESS,
   createAtaIdempotentInstruction,
   findAssociatedTokenAddress,
+  SOLANA_CHAIN,
   toAccountRef,
 } from './accounts.ts';
 import { createSolanaSettlement } from './settlement.ts';
-import { SponsorRejectedError, createSolanaFeeSponsor } from './sponsor.ts';
+import { createSolanaFeeSponsor } from './sponsor.ts';
 import {
   EXTERNAL_REF,
   decodePayload,
   encodeTransaction,
   fixture,
+  orderAccount,
   rpcWith,
   signPayload,
   type Fixture,
@@ -32,16 +40,22 @@ beforeAll(async () => {
 });
 
 const cursor = { load: async () => null, save: async () => {} };
-const settlement = () =>
-  createSolanaSettlement({ rpc: rpcWith(f).rpc, feePayer: f.sponsor.address, cursor });
+type OrderOverrides = Parameters<typeof orderAccount>[1];
+const chainWith = (order: OrderOverrides) => rpcWith(f, [[f.order, orderAccount(f, order)]]).rpc;
+/** An adapter over an order with its fiat marked as sent, which can be released. */
+const settlement = (order: OrderOverrides = { status: Status.FiatSent }) =>
+  createSolanaSettlement({ rpc: chainWith(order), feePayer: f.sponsor.address, cursor });
 let chainRpc: ReturnType<typeof rpcWith>;
 beforeEach(() => {
   chainRpc = rpcWith(f);
 });
 const sponsor = () => createSolanaFeeSponsor({ signer: f.sponsor, rpc: chainRpc.rpc });
-const sponsorPayload = (signedPayload: string) =>
-  sponsor().sponsor({ chain: 'solana:devnet', signedPayload });
-const escrow = () => ({ chain: 'solana:devnet' as const, escrowId: f.order });
+const sponsorPayload = (signedPayload: string, built = signedPayload) =>
+  sponsor().sponsor(
+    { chain: SOLANA_CHAIN, signedPayload },
+    { chain: SOLANA_CHAIN, payload: built },
+  );
+const escrow = () => ({ chain: SOLANA_CHAIN as ChainId, escrowId: f.order });
 
 function systemTransfer(from: string, to: string): Instruction {
   const data = new Uint8Array(12);
@@ -85,11 +99,11 @@ describe('createSolanaFeeSponsor', () => {
       ...release,
       accounts: [
         ...release.accounts!,
-        { address: f.operator.address, role: AccountRole.READONLY_SIGNER },
+        { address: f.outsider.address, role: AccountRole.READONLY_SIGNER },
       ],
     };
     let payload = encodeTransaction(f.sponsor.address, [padded]);
-    payload = await signPayload(await signPayload(payload, f.depositor), f.operator);
+    payload = await signPayload(await signPayload(payload, f.depositor), f.outsider);
     await expect(sponsorPayload(payload)).rejects.toThrow(/extra accounts/);
   });
 
@@ -117,13 +131,20 @@ describe('createSolanaFeeSponsor', () => {
   });
 
   it('sponsors an expire the adapter built, where the sponsor is the caller', async () => {
-    const unsigned = await settlement().buildExpire(escrow());
+    const unsigned = await settlement({}).buildExpire(escrow());
     await expect(sponsorPayload(unsigned.payload)).resolves.toBeTruthy();
   });
 
   it.each([
     ['lock', () => settlement().buildLock(lockBy(f.sponsor.address))],
-    ['release', () => settlement().buildRelease(escrow(), toAccountRef(f.sponsor.address))],
+    [
+      'release',
+      () =>
+        settlement({ status: Status.FiatSent, depositor: f.sponsor.address }).buildRelease(
+          escrow(),
+          toAccountRef(f.sponsor.address),
+        ),
+    ],
     [
       'mark_paid',
       async () => ({
@@ -162,7 +183,7 @@ describe('createSolanaFeeSponsor', () => {
 
   it('refuses an escrow account marked as an extra signer', async () => {
     const { instructions } = decodePayload(
-      (await settlement().buildCancel(escrow(), toAccountRef(f.recipient.address))).payload,
+      (await settlement({}).buildCancel(escrow(), toAccountRef(f.recipient.address))).payload,
     );
     const cancel = instructions.at(-1)!;
     // Index 5 is the depositor, which the program does not require to sign.
@@ -184,7 +205,7 @@ describe('createSolanaFeeSponsor', () => {
 
   it('refuses a transaction with another fee payer', async () => {
     const other = createSolanaSettlement({
-      rpc: rpcWith(f).rpc,
+      rpc: chainWith({ status: Status.FiatSent }),
       feePayer: f.depositor.address,
       cursor,
     });
@@ -209,12 +230,12 @@ describe('createSolanaFeeSponsor', () => {
     const { instructions } = decodePayload(
       (await settlement().buildRelease(escrow(), toAccountRef(f.depositor.address))).payload,
     );
-    const ata = await findAssociatedTokenAddress(f.operator.address, f.mint);
+    const ata = await findAssociatedTokenAddress(f.outsider.address, f.mint);
     const payload = encodeTransaction(f.sponsor.address, [
       createAtaIdempotentInstruction({
         payer: f.sponsor.address,
         ata,
-        owner: f.operator.address,
+        owner: f.outsider.address,
         mint: f.mint,
       }),
       instructions.at(-1)!,
@@ -265,19 +286,61 @@ describe('createSolanaFeeSponsor', () => {
     );
   });
 
+  it('refuses a transaction that differs from what was built', async () => {
+    const release = await settlement().buildRelease(escrow(), toAccountRef(f.depositor.address));
+    const expire = await settlement({}).buildExpire(escrow());
+    await expect(
+      sponsorPayload(await signPayload(release.payload, f.depositor), expire.payload),
+    ).rejects.toThrow(/differs/);
+  });
+
+  it('refuses an oversized payload before decoding it', async () => {
+    await expect(sponsorPayload('A'.repeat(1645))).rejects.toThrow(/too large/);
+    expect(chainRpc.state.simulated).toEqual([]);
+  });
+
+  it('refuses a second copy of an action while the first can still land', async () => {
+    const guarded = sponsor();
+    const send = async (blockhash: string) => {
+      const fake = rpcWith(f, [[f.order, orderAccount(f, { status: Status.FiatSent })]]);
+      fake.rpc.getLatestBlockhash = (() => ({
+        send: async () => ({ value: { blockhash, lastValidBlockHeight: 100n } }),
+      })) as never;
+      const { payload } = await createSolanaSettlement({
+        rpc: fake.rpc,
+        feePayer: f.sponsor.address,
+        cursor,
+      }).buildRelease(escrow(), toAccountRef(f.depositor.address));
+      return guarded.sponsor(
+        { chain: SOLANA_CHAIN, signedPayload: await signPayload(payload, f.depositor) },
+        { chain: SOLANA_CHAIN, payload },
+      );
+    };
+    const [first, second] = [f.mint, f.rewardVault];
+    await send(first);
+    // The same message again has the same signature, so it cannot be paid twice.
+    await expect(send(first)).resolves.toBeTruthy();
+    await expect(send(second)).rejects.toThrow(/still land/);
+    chainRpc.state.blockhashValid = false;
+    await expect(send(second)).resolves.toBeTruthy();
+  });
+
   it('refuses payloads that are not Solana transactions or not for this chain', async () => {
     await expect(sponsorPayload('not a transaction')).rejects.toThrow(SponsorRejectedError);
     await expect(
-      sponsor().sponsor({ chain: 'stellar:testnet', signedPayload: 'AAAA' }),
+      sponsor().sponsor(
+        { chain: 'stellar:testnet', signedPayload: 'AAAA' },
+        { chain: 'stellar:testnet', payload: 'AAAA' },
+      ),
     ).rejects.toThrow(SponsorRejectedError);
   });
 });
 
 function lockBy(depositor: string) {
   return {
-    depositor: `solana:devnet:${depositor}` as const,
+    depositor: `${SOLANA_CHAIN}:${depositor}` as const,
     recipient: toAccountRef(f.recipient.address),
-    merchant: `solana:devnet:${depositor}` as const,
+    merchant: `${SOLANA_CHAIN}:${depositor}` as const,
     recipientAmount: { units: 1_000_000n, decimals: 6 },
     reward: { units: 0n, decimals: 6 },
     insurance: { units: 0n, decimals: 6 },

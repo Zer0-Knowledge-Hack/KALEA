@@ -1,6 +1,7 @@
-import type { SettlementEvent, Unsubscribe } from '@kalea/settlement';
+import type { CursorStore, SettlementEvent, Unsubscribe } from '@kalea/settlement';
 import type {
   Address,
+  GetSignatureStatusesApi,
   GetSignaturesForAddressApi,
   GetTransactionApi,
   Rpc,
@@ -9,35 +10,29 @@ import type {
 import { SOLANA_CHAIN } from './accounts.ts';
 import { decodeOrderEvent, programDataFromLogs } from './events.ts';
 
-/** Persists the last program signature whose events were all applied. */
-export interface CursorStore {
-  load(): Promise<Signature | null>;
-  save(cursor: Signature): Promise<void>;
-}
-
 /**
- * A program transaction whose events could not all be read: its logs were truncated, or it could
- * not be fetched after several polls. The watcher moves past it; the caller has to reconcile the
+ * Events that could not all be read: the logs of a transaction were truncated, it could not be fetched after several
+ * polls, or the RPC no longer keeps the history after the cursor. The watcher moves past it; the caller has to reconcile the
  * open orders through `getEscrow` (ADR 0001 decision 7), because an event may be missing.
  */
 export class IncompleteTransactionError extends Error {
   override name = 'IncompleteTransactionError';
   constructor(
     readonly signature: Signature,
-    readonly reason: 'logs_truncated' | 'unavailable',
+    readonly reason: 'logs_truncated' | 'unavailable' | 'history_gap',
   ) {
     super(`Events of ${signature} may be missing (${reason}); reconcile open orders`);
   }
 }
 
 export interface PollOptions {
-  rpc: Rpc<GetSignaturesForAddressApi & GetTransactionApi>;
+  rpc: Rpc<GetSignaturesForAddressApi & GetTransactionApi & GetSignatureStatusesApi>;
   programAddress: Address;
   cursor: CursorStore;
   externalRefOf: (order: Address) => Promise<string>;
   handler: (event: SettlementEvent) => Promise<void>;
-  /** Receives every `IncompleteTransactionError`; the poll continues after it. */
-  onIncomplete?: (error: IncompleteTransactionError) => void;
+  /** Receives every `IncompleteTransactionError`; the position does not move until it resolves. */
+  onIncomplete?: (error: IncompleteTransactionError) => void | Promise<void>;
   /** Polls a transaction may be unavailable before it is reported and skipped. Default 30. */
   maxAttempts?: number;
   /** Shared across polls to count attempts per transaction. */
@@ -60,7 +55,7 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
   const { rpc, programAddress, cursor } = options;
   const stopped = options.isStopped ?? (() => false);
   const attempts = options.attempts ?? new Map<Signature, number>();
-  const until = await cursor.load();
+  const until = (await cursor.load()) as Signature | null;
   if (!until) {
     // First run: start from the newest finalized transaction. Earlier orders are recovered by the
     // periodic reconciliation of open orders, not by replaying the program's history.
@@ -74,8 +69,12 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
   const newestFirst = [];
   let before: Signature | undefined;
   for (let page = 0; ; page++) {
-    if (page === MAX_PAGES)
-      throw new Error(`Cursor ${until} not found in the last ${PAGE * MAX_PAGES} transactions`);
+    if (page === MAX_PAGES) {
+      // Too far behind to replay: the caller reconciles and reading starts again from the newest.
+      await options.onIncomplete?.(new IncompleteTransactionError(until, 'history_gap'));
+      await cursor.save(newestFirst[0]!.signature);
+      return;
+    }
     const batch = await rpc
       .getSignaturesForAddress(programAddress, {
         until,
@@ -89,6 +88,14 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
     before = batch[batch.length - 1]!.signature;
   }
 
+  if (newestFirst.length > 0) {
+    const { value } = await rpc
+      .getSignatureStatuses([until], { searchTransactionHistory: true })
+      .send();
+    if (!value[0])
+      await options.onIncomplete?.(new IncompleteTransactionError(until, 'history_gap'));
+  }
+
   for (const { signature, err } of newestFirst.reverse()) {
     if (stopped()) return;
     if (err === null) {
@@ -99,13 +106,14 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
           maxSupportedTransactionVersion: 1,
         })
         .send();
-      if (!tx) {
+      // Without its time the event cannot be reported, so it is read again.
+      if (!tx || (tx.meta?.err === null && tx.blockTime === null)) {
         const count = (attempts.get(signature) ?? 0) + 1;
         attempts.set(signature, count);
         if (count < (options.maxAttempts ?? 30))
           throw new Error(`Finalized transaction not available yet: ${signature}`);
         attempts.delete(signature);
-        options.onIncomplete?.(new IncompleteTransactionError(signature, 'unavailable'));
+        await options.onIncomplete?.(new IncompleteTransactionError(signature, 'unavailable'));
       } else if (tx.meta && tx.meta.err === null) {
         const logs = tx.meta.logMessages ?? [];
         const { payloads, truncated } = programDataFromLogs(logs, programAddress);
@@ -119,10 +127,11 @@ export async function pollEscrowEvents(options: PollOptions): Promise<void> {
             escrow: { chain: SOLANA_CHAIN, escrowId: event.order },
             externalRef: event.externalRef ?? (await options.externalRefOf(event.order)),
             status: event.status,
+            at: new Date(Number(tx.blockTime) * 1000).toISOString(),
           });
         }
         if (truncated)
-          options.onIncomplete?.(new IncompleteTransactionError(signature, 'logs_truncated'));
+          await options.onIncomplete?.(new IncompleteTransactionError(signature, 'logs_truncated'));
       }
     }
     await cursor.save(signature);
