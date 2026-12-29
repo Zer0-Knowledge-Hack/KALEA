@@ -74,7 +74,7 @@ describe('createCoinGeckoRates', () => {
   it('serves uncovered currencies from the demo rate, never degraded, without a request', async () => {
     const { rates, calls } = harness([]);
     await expect(rates.get('BO')).resolves.toEqual({
-      midRate: 9.6,
+      midRate: 11.87,
       source: 'demo',
       asOf: new Date(T0).toISOString(),
       degraded: false,

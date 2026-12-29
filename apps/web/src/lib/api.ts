@@ -1,4 +1,4 @@
-import type { Order, OrderKind, Quote, Rail, Side, Country } from '@kalea/shared';
+import type { Order, OrderKind, Quote, Rail, RateSourceName, Side, Country } from '@kalea/shared';
 import type { Corridor } from './catalog';
 
 /** Kalea API base URL, inlined at build time from `PUBLIC_API_URL`. */
@@ -89,8 +89,8 @@ export type DemoQuote = Pick<
   'side' | 'country' | 'fiatCurrency' | 'rail' | 'rate' | 'fiatAmount' | 'usdcAmount' | 'expiresAt'
 > & {
   kind?: OrderKind;
-  /** Where the reference rate came from: CoinGecko, or the demo values when no live rate is available. */
-  rateSource?: 'coingecko' | 'demo';
+  /** Where the reference rate came from: a live source, or the demo values when no live rate is available. */
+  rateSource?: RateSourceName;
   /** When the reference rate was read (ISO 8601). */
   rateAsOf?: string;
 };

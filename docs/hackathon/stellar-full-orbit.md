@@ -80,6 +80,6 @@ All their transactions, the WASM hash and the earlier deployments are in [testne
 - Testnet only, and not audited.
 - Fiat payments are simulated.
 - The API follows the events of the escrow but does not build or send its transactions yet, so its own lifecycle endpoints are still a simulation ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)). `pnpm demo:stellar` calls the contract directly; in `pnpm demo:stellar:api` the command plays the merchant and the user, and the API follows the order from the events.
-- Bolivia and Peru use demo reference rates.
+- Bolivia and Peru use free-market reference rates from Yadio, and no second source checks them yet.
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 - The arbiter and the admin are single test accounts, not the multisigs that the specification requires.

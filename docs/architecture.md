@@ -88,9 +88,9 @@ External providers sit behind ports so they can be swapped per country or replac
 
 - `IdentityProvider`: KYC, liveness checks, social proofs.
 - `WalletProvider`: wallet creation, signing and authentication.
-- `RateSource`: market reference rate per country currency.
+- `RateSource`: market reference rate per country currency. CoinGecko serves BRL and MXN, and [Yadio](https://yadio.io) the other currencies.
 
-Concrete providers are out of MVP scope and are not chosen yet.
+The other concrete providers are out of MVP scope and are not chosen yet.
 
 ## Fund boundaries
 

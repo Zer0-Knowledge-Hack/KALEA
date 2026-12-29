@@ -228,7 +228,7 @@ export const docsEn = {
           items: [
             'Quotes and order matching',
             'Order lifecycle and fees',
-            'Reference rates from CoinGecko',
+            'Reference rates from CoinGecko and Yadio',
           ],
         },
         {
@@ -358,7 +358,7 @@ export const docsEn = {
           'A quote starts from a mid-market reference rate in local currency per USDC. On a buy the all-in rate is the mid rate plus a markup; on a sell it is the mid rate minus a discount. The demo pricing uses 200 and 150 basis points.',
           'The spread funds two things inside the order: the merchant reward (150 basis points of the end-user USDC amount) and the insurance fund contribution (10 basis points). Your fee is separate and comes from your prefunded balance.',
           'Rounding never underfunds the escrow: the variable side of the conversion rounds against the end user by at most one unit, and the fee, reward and insurance round down. USDC uses 7 decimals.',
-          'The reference rate comes from a port. With a CoinGecko key configured, Brazil and Mexico are priced from live rates; Bolivia and Peru always use the demo rate because CoinGecko is not queried for those currencies. If a live rate is stale, rejected or unavailable, integrator quotes answer 503 instead of using an outdated value.',
+          'The reference rate comes from a port. Each currency has its own source: CoinGecko for Brazil and Mexico, and Yadio, which follows the free market, for Bolivia and Peru. Without its source configured, a country uses the demo rate. If a live rate is stale, rejected or unavailable, integrator quotes answer 503 instead of using an outdated value.',
           'A quote carries `expiresAt`, five minutes ahead. The quote is stored under its `id`, and until it expires an order can be created from it at exactly that price, even if the reference rate changes in between.',
         ],
       },
@@ -744,7 +744,7 @@ export const docsEn = {
         title: 'API layer and domain logic',
         p: [
           'The API is a Hono application created by `createApp`, which makes tests deterministic by injecting the clock, limits and the rate source. Routes validate with Zod and delegate to the shared domain package. The only place where an order changes status is `applyEvent`, and it always asks `canTransition()` first.',
-          'The reference rate is a port: a static adapter serves the demo rates and a CoinGecko adapter serves live ones, chosen once in the composition root.',
+          'The reference rate is a port: a static adapter serves the demo rates, and CoinGecko and Yadio adapters serve live ones, chosen once in the composition root.',
         ],
       },
       persistence: {
@@ -870,7 +870,7 @@ export const docsEn = {
         columns: ['Service', 'Role', 'Status'],
         rows: [
           [
-            'CoinGecko',
+            'CoinGecko and Yadio',
             'Live reference rates for BRL, MXN, ARS, CLP and USD when a key is configured. Optional.',
             'implemented',
           ],
@@ -949,7 +949,7 @@ export const docsEn = {
     coverage: {
       title: 'Coverage and networks',
       p: [
-        'Demo pricing exists for four corridors. The other four countries are in the catalog and have no pricing yet. Live rates come from CoinGecko only when the API has a key and only for BRL and MXN.',
+        'Demo pricing exists for four corridors. The other four countries are in the catalog and have no pricing yet. Live rates come from CoinGecko for BRL and MXN and from Yadio for BOB and PEN, when the API has them configured.',
         'Settlement networks: a Soroban escrow on Stellar testnet and an Anchor escrow on Solana devnet. USDT and EVM networks (Ethereum, Base, Polygon, Arbitrum, BNB Chain) and Tron are planned.',
       ],
       columns: ['Country', 'Currency', 'Rails', 'Status'],
