@@ -91,12 +91,18 @@ importers:
       '@fontsource/sometype-mono':
         specifier: ^5.3.0
         version: 5.3.0
+      '@kalea/settlement':
+        specifier: workspace:*
+        version: link:../../packages/settlement
       '@kalea/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@stellar/freighter-api':
         specifier: ^6.0.1
         version: 6.0.1
+      '@stellar/stellar-sdk':
+        specifier: ^17.4.0
+        version: 17.4.0
       astro:
         specifier: ^7.4.7
         version: 7.4.7(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)

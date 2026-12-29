@@ -1,0 +1,17 @@
+---
+import Base from '../../layouts/Base.astro';
+import MerchantDashboard from '../../components/islands/MerchantDashboard';
+import { LOCALE_META, getLocale, localizedPath, useDashboard } from '../../i18n';
+
+const locale = getLocale(Astro.currentLocale);
+const t = useDashboard(locale);
+---
+
+<Base noindex locale={locale} title={t.meta.title} description={t.meta.description} path="/app/">
+  <MerchantDashboard
+    client:load
+    t={t}
+    intl={LOCALE_META[locale].intl}
+    homeHref={localizedPath(locale, '/')}
+  />
+</Base>
