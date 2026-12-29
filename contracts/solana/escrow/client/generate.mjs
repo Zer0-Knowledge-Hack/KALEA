@@ -1,4 +1,4 @@
-// Renders the typed @solana/kit client from the committed Anchor IDL. Usage: npm run generate
+// Renders the typed @solana/kit client from the committed Anchor IDL. Usage: pnpm run generate
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
