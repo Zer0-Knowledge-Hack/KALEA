@@ -32,6 +32,7 @@ import {
   type ReadonlyUint8Array,
   type Signature,
 } from '@solana/kit';
+import type { SimulateTransactionApi, Rpc } from '@solana/kit';
 import type { SolanaSettlementRpc } from './settlement.ts';
 
 export const BLOCKHASH = 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N' as Blockhash;
@@ -50,6 +51,9 @@ export interface FakeRpcState {
   signatures: { signature: Signature; err: unknown }[];
   transactions: Map<string, { meta: { err: unknown; logMessages: string[] } } | null>;
   signatureRequests: Record<string, unknown>[];
+  /** Error returned by simulateTransaction; null means success. */
+  simulationError: unknown;
+  simulated: string[];
 }
 
 export function fakeRpc(state: Partial<FakeRpcState> = {}) {
@@ -59,6 +63,8 @@ export function fakeRpc(state: Partial<FakeRpcState> = {}) {
     signatures: [],
     transactions: new Map(),
     signatureRequests: [],
+    simulationError: null,
+    simulated: [],
     ...state,
   };
   const rpc = {
@@ -97,8 +103,12 @@ export function fakeRpc(state: Partial<FakeRpcState> = {}) {
       return reply(list.slice(0, (config.limit as number) ?? 1000));
     },
     getTransaction: (signature: Signature) => reply(s.transactions.get(signature) ?? null),
+    simulateTransaction: (wire: string) => {
+      s.simulated.push(wire);
+      return reply({ context: { slot: 1n }, value: { err: s.simulationError, logs: [] } });
+    },
   };
-  return { rpc: rpc as unknown as SolanaSettlementRpc, state: s };
+  return { rpc: rpc as unknown as SolanaSettlementRpc & Rpc<SimulateTransactionApi>, state: s };
 }
 
 export interface Fixture {

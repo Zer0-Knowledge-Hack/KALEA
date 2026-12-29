@@ -24,6 +24,7 @@ import {
   getReleaseInstructionAsync,
   getResolveRefundInstructionAsync,
   getResolveReleaseInstructionAsync,
+  Status,
   type Config,
   type Order,
 } from '@kalea/escrow-solana-client';
@@ -59,7 +60,7 @@ import {
   hexToBytes32,
   toAddress,
 } from './accounts.ts';
-import { watchEscrowEvents, type CursorStore } from './watch.ts';
+import { watchEscrowEvents, type CursorStore, type IncompleteTransactionError } from './watch.ts';
 
 export type SolanaSettlementRpc = Rpc<
   GetAccountInfoApi &
@@ -80,6 +81,8 @@ export interface SolanaSettlementOptions {
   pollIntervalMs?: number;
   /** Called with errors `watch` recovers from by retrying on the next poll. */
   onWatchError?: (error: unknown) => void;
+  /** Called when a transaction's events may be missing; reconcile open orders when it fires. */
+  onIncompleteTransaction?: (error: IncompleteTransactionError) => void;
 }
 
 const U64_MAX = 2n ** 64n - 1n;
@@ -92,10 +95,21 @@ function toUnits(amount: BaseAmount, name: string): bigint {
   return amount.units;
 }
 
+// The program's MIN_TIMEOUT_SECS and MAX_TIMEOUT_SECS.
+const MIN_TIMEOUT_SECS = 60;
+const MAX_TIMEOUT_SECS = 7 * 24 * 60 * 60;
+
 function toSeconds(value: number, name: string): bigint {
-  if (!Number.isSafeInteger(value) || value <= 0)
-    throw new RangeError(`${name} must be a positive integer`);
+  if (!Number.isSafeInteger(value) || value < MIN_TIMEOUT_SECS || value > MAX_TIMEOUT_SECS)
+    throw new RangeError(
+      `${name} must be between ${MIN_TIMEOUT_SECS} and ${MAX_TIMEOUT_SECS} seconds`,
+    );
   return BigInt(value);
+}
+
+/** Early, readable errors for what the program would reject anyway. */
+function ensure(condition: boolean, message: string): void {
+  if (!condition) throw new Error(message);
 }
 
 /** The escrow of an order is its order account, derived from the depositor and the external reference. */
@@ -252,7 +266,9 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
     },
 
     async buildMarkFiatSent(ref, account, evidence) {
-      const { address: order } = await requireOrder(ref);
+      const { address: order, order: data } = await requireOrder(ref);
+      ensure(toAddress(account) === data.recipient, 'Only the recipient marks the fiat as sent');
+      ensure(data.status === Status.EscrowLocked, 'The escrow is not locked');
       return build([
         getMarkPaidInstruction(
           { recipient: signer(account), order, evidence: hexToBytes32(evidence, 'evidence') },
@@ -263,13 +279,24 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
 
     buildRelease: (ref, account) => release(ref, toAddress(account), false),
 
-    buildCancel: (ref, account) => refund(ref, toAddress(account), 'cancel'),
+    async buildCancel(ref, account) {
+      const caller = toAddress(account);
+      const [config, { order: data }] = await Promise.all([loadConfig(), requireOrder(ref)]);
+      ensure(
+        caller === data.recipient || caller === config.operator,
+        'Only the recipient or the operator cancels',
+      );
+      ensure(data.status === Status.EscrowLocked, 'The escrow is not locked');
+      return refund(ref, caller, 'cancel');
+    },
 
     // Permissionless after the payment timeout: the fee payer signs as caller.
     buildExpire: (ref) => refund(ref, feePayer, 'expire'),
 
+    // Kalea disputes after the confirmation timeout by passing the fee payer's account (decision 1a).
     async buildDispute(ref, account) {
-      const { address: order } = await requireOrder(ref);
+      const { address: order, order: data } = await requireOrder(ref);
+      ensure(data.status === Status.FiatSent, 'Only an escrow with fiat sent can be disputed');
       return build([getDisputeInstruction({ caller: signer(account), order }, { programAddress })]);
     },
 
@@ -309,6 +336,9 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
         cursor: options.cursor,
         pollIntervalMs: options.pollIntervalMs ?? 10_000,
         onError: options.onWatchError ?? (() => {}),
+        ...(options.onIncompleteTransaction
+          ? { onIncomplete: options.onIncompleteTransaction }
+          : {}),
         externalRefOf: async (order) => {
           const found = await loadOrder({ chain: SOLANA_CHAIN, escrowId: order });
           if (!found) throw new Error(`Escrow not found: ${order}`);

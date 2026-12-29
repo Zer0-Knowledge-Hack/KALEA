@@ -96,7 +96,8 @@ describe('buildLock', () => {
     ['amounts above u64', () => ({ reward: usdc(2n ** 64n) })],
     ['a merchant that is not a party', () => ({ merchant: toAccountRef(f.operator.address) })],
     ['a short external reference', () => ({ externalRef: 'ab' })],
-    ['a zero timeout', () => ({ paymentTimeoutSecs: 0 })],
+    ['a timeout under 60 s', () => ({ paymentTimeoutSecs: 59 })],
+    ['a timeout over 7 days', () => ({ confirmationTimeoutSecs: 7 * 24 * 3600 + 1 })],
   ] as [string, () => Partial<LockEscrowInput>][])('rejects %s', async (_, overrides) => {
     await expect(adapter().buildLock(lockInput(overrides()))).rejects.toThrow();
   });
@@ -173,6 +174,32 @@ describe('settlement transactions', () => {
     const { escrow: ix } = decodePayload((await adapter().buildResolve(escrow(), outcome)).payload);
     expect(ix.instructionType).toBe(type);
     expect(callerOf(ix)).toBe(f.arbiter.address);
+  });
+
+  it.each([
+    [
+      'mark_paid by the depositor',
+      (a: ReturnType<typeof adapter>) =>
+        a.buildMarkFiatSent(escrow(), toAccountRef(f.depositor.address), EXTERNAL_REF),
+    ],
+    [
+      'cancel by the depositor',
+      (a: ReturnType<typeof adapter>) => a.buildCancel(escrow(), toAccountRef(f.depositor.address)),
+    ],
+    [
+      'dispute before fiat is sent',
+      (a: ReturnType<typeof adapter>) =>
+        a.buildDispute(escrow(), toAccountRef(f.recipient.address)),
+    ],
+  ])('refuses %s, which the program would reject', async (_, build) => {
+    await expect(build(adapter())).rejects.toThrow(/Only/);
+  });
+
+  it('refuses mark_paid once the fiat is marked sent', async () => {
+    const { rpc } = rpcWith(f, [[f.order, orderAccount(f, { status: Status.FiatSent })]]);
+    await expect(
+      adapter(rpc).buildMarkFiatSent(escrow(), toAccountRef(f.recipient.address), EXTERNAL_REF),
+    ).rejects.toThrow(/not locked/);
   });
 
   it('fails clearly when the escrow does not exist', async () => {

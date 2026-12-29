@@ -8,14 +8,18 @@ import {
 import {
   assertIsTransactionWithinSizeLimit,
   decompileTransactionMessage,
+  isSignerRole,
   getBase64EncodedWireTransaction,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
   type Address,
+  type Base64EncodedWireTransaction,
   type Instruction,
   type InstructionWithData,
   type ReadonlyUint8Array,
+  type Rpc,
+  type SimulateTransactionApi,
   type Transaction,
   type TransactionPartialSigner,
 } from '@solana/kit';
@@ -29,6 +33,8 @@ import {
 export interface SolanaFeeSponsorOptions {
   /** Kalea's fee payer. Inject a KMS or other managed signer; this package never loads key files. */
   signer: TransactionPartialSigner;
+  /** Used to simulate each transaction before signing, so the sponsor never pays for one that fails. */
+  rpc: Rpc<SimulateTransactionApi>;
   programAddress?: Address;
 }
 
@@ -105,6 +111,9 @@ export function assertSponsorable(
     reject('administrative instructions are not sponsored');
 
   const escrowAccounts = escrow!.accounts ?? [];
+  // Anchor ignores extra accounts, so they could only add signers (and fees) the sponsor pays for.
+  if (escrowAccounts.length !== Object.keys(parsed.accounts).length)
+    reject('the escrow instruction has extra accounts');
   escrowAccounts.forEach((account, index) => {
     // Index 0 is the caller in every sponsored instruction except `lock` (depositor, which pays
     // the order and vault rent) and `mark_paid` (recipient).
@@ -133,6 +142,13 @@ export function assertSponsorable(
       reject('the sponsor is an account of the token account creation');
   }
 
+  // Each signature adds to the fee: only the sponsor and the escrow instruction's own signers.
+  const expected = new Set<string>([feePayer]);
+  for (const account of escrowAccounts)
+    if (isSignerRole(account.role)) expected.add(account.address);
+  const signers = Object.keys(tx.signatures);
+  if (signers.length !== expected.size || signers.some((s) => !expected.has(s)))
+    reject('unexpected signers');
   for (const [signer, signature] of Object.entries(tx.signatures)) {
     if (signer !== feePayer && !signature) reject(`missing signature of ${signer}`);
   }
@@ -147,6 +163,14 @@ export function createSolanaFeeSponsor(options: SolanaFeeSponsorOptions): FeeSpo
       if (signed.chain !== SOLANA_CHAIN) reject(`the transaction is not for ${SOLANA_CHAIN}`);
       const tx = decodeTransaction(signed.signedPayload);
       assertSponsorable(tx, signer.address, options.programAddress);
+      const simulation = await options.rpc
+        .simulateTransaction(signed.signedPayload as Base64EncodedWireTransaction, {
+          encoding: 'base64',
+          sigVerify: false,
+          commitment: 'confirmed',
+        })
+        .send();
+      if (simulation.value.err !== null) reject('the transaction fails in simulation');
       assertIsTransactionWithinSizeLimit(tx);
       // The lifetime is the message's own blockhash; the signer only needs the bytes it signs.
       const [signatures] = await signer.signTransactions([

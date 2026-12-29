@@ -37,7 +37,7 @@ describe('programDataFromLogs', () => {
       data(new Uint8Array([7])), // the caller again
       'Program Caller1111111111111111111111111111111 success',
     ];
-    expect(programDataFromLogs(logs, P)).toEqual([own]);
+    expect(programDataFromLogs(logs, P)).toEqual({ payloads: [own], truncated: false });
   });
 
   it('pops a failed inner program', () => {
@@ -49,12 +49,20 @@ describe('programDataFromLogs', () => {
       data(own),
       `Program ${P} success`,
     ];
-    expect(programDataFromLogs(logs, P)).toEqual([own]);
+    expect(programDataFromLogs(logs, P)).toEqual({ payloads: [own], truncated: false });
   });
 
   it('ignores multi-slice data lines, which emit! never writes', () => {
     const logs = [`Program ${P} invoke [1]`, `Program data: AQ== Ag==`, `Program ${P} success`];
-    expect(programDataFromLogs(logs, P)).toEqual([]);
+    expect(programDataFromLogs(logs, P)).toEqual({ payloads: [], truncated: false });
+  });
+});
+
+describe('programDataFromLogs truncation', () => {
+  it('reports logs the runtime cut short, keeping what came before', () => {
+    const own = new Uint8Array([5]);
+    const logs = [`Program ${P} invoke [1]`, data(own), 'Log truncated'];
+    expect(programDataFromLogs(logs, P)).toEqual({ payloads: [own], truncated: true });
   });
 });
 

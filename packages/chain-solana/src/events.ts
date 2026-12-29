@@ -14,12 +14,17 @@ import { STATUS_MAP, bytesToHex } from './accounts.ts';
 /**
  * Returns the `emit!` payloads logged by `program` itself, in order. A `Program data:` line counts
  * only while `program` is the innermost running program, so data logged by a program it calls, or
- * by a program that calls it, is ignored.
+ * by a program that calls it, is ignored. `truncated` is set when the runtime cut the logs short.
  */
-export function programDataFromLogs(logs: readonly string[], program: Address): Uint8Array[] {
+export function programDataFromLogs(
+  logs: readonly string[],
+  program: Address,
+): { payloads: Uint8Array[]; truncated: boolean } {
   const stack: string[] = [];
   const out: Uint8Array[] = [];
   for (const line of logs) {
+    // The runtime stops logging past its limit, so later events of this transaction are lost.
+    if (line === 'Log truncated') return { payloads: out, truncated: true };
     const invoke = /^Program (\S+) invoke \[\d+\]$/.exec(line);
     if (invoke) {
       stack.push(invoke[1]!);
@@ -34,7 +39,7 @@ export function programDataFromLogs(logs: readonly string[], program: Address): 
     // `emit!` logs one slice: discriminator and payload.
     if (parts.length === 1) out.push(new Uint8Array(getBase64Encoder().encode(parts[0]!)));
   }
-  return out;
+  return { payloads: out, truncated: false };
 }
 
 /** An order event of the escrow program, before its external reference is looked up. */
