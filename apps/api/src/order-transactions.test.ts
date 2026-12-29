@@ -331,6 +331,37 @@ describe('submitting an order transaction', () => {
     expect(u.feeSponsor.sponsor).toHaveBeenCalledOnce();
   });
 
+  it('stops after three failures, and accepts the transaction again', async () => {
+    const t = await locking();
+    t.settlement.submit.mockRejectedValue(new TransactionFailedError(HASH));
+    expect(await t.submit('merchant', t.tx)).toMatchObject({
+      status: 409,
+      error: { code: 'transaction_failed' },
+    });
+    expect(t.feeSponsor.sponsor).toHaveBeenCalledTimes(3);
+    expect(t.settlement.submit).toHaveBeenCalledTimes(3);
+
+    t.settlement.submit.mockResolvedValue({ chain: CHAIN, txHash: HASH });
+    expect(await t.submit('merchant', t.tx)).toEqual({
+      status: 202,
+      txHash: HASH,
+      confirmed: true,
+    });
+  });
+
+  it('sends nothing more after an unexpected error, because it may have been sent', async () => {
+    const t = await locking();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    t.settlement.submit.mockRejectedValueOnce(new Error('connection reset'));
+    expect(await t.submit('merchant', t.tx)).toMatchObject({ status: 500 });
+    expect(await t.submit('merchant', t.tx)).toMatchObject({
+      status: 409,
+      error: { code: 'transaction_in_progress' },
+    });
+    expect(t.feeSponsor.sponsor).toHaveBeenCalledOnce();
+    expect(t.settlement.submit).toHaveBeenCalledOnce();
+  });
+
   it('never sends again one that may have run', async () => {
     const t = await locking();
     t.settlement.submit.mockRejectedValueOnce(new TransactionUnknownError(HASH));
