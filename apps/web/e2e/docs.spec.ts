@@ -8,7 +8,7 @@ test.describe('Documentation page', () => {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await page.goto(`${locale}/docs/`);
-      await expect(page.locator('h1')).toBeVisible();
+      await expect(page.locator('main h1')).toBeVisible();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
@@ -51,7 +51,7 @@ test.describe('Documentation page', () => {
     await page.goto('/docs/');
     await page.locator('#site-nav a[hreflang="es"]').click();
     await expect(page).toHaveURL(/\/es\/docs\/$/);
-    await expect(page.locator('h1')).toContainText('Documentación de Kalea');
+    await expect(page.locator('main h1')).toContainText('Documentación de Kalea');
   });
 
   test('lists real endpoints, expands one and copies a JavaScript example', async ({
