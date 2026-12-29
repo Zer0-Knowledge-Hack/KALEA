@@ -8,7 +8,13 @@ Kalea lets any business add local-currency on-ramps and off-ramps to its product
 
 Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers are the businesses that integrate it.
 
-> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It follows the events of the contract. It can also build and send its transactions, but the pilot does not have that enabled yet, so its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
+**What is different:**
+
+- **One API for businesses.** A wallet or a payment company integrates once for pricing, merchant matching and settlement ([integrator docs](https://getkalea.pages.dev/docs/), [business model](docs/business-model.md)). *Today:* the API can build and submit the transactions of an order when a fee sponsor account is configured; the hosted pilot has not enabled them yet, and Solana is not wired into it.
+- **Prices are checked on Stellar.** Live CoinGecko rates are compared with the Reflector oracles. If they differ by more than 2%, integrators get no quote ([details](#reflector-cross-check), [code](apps/api/src/rates/cross-check.ts)). *Today:* it covers BRL and MXN only, and without a fresh Reflector reading the rate is served unchecked.
+- **Merchants and users pay no network fee.** They sign only a Soroban authorization, and a sponsor account sends the transaction ([example on testnet](https://stellar.expert/explorer/testnet/tx/1102bcb285403911c27a0b0d3c45d85e9239d11907758922e645a95c52202fa0), [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)). *Today:* `pnpm demo:stellar` does this for a whole order, and with a fee sponsor account so does the API for every order action; the pilot has not enabled it yet, and ADR 0002 is still `Proposed`.
+
+> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It follows the events of the contract and can build and submit its order transactions when a fee sponsor account is configured; the pilot has not enabled that yet, so its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
 
 ## How to run
 
@@ -45,7 +51,7 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 | `FEE_SPONSOR_SECRET` | The API builds the order transactions for their owners to sign and submits them, and the scheduled pass of the Worker submits `expire` and `dispute` when they are due. That account pays the fees; needs `ESCROW_CONTRACT_ID` | Nothing is submitted, and the lifecycle is simulated |
 | `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
 
-`apps/api/.env.example` describes every variable in it, and [Local development](#local-development) explains the formats.
+`apps/api/.env.example` describes every variable in it, and [docs/configuration.md](docs/configuration.md) explains the formats.
 
 ## Who does what
 
@@ -68,6 +74,31 @@ Every order is escrow-first: the USDC side is locked in an on-chain escrow befor
 4. The party that provides fiat pays the other party through a local rail and marks the order as paid.
 5. The fiat recipient confirms, and the escrow releases USDC, the merchant reward and the insurance contribution.
 6. Timeouts refund the locked USDC; disputes freeze the escrow until resolved.
+
+A buy order, where the end user pays in local currency and receives USDC:
+
+```mermaid
+sequenceDiagram
+    participant I as Integrator
+    participant K as Kalea API
+    participant M as Merchant
+    participant U as End user
+    participant E as Escrow on Stellar
+    I->>K: Requests a quote and creates the order
+    K-->>I: One all-in price
+    M->>E: Locks the USDC
+    U->>M: Pays in local currency
+    U->>E: Marks the payment as sent
+    M->>E: Confirms the payment
+    E->>U: Pays the exact USDC
+    Note over U,E: One transaction also pays the reward vault and the insurance fund
+```
+
+| Live quote on the website | Release of a buy on Stellar testnet, with test USDC |
+| --- | --- |
+| <img src="docs/screenshots/stellar/quote-brazil.png" alt="Quote for Brazil: 1,000 BRL buys 173.52 USDC, with a CoinGecko reference rate and the label testnet demo API" width="280"> | [<img src="docs/screenshots/stellar/release-testnet.png" alt="Release transaction on the testnet explorer, with transfers to the user, the reward vault and the insurance fund" width="560">](https://stellar.expert/explorer/testnet/tx/1102bcb285403911c27a0b0d3c45d85e9239d11907758922e645a95c52202fa0) |
+
+On testnet the local payment is simulated, and the amounts in the explorer have 7 decimals: 30000000 is 3 USDC.
 
 The canonical lifecycle is `created -> escrow_locked -> fiat_sent -> released`, with `cancelled`, `expired` and `disputed` as exits. See [docs/order-lifecycle.md](docs/order-lifecycle.md).
 
@@ -213,15 +244,7 @@ With `REFLECTOR_NETWORK=testnet`, each live rate is also cross-checked against t
 
 Live reference rates are Kalea's submission to the CoinGecko × Superteam "Long Tail" hackathon. The full write-up, with the example response and the limits, is in [docs/hackathon/coingecko-long-tail.md](docs/hackathon/coingecko-long-tail.md).
 
-### How Solana is used
-
-The quote fixes the USDC amounts, and the Solana escrow program on devnet ([details](#solana-devnet)) locks and settles them. A Brazil buy order for 20 BRL, priced from the live CoinGecko USDC/BRL rate, was locked, marked paid and released on devnet: 3.446637 USDC locked, then 3.39236 to the end user, 0.050885 to the merchant reward vault and 0.003392 to the insurance fund in one release ([order 7qP9r8TG…](https://explorer.solana.com/address/7qP9r8TG52jetAHjBECDuDa58cKe4irq4ee1rUa59L1u?cluster=devnet), signatures in [#78](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/78)). `pnpm --filter @kalea/api devnet:quote` prints the amounts for a live quote, and `contracts/solana/escrow/scripts/flows.mjs` simulates the lock, or sends it with `--send`.
-
-### Built since 1 December 2026
-
-- Reference rates: a `RateSource` port ([#74](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/74)), the CoinGecko adapter with `rateSource`, `rateAsOf` and the 503 when degraded ([#75](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/75)), and the rate source and attribution in the web quote widget ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
-- Live quotes into the Solana escrow on devnet ([#78](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/78)).
-- Around it: multichain settlement ports (ADR 0001), Solana escrow tests and a generated `@solana/kit` client, and CI security checks. The full list is in the [submission](docs/hackathon/coingecko-long-tail.md#what-was-built-since-1-december-2026). The Solana escrow itself was deployed on 29 November, before the window.
+It also covers how a live quote settles through the Solana escrow on devnet, and what was built since 1 December 2026.
 
 Powered by [CoinGecko](https://www.coingecko.com/en/api).
 
@@ -266,22 +289,7 @@ The requirements and the first steps are in [How to run](#how-to-run).
 | `pnpm demo:stellar:api` | Runs the same order through the API ([details](#run-a-buy-order-yourself)) |
 | `pnpm brand:kit` | Regenerates the downloadable brand kit |
 
-The API reads its settings from `apps/api/.env`. `SERVER_SIGNING_SECRET` is a Stellar secret key used to sign SEP-10 challenges, and `JWT_SECRET` has at least 32 random characters. Locally both are optional; `JWT_SECRET` is required when `NODE_ENV=production`. Use testnet keys only.
-
-Demo credentials use comma-separated `<id>:<value>` pairs:
-
-- API `DATABASE_URL`: PostgreSQL connection string (`postgres://user:password@host:5432/kalea`). Migrations run at startup. Unset keeps state in memory, which a restart loses.
-- API `ESCROW_CONTRACT_ID`: Stellar escrow contract whose events move the orders. Unset runs no watcher. `STELLAR_RPC_URL` sets its RPC server; the public one is the default on testnet, and `stellar:pubnet` requires it.
-- API `FEE_SPONSOR_SECRET`: Stellar secret key (`S...`) of an account that only pays network fees. With it and `ESCROW_CONTRACT_ID`, the API builds and submits the order transactions, orders change only through their escrow, and the scheduled pass of the Worker submits `expire` and `dispute` when they are due. `LOCK_TIMEOUT_SECS` must then be at least 120. Use a testnet account of its own, and never commit it.
-- API `SEED_DEMO_DATA`: `true` or `false`. Unset seeds the demo integrators and merchants only without `DATABASE_URL`. See [docs/operator-guide.md](docs/operator-guide.md) to add real pilot users.
-- API `INTEGRATOR_API_KEYS`: integrator id and raw API key (at least 24 characters), e.g. `int_wallet:<key>,int_payments:<key>`. Keys are hashed at startup. The integrator must be stored: with `DATABASE_URL`, `int_wallet` and the other demo ids exist only with `SEED_DEMO_DATA=true`. The same applies to the merchant ids in `MERCHANT_*`. A missing one is named in a startup warning.
-- API `MERCHANT_ACCOUNTS`: merchant id and the Stellar public key it signs SEP-10 challenges with, e.g. `mer_andes:G...,mer_rio:G...,mer_azteca:G...`.
-- API `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY` (optional, set together): enable `POST /v1/merchants/auth/privy`, which verifies a Privy access token (ES256, issuer and audience pinned) and returns the same merchant JWT as SEP-10. Use the app's public verification key, never the Privy app secret. `MERCHANT_PRIVY_USERS` links merchants to Privy users as `<merchantId>:<did:privy:...>` pairs.
-- API `MERCHANT_SOLANA_ACCOUNTS`: `<merchantId>:<base58 public key>` pairs allowed to sign in with a Solana wallet message (`GET /v1/merchants/auth/solana/challenge`, `POST /v1/merchants/auth/solana/token`). The challenge is single use, expires in 5 minutes and is bound to the account, the home domain and `solana:devnet`. No third party is involved. Set `HOME_DOMAIN` to the host of the web app that shows the sign-in button: the wallet compares it with the page it is signing for and warns when they differ.
-- API `LOCK_TIMEOUT_SECS`: seconds after which an order whose escrow was not locked expires, from 60 to 604800 (default `300`).
-- API `PAYMENT_TIMEOUT_SECS` and `CONFIRMATION_TIMEOUT_SECS`: escrow timeouts of new orders in seconds, from 60 to 604800 (defaults `300` and `900`). The first is the time to pay the fiat after the lock, the second the time to confirm it after it was marked as paid.
-- API `TRUST_PROXY`: number of reverse proxies in front of the API (default `0`). Rate limits (demo routes 30/min, `/v1/merchants/auth/*` 60/min, per client address) use the socket address, or with a value above 0 the Nth entry from the right of `X-Forwarded-For`. Set the real number: with `0` behind a proxy every client shares one bucket, and a value larger than the real one lets clients pick their own.
-- Web `PUBLIC_API_URL`: API base URL, inlined at build time (default `http://localhost:8787`). Set it in the environment or in `apps/web/.env`.
+Settings and their formats: [docs/configuration.md](docs/configuration.md).
 
 The web is a static Astro site; only the quote demo and the merchant dashboard ship JavaScript (Preact islands). The landing quote demo calls the API's public demo endpoints (`GET /v1/demo/corridors`, `POST /v1/demo/quote`), which are unauthenticated and rate limited per IP, so the web holds no integrator key. If the API is unreachable, the demo falls back to local demo pricing.
 
@@ -306,6 +314,7 @@ Integrators, merchants and offers in the current code are demo data on testnet. 
 - [Architecture](docs/architecture.md)
 - [Order lifecycle](docs/order-lifecycle.md)
 - [Escrow specification](docs/escrow-spec.md)
+- [Configuration](docs/configuration.md)
 - [Testnet pilot deployment](docs/deployment.md)
 - [Solana tooling research](docs/solana-research.md)
 - [CoinGecko hackathon submission](docs/hackathon/coingecko-long-tail.md)
