@@ -32,7 +32,13 @@ import {
   type AuthConfig,
 } from './auth.js';
 import { ApiError, notFound, onError, parseBody } from './errors.js';
-import { EVENT_TYPES, applyEvent, integratorView, merchantView } from './lifecycle.js';
+import {
+  EVENT_TYPES,
+  applyEvent,
+  fiatPayerKind,
+  integratorView,
+  merchantView,
+} from './lifecycle.js';
 import {
   buildSchema,
   createOrderTransactions,
@@ -131,6 +137,7 @@ const orderSchema = z.strictObject({
 const EXPIRED_QUOTE_RETENTION_MS = 60 * 60_000;
 
 const eventSchema = z.object({ type: z.enum(EVENT_TYPES) });
+const cancellationAnswerSchema = z.strictObject({ confirm: z.boolean() });
 
 /** What the API stores at startup: the configured keys and account links over the demo parties. */
 export const seedOf = (
@@ -296,6 +303,97 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     now: config.now,
     findOrder,
   });
+
+  const orderView = (actor: Actor, order: Order) =>
+    actor.kind === 'integrator' ? integratorView(order) : merchantView(order);
+
+  /**
+   * Before the lock either party cancels directly. Once locked, a request is stored on the order without changing
+   * its status; the fiat payer answers it separately.
+   */
+  async function requestCancellation(id: string, actor: Actor): Promise<Order> {
+    const listed = await findOrder(persistence, id, actor);
+    if (listed.status === 'created') return transition(id, 'cancelled', actor);
+    if (listed.status !== 'escrow_locked')
+      throw new ApiError(
+        409,
+        'invalid_transition',
+        `Cannot request a cancellation of an order that is ${listed.status}`,
+      );
+    return persistence.transaction(async (repos) => {
+      const order = await findOrder(repos, id, actor);
+      if (order.status !== 'escrow_locked')
+        throw new ApiError(
+          409,
+          'invalid_transition',
+          `Cannot request a cancellation of an order that is ${order.status}`,
+        );
+      if (order.cancellationRequest) return order;
+      const at = new Date(config.now()).toISOString();
+      const next: Order = {
+        ...order,
+        cancellationRequest: { requestedBy: actor.kind, requestedAt: at },
+        updatedAt: at,
+      };
+      await repos.orders.save(next);
+      return next;
+    });
+  }
+
+  /**
+   * The fiat payer answers a pending cancellation request. A rejection closes it. Where the API settles on-chain,
+   * accepting returns the recipient's cancel transaction to sign; otherwise it cancels the order directly.
+   */
+  async function answerCancellation(
+    id: string,
+    actor: Actor,
+    confirm: boolean,
+  ): Promise<{ order: Order } | { transaction: Awaited<ReturnType<typeof transactions.build>> }> {
+    const listed = await findOrder(persistence, id, actor);
+    if (actor.kind !== fiatPayerKind(listed.side))
+      throw new ApiError(
+        403,
+        'forbidden_actor',
+        'Only the fiat payer can answer a cancellation request',
+      );
+    if (listed.status !== 'escrow_locked')
+      throw new ApiError(
+        409,
+        'invalid_transition',
+        `Cannot answer a cancellation request of an order that is ${listed.status}`,
+      );
+    if (!listed.cancellationRequest)
+      throw new ApiError(
+        409,
+        'no_cancellation_request',
+        'This order has no pending cancellation request',
+      );
+    if (confirm && settlesOnChain(config.chainRegistry, listed.chain)) {
+      const transaction = await transactions.build(id, actor, { action: 'cancel' });
+      return { transaction };
+    }
+    const order = await persistence.transaction(async (repos) => {
+      const current = await findOrder(repos, id, actor);
+      if (current.status !== 'escrow_locked')
+        throw new ApiError(
+          409,
+          'invalid_transition',
+          `Cannot answer a cancellation request of an order that is ${current.status}`,
+        );
+      if (!current.cancellationRequest)
+        throw new ApiError(
+          409,
+          'no_cancellation_request',
+          'This order has no pending cancellation request',
+        );
+      if (confirm) return applyEvent(repos, current, 'cancelled', actor, config.now());
+      const { cancellationRequest: _cancellationRequest, ...rest } = current;
+      const next: Order = { ...rest, updatedAt: new Date(config.now()).toISOString() };
+      await repos.orders.save(next);
+      return next;
+    });
+    return { order };
+  }
 
   async function saveQuote(quote: StoredQuote) {
     await persistence.quotes.deleteExpired(
@@ -530,14 +628,29 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         order: integratorView(await findOrder(persistence, c.req.param('id'), c.get('actor'))),
       }),
     )
-    .post('/orders/:id/cancel', requireIntegrator, async (c) => {
-      const order = await transition(c.req.param('id'), 'cancelled', c.get('actor'));
-      return c.json({ order: integratorView(order) });
+    .post('/orders/:id/cancel', requireActor, async (c) => {
+      const actor = c.get('actor');
+      const order = await transition(c.req.param('id'), 'cancelled', actor);
+      return c.json({ order: orderView(actor, order) });
     })
     .get('/balance', requireIntegrator, async (c) => {
       const { id } = integratorOf(c.get('actor'));
       // One snapshot: a release between the reads would overstate the available balance.
       return c.json(await persistence.snapshot((repos) => balanceOf(repos, id)));
+    })
+
+    // ---- Cancellation requests (integrator key or merchant JWT) ----------
+    .post('/orders/:id/cancel-request', requireActor, async (c) => {
+      const actor = c.get('actor');
+      const order = await requestCancellation(c.req.param('id'), actor);
+      return c.json({ order: orderView(actor, order) });
+    })
+    .post('/orders/:id/cancel-request/answer', requireActor, async (c) => {
+      const actor = c.get('actor');
+      const { confirm } = await parseBody(c, cancellationAnswerSchema);
+      const result = await answerCancellation(c.req.param('id'), actor, confirm);
+      if ('transaction' in result) return c.json({ transaction: result.transaction }, 201);
+      return c.json({ order: orderView(actor, result.order) });
     })
 
     // ---- Order transactions (integrator key or merchant JWT) -------------
@@ -561,9 +674,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const actor = c.get('actor');
       const { type } = await parseBody(c, eventSchema);
       const order = await transition(c.req.param('id'), type, actor);
-      return c.json({
-        order: actor.kind === 'integrator' ? integratorView(order) : merchantView(order),
-      });
+      return c.json({ order: orderView(actor, order) });
     })
 
     // ---- Merchant endpoints (SEP-10 JWT) ---------------------------------

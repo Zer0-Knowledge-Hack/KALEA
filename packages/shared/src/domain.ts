@@ -294,6 +294,14 @@ export const isOrderKindAllowed = (side: Side, kind: OrderKind): boolean =>
   kind === 'transfer' || side === 'sell';
 
 /** Amounts and chain are fixed at creation and never change afterwards. */
+/** An open request from either party to cancel a locked order; the fiat payer has to answer it. */
+export interface CancellationRequest {
+  /** The party that asked to cancel. */
+  requestedBy: 'integrator' | 'merchant';
+  /** ISO 8601. */
+  requestedAt: string;
+}
+
 export interface Order {
   id: string;
   /** Quote the order was created from: its price and amounts are the order's. A quote creates one order. */
@@ -336,6 +344,8 @@ export interface Order {
   escrowId: string | null;
   /** An escrow with this order's reference that the order does not accept: other terms, or locked after it closed. Internal. */
   rejectedEscrowId?: string;
+  /** A pending cancellation request while the order is locked; absent once answered, paid or closed. */
+  cancellationRequest?: CancellationRequest;
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;

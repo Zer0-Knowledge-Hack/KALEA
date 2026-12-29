@@ -57,6 +57,21 @@ const ACTORS: Record<Side, Record<EventType, ActorKind[]>> = {
 /** Prefix of the escrow ids of the API simulation, which exist on no network. */
 export const SIMULATED_ESCROW = 'sim_escrow_';
 
+/** The party that pays the fiat (the escrow recipient): the integrator on a buy, the merchant on a sell. */
+export const fiatPayerKind = (side: Side): ActorKind =>
+  side === 'buy' ? 'integrator' : 'merchant';
+
+/** Who may drive `to` from the order's current status. */
+function mayApply(order: Order, to: OrderStatus & EventType, actor: Actor): boolean {
+  if (to === 'cancelled') {
+    // Before the lock either party can cancel; while locked only the fiat payer can.
+    if (order.status === 'created' || order.status === 'cancelled') return true;
+    if (order.status === 'escrow_locked') return actor.kind === fiatPayerKind(order.side);
+    return false;
+  }
+  return ACTORS[order.side][to].includes(actor.kind);
+}
+
 /** Must run inside a unit of work that also read `order`. */
 export async function applyEvent(
   repos: Repositories,
@@ -65,7 +80,7 @@ export async function applyEvent(
   actor: Actor,
   now: number,
 ): Promise<Order> {
-  const allowed = ACTORS[order.side][to].includes(actor.kind);
+  const allowed = mayApply(order, to, actor);
   // Idempotent retry: repeating the transition that produced the current status returns it unchanged.
   if (order.status === to && allowed) return order;
   if (!canTransition(order.status, to))
@@ -116,7 +131,9 @@ export async function applyTransition(
   if (!canTransition(order.status, to) || (to === 'escrow_locked') !== (lock !== undefined))
     throw new Error(`Order ${order.id} cannot move from ${order.status} to ${to}`);
   const at = new Date(now).toISOString();
-  const next: Order = { ...order, ...lock, status: to, updatedAt: at };
+  // A status change answers or closes any pending cancellation request.
+  const { cancellationRequest: _cancellationRequest, ...orderWithoutRequest } = order;
+  const next: Order = { ...orderWithoutRequest, ...lock, status: to, updatedAt: at };
   if (to === 'released') {
     const { integratorFeeUsdc, merchantRewardUsdc, insuranceUsdc } = order.breakdown;
     const integrator = (await repos.integrators.get(order.integratorId))!;

@@ -81,6 +81,8 @@ export const docsEs: DocsDictionary = {
     action: 'Lo que va a firmar el dueño de la acción.',
     evidence:
       'Hash SHA-256 del comprobante de pago, en hexadecimal en minúsculas. Solo para `mark_paid`.',
+    confirm:
+      '`true` para confirmar que no se envió el pago y cancelar; `false` para rechazar y cerrar la solicitud.',
     transactionId: 'El `id` de la transacción que construyó la API.',
     signedPayload: 'Lo que devolvió la wallet después de firmar el `payload`.',
     id: 'Id de la orden devuelto al crearla, por ejemplo `ord_…`.',
@@ -147,7 +149,17 @@ export const docsEs: DocsDictionary = {
     cancelOrder: {
       summary: 'Cancelar una orden',
       purpose:
-        'Atajo para la transición `cancelled` en nombre del integrador. Solo es válida mientras el ciclo de vida lo permita.',
+        'Cancela directamente una orden `created`, por cualquiera de las partes. Una vez que la orden está `escrow_locked`, el pagador del fiat usa la transacción o el flujo de solicitud de cancelación.',
+    },
+    requestCancellation: {
+      summary: 'Solicitar una cancelación',
+      purpose:
+        'Antes del bloqueo, cancela directamente una orden `created`, por cualquiera de las partes. Una vez `escrow_locked`, guarda una `cancellationRequest` pendiente en la orden para que ambas partes la vean, sin cambiar el estado ni mover fondos.',
+    },
+    answerCancellation: {
+      summary: 'Responder una solicitud de cancelación',
+      purpose:
+        'El pagador del fiat responde una solicitud pendiente. Con `confirm: false` se cierra y la orden continúa. Con `confirm: true`, una simulación cancela la orden; donde la API liquida on-chain, devuelve la transacción de cancelación del receptor para firmarla y enviarla.',
     },
     balance: {
       summary: 'Consultar tu saldo',
@@ -233,6 +245,8 @@ export const docsEs: DocsDictionary = {
       'El contenido firmado no es lo que construyó la API, o la firma no es válida.',
     transaction_failed: 'La red la rechazó y nada cambió. Solicita una nueva.',
     invalid_transition: 'La orden no puede pasar de su estado actual al solicitado.',
+    no_cancellation_request:
+      'La orden no tiene una solicitud de cancelación pendiente para responder.',
     no_merchant_capacity: 'Ningún merchant atiende ese país y riel con capacidad libre suficiente.',
     rate_limited:
       'Demasiadas solicitudes desde esta IP. Espera los segundos indicados en el encabezado `Retry-After`.',

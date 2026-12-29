@@ -81,6 +81,8 @@ export const docsEn = {
   params: {
     action: 'What the owner is going to sign.',
     evidence: 'SHA-256 hash of the payment receipt, in lowercase hex. Only for `mark_paid`.',
+    confirm:
+      '`true` to confirm that no payment was sent and cancel; `false` to decline and close the request.',
     transactionId: 'The `id` of the transaction the API built.',
     signedPayload: 'What the wallet returned after signing the `payload`.',
     id: 'Order id returned when the order was created, for example `ord_…`.',
@@ -147,7 +149,17 @@ export const docsEn = {
     cancelOrder: {
       summary: 'Cancel an order',
       purpose:
-        'Shortcut for the `cancelled` transition on behalf of the integrator. It is only valid while the lifecycle allows it.',
+        'Cancels a `created` order directly, by either party. Once the order is `escrow_locked`, the fiat payer uses the transaction or cancellation request flow instead.',
+    },
+    requestCancellation: {
+      summary: 'Request a cancellation',
+      purpose:
+        'Before the lock, cancels a `created` order directly, by either party. Once `escrow_locked`, stores a pending `cancellationRequest` on the order for both parties to see without changing its status or moving funds.',
+    },
+    answerCancellation: {
+      summary: 'Answer a cancellation request',
+      purpose:
+        'The fiat payer answers a pending cancellation request. `confirm: false` closes it and the order continues. With `confirm: true`, a simulation cancels the order; where the API settles on-chain, it returns the recipient’s cancel transaction to sign and submit.',
     },
     balance: {
       summary: 'Read your balance',
@@ -233,6 +245,7 @@ export const docsEn = {
       'The signed payload is not what the API built, or its signature is not valid.',
     transaction_failed: 'The network rejected it and nothing changed. Request a new one.',
     invalid_transition: 'The order cannot move from its current status to the requested one.',
+    no_cancellation_request: 'The order has no pending cancellation request to answer.',
     no_merchant_capacity: 'No merchant serves that country and rail with enough free capacity.',
     rate_limited:
       'Too many requests from this IP. Wait for the number of seconds in the `Retry-After` header.',

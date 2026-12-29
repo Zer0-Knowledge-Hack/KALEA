@@ -50,6 +50,15 @@ const cancelled = (() => {
   return { status: 200, body: b };
 })();
 
+const cancellationRequested = (() => {
+  const b = JSON.parse(JSON.stringify(s('eventEscrowLocked').body));
+  b.order.cancellationRequest = {
+    requestedBy: 'merchant',
+    requestedAt: '2026-11-08T12:00:30.000Z',
+  };
+  return { status: 200, body: b };
+})();
+
 export const ENDPOINTS: Endpoint[] = [
   {
     id: 'health',
@@ -193,18 +202,64 @@ export const ENDPOINTS: Endpoint[] = [
   },
   {
     id: 'cancelOrder',
-    group: 'integrator',
+    group: 'lifecycle',
     method: 'POST',
     path: '/v1/orders/{id}/cancel',
-    auth: 'apiKey',
+    auth: 'actor',
     pathParams: orderId,
     response: cancelled,
     statuses: [
       { code: 200 },
-      { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
+      { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
       { code: 403, errors: ['forbidden_actor'] },
       { code: 404, errors: ['order_not_found'] },
       { code: 409, errors: ['invalid_transition', 'settled_on_chain', 'lock_in_flight'] },
+      { code: 503, errors: ['network_unavailable'] },
+    ],
+  },
+  {
+    id: 'requestCancellation',
+    group: 'lifecycle',
+    method: 'POST',
+    path: '/v1/orders/{id}/cancel-request',
+    auth: 'actor',
+    pathParams: orderId,
+    response: cancellationRequested,
+    statuses: [
+      { code: 200 },
+      { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
+      { code: 403, errors: ['forbidden_actor'] },
+      { code: 404, errors: ['order_not_found'] },
+      { code: 409, errors: ['invalid_transition', 'lock_in_flight'] },
+      { code: 503, errors: ['network_unavailable'] },
+    ],
+  },
+  {
+    id: 'answerCancellation',
+    group: 'lifecycle',
+    method: 'POST',
+    path: '/v1/orders/{id}/cancel-request/answer',
+    auth: 'actor',
+    pathParams: orderId,
+    body: [{ name: 'confirm', type: 'boolean', required: true }],
+    request: { confirm: true },
+    response: cancelled,
+    statuses: [
+      { code: 200 },
+      { code: 201 },
+      { code: 400, errors: ['invalid_json', 'invalid_request'] },
+      { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
+      { code: 403, errors: ['forbidden_actor'] },
+      { code: 404, errors: ['order_not_found'] },
+      {
+        code: 409,
+        errors: [
+          'invalid_transition',
+          'no_cancellation_request',
+          'settlement_unavailable',
+          'action_refused',
+        ],
+      },
       { code: 503, errors: ['network_unavailable'] },
     ],
   },
@@ -404,6 +459,7 @@ export const ERROR_CODES: { code: string; status: number }[] = [
   { code: 'quote_not_found', status: 404 },
   { code: 'not_found', status: 404 },
   { code: 'invalid_transition', status: 409 },
+  { code: 'no_cancellation_request', status: 409 },
   { code: 'no_merchant_capacity', status: 409 },
   { code: 'quote_expired', status: 409 },
   { code: 'quote_already_used', status: 409 },

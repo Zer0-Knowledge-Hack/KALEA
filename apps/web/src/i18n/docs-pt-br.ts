@@ -81,6 +81,8 @@ export const docsPtBr: DocsDictionary = {
     action: 'O que o dono da ação vai assinar.',
     evidence:
       'Hash SHA-256 do comprovante de pagamento, em hexadecimal minúsculo. Só para `mark_paid`.',
+    confirm:
+      '`true` para confirmar que o pagamento não foi enviado e cancelar; `false` para recusar e fechar a solicitação.',
     transactionId: 'O `id` da transação que a API construiu.',
     signedPayload: 'O que a carteira devolveu depois de assinar o `payload`.',
     id: 'Id da ordem devolvido na criação, por exemplo `ord_…`.',
@@ -147,7 +149,17 @@ export const docsPtBr: DocsDictionary = {
     cancelOrder: {
       summary: 'Cancelar uma ordem',
       purpose:
-        'Atalho para a transição `cancelled` em nome do integrador. Só é válida enquanto o ciclo de vida permitir.',
+        'Cancela diretamente uma ordem `created`, por qualquer uma das partes. Depois que a ordem está `escrow_locked`, o pagador do fiat usa a transação ou o fluxo de solicitação de cancelamento.',
+    },
+    requestCancellation: {
+      summary: 'Solicitar um cancelamento',
+      purpose:
+        'Antes do bloqueio, cancela diretamente uma ordem `created`, por qualquer uma das partes. Depois de `escrow_locked`, guarda uma `cancellationRequest` pendente na ordem para ambas as partes verem, sem alterar o status nem mover fundos.',
+    },
+    answerCancellation: {
+      summary: 'Responder a uma solicitação de cancelamento',
+      purpose:
+        'O pagador do fiat responde a uma solicitação pendente. Com `confirm: false` ela é fechada e a ordem continua. Com `confirm: true`, uma simulação cancela a ordem; onde a API liquida on-chain, devolve a transação de cancelamento do recebedor para assinar e enviar.',
     },
     balance: {
       summary: 'Consultar seu saldo',
@@ -233,6 +245,8 @@ export const docsPtBr: DocsDictionary = {
       'O conteúdo assinado não é o que a API construiu, ou a assinatura não é válida.',
     transaction_failed: 'A rede a rejeitou e nada mudou. Solicite uma nova.',
     invalid_transition: 'A ordem não pode passar do status atual para o solicitado.',
+    no_cancellation_request:
+      'A ordem não tem uma solicitação de cancelamento pendente para responder.',
     no_merchant_capacity:
       'Nenhum merchant atende esse país e trilho com capacidade livre suficiente.',
     rate_limited:
