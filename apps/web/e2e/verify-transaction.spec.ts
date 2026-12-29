@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { Asset, Keypair } from '@stellar/stellar-sdk';
+import { Asset, Keypair, xdr } from '@stellar/stellar-sdk';
 import { expect, test } from '@playwright/test';
 import {
   depositCall,
@@ -55,6 +55,23 @@ const lockWith = (change: Partial<LockTerms>) =>
 
 const release = releaseCall(ESCROW_CONTRACT_ID, 7n);
 const lock = callsOf(order, 'lock').call;
+
+/** An honest lock with a string where the contract takes the address of the arbiter. */
+function lockWithArbiterText(): string {
+  const [params] = lock.args;
+  if (params?.type !== 'scvMap') throw new Error('a lock takes a map');
+  const changed = params.map!.map((entry) =>
+    String(entry.key.value) === 'arbiter'
+      ? new xdr.ScMapEntry({ key: entry.key, val: xdr.ScVal.scvString('arbiter') })
+      : entry,
+  );
+  return signedByMerchant({ ...lock, args: [xdr.ScVal.scvMap(changed)] }, [deposit()]);
+}
+
+function markPaidWithoutHash(): SigningRequest {
+  const { evidence: _evidence, ...rest } = request('mark_paid');
+  return rest;
+}
 
 const refusals: [string, RegExp, SigningRequest][] = [
   [
@@ -182,6 +199,26 @@ const refusals: [string, RegExp, SigningRequest][] = [
     /other calls/,
     request('lock', signedByMerchant(lock, [{ ...deposit(), method: 'approve' }])),
   ],
+  [
+    'a host function that is not a contract call',
+    /escrow contract/,
+    request(
+      'release',
+      new xdr.InvokeHostFunctionOp({
+        hostFunction: xdr.HostFunction.hostFunctionTypeUploadContractWasm(Buffer.from('wasm')),
+        auth: [],
+      }).toXDR('base64'),
+    ),
+  ],
+  [
+    'a lock without an account to receive the USDC',
+    /receive the USDC/,
+    request('lock', honestPayload(order, 'lock'), {
+      order: makeOrder({ endUserAccount: undefined }),
+    }),
+  ],
+  ['a lock whose arbiter is not an address', /arguments/, request('lock', lockWithArbiterText())],
+  ['a mark_paid without a receipt hash', /receipt hash/, markPaidWithoutHash()],
 ];
 
 function units(amount: number) {
