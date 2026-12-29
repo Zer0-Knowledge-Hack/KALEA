@@ -216,6 +216,7 @@ export const ptBr: Dictionary = {
     sourceLive: 'Cotação ao vivo · API de demonstração em testnet',
     sourceDemo: 'Preços de demonstração · valores ilustrativos',
     rateRefLive: 'Referência de preço médio de mercado da CoinGecko',
+    rateRefYadio: 'Referência de mercado livre do Yadio',
     rateUpdated: ', atualizada às {time}',
     rateRefDemo: 'Taxa de referência de demonstração; não é um dado de mercado ao vivo',
     poweredBy: 'Com tecnologia',
@@ -295,7 +296,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Quais países são atendidos?',
-          a: 'Bolívia, Brasil, Peru e México têm preços de demonstração em testnet. Argentina, Colômbia, Chile e Equador estão planejados.',
+          a: 'Bolívia, Brasil, Peru e México têm cotações de teste baseadas em taxas de referência ao vivo. Argentina, Colômbia, Chile e Equador estão planejados.',
         },
         {
           q: 'A Kalea guarda o dinheiro dos meus usuários?',
@@ -303,7 +304,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Posso usar a Kalea com fundos reais hoje?',
-          a: 'Ainda não. A Kalea roda em testnet com preços de demonstração. Os requisitos de licenciamento serão avaliados país a país antes de operar com fundos reais.',
+          a: 'Ainda não. A Kalea roda em testnet com cotações de teste. Os requisitos de licenciamento serão avaliados país a país antes de operar com fundos reais.',
         },
       ],
     },

@@ -293,6 +293,9 @@ export type OrderKind = 'transfer' | 'qr_payment';
 export const isOrderKindAllowed = (side: Side, kind: OrderKind): boolean =>
   kind === 'transfer' || side === 'sell';
 
+/** Where a reference rate came from: a live source, or the demo values. */
+export type RateSourceName = 'coingecko' | 'yadio' | 'demo';
+
 /** Amounts and chain are fixed at creation and never change afterwards. */
 export interface Order {
   id: string;
@@ -322,7 +325,7 @@ export interface Order {
   usdcAmount: number;
   rate: number;
   /** Where the mid-market reference rate came from when the order was priced. */
-  rateSource?: 'coingecko' | 'demo';
+  rateSource?: RateSourceName;
   /** ISO 8601 time of that reference rate. */
   rateAsOf?: string;
   breakdown: QuoteBreakdown;
@@ -357,9 +360,9 @@ const demoPricing = (country: Country, midRate: number): CorridorPricing => ({
 });
 
 export const DEMO_CORRIDOR_PRICING: CorridorPricing[] = [
-  demoPricing('BO', 9.6),
+  demoPricing('BO', 11.87),
   demoPricing('BR', 5.4),
-  demoPricing('PE', 3.75),
+  demoPricing('PE', 3.5),
   demoPricing('MX', 18.5),
 ];
 

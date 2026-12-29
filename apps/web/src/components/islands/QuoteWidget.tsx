@@ -58,6 +58,16 @@ async function fetchQuote(
   }
 }
 
+/** The credit each live source asks for next to its rates. */
+const RATE_CREDITS = {
+  coingecko: {
+    text: 'rateRefLive',
+    link: 'Powered by CoinGecko',
+    href: 'https://www.coingecko.com/en/api',
+  },
+  yadio: { text: 'rateRefYadio', link: 'yadio.io', href: 'https://yadio.io' },
+} as const;
+
 /** Local time of the reference rate, or null when the API sent no valid time (never guess freshness). */
 function rateTime(asOf: string | undefined, intl: string): string | null {
   const at = asOf ? new Date(asOf) : null;
@@ -200,6 +210,8 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
   const decimals = corridor?.fiatDecimals ?? 2;
   const shown = quote && quote.country === corridor?.country ? quote : null;
   const asOfTime = shown ? rateTime(shown.rateAsOf, intl) : null;
+  const rateSource = shown?.rateSource ?? 'demo';
+  const credit = rateSource === 'demo' ? undefined : RATE_CREDITS[rateSource];
 
   // White-label look: neutral surfaces, soft rounded fields and an Ocean result card, so integrators can re-theme it.
   // Kalea's only mark inside the widget is the "Powered by Kalea" footer in the muted text color.
@@ -326,12 +338,15 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
                   )}
                 </Stack>
               </dd>
-              {/* Where the reference rate behind the all-in price came from (CoinGecko or demo values).
+              {/* Where the reference rate behind the all-in price came from (a live source or demo values).
                   The line always takes its space, so the card does not grow when the quote loads. */}
               <dd class="basis-full text-sm text-white/75">
                 <Stack
                   reserve={[
-                    `${t.rateRefLive}${fill(t.rateUpdated, { time: '12:00 PM GMT-4' })} · Powered by CoinGecko`,
+                    ...Object.values(RATE_CREDITS).map(
+                      ({ text, link }) =>
+                        `${t[text]}${fill(t.rateUpdated, { time: '12:00 PM GMT-4' })} · ${link}`,
+                    ),
                     t.rateRefDemo,
                   ]}
                   shownProps={
@@ -339,17 +354,17 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
                   }
                 >
                   {shown?.rateSource &&
-                    (shown.rateSource === 'coingecko' ? (
+                    (credit ? (
                       <>
-                        {t.rateRefLive}
+                        {t[credit.text]}
                         {asOfTime ? fill(t.rateUpdated, { time: asOfTime }) : ''} ·{' '}
                         <a
-                          href="https://www.coingecko.com/en/api"
+                          href={credit.href}
                           target="_blank"
                           rel="noopener noreferrer"
                           class="underline underline-offset-2 hover:text-white"
                         >
-                          Powered by CoinGecko
+                          {credit.link}
                         </a>
                       </>
                     ) : (
