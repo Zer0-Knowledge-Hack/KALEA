@@ -145,7 +145,7 @@ This starts the Kalea API on your computer, with its state in memory, and takes 
 
 The Pix payment is simulated here too, and the command plays the merchant and the user: the API does not build or send their transactions yet (see [Limits](#limits)).
 
-This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), whose status is still `Proposed`.
+This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), which is `Accepted`.
 
 ### Check an order
 
