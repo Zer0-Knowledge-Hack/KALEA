@@ -34,6 +34,7 @@ The ["Build Your Bridge" record](stellar-build-your-bridge.md) already covers th
 | Testnet deployments | A quote and flow script ([#121](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/121)), the deployment of 25 December ([#129](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/129)) and the current one of 26 December ([#147](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/147)) |
 | Stellar adapter | Reads escrows and watches their events from a saved position ([#135](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/135)). Builds, authorizes and sends `lock`, `mark_paid` and `release`, paid by a sponsor account; the owner signs only the Soroban authorization ([#160](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/160)) |
 | One-command demo | `pnpm demo:stellar` runs a whole buy order on testnet with throwaway accounts ([#161](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/161)) |
+| The same order through the API | `pnpm demo:stellar:api` creates the order through `/v1` and settles it on testnet. Only the escrow events move the order ([#168](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/168)) |
 | Orders and quotes | The escrow's minimum of 1 USDC applies to quotes ([#93](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/93)), and an order keeps the price and amounts of its quote ([#94](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/94)) |
 | Orders on-chain | An order records its two on-chain accounts and its escrow timeouts, the adapter checks that an account can receive USDC, and escrow events can be applied to an order after a check against the network. The hosted API does not run the USDC check yet ([#136](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/136)) |
 | Missed events | One pass compares every open order with its escrow and applies the transitions that the events did not deliver ([#152](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/152)) |
@@ -77,7 +78,7 @@ All their transactions, the WASM hash and the earlier deployments are in [testne
 
 - Testnet only, and not audited.
 - Fiat payments are simulated.
-- The API follows the events of the escrow but does not build or send its transactions yet, so its own lifecycle endpoints are still a simulation ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)). `pnpm demo:stellar` calls the contract directly.
+- The API follows the events of the escrow but does not build or send its transactions yet, so its own lifecycle endpoints are still a simulation ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)). `pnpm demo:stellar` calls the contract directly; in `pnpm demo:stellar:api` the command plays the merchant and the user, and the API follows the order from the events.
 - Bolivia and Peru use demo reference rates.
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 - The arbiter and the admin are single test accounts, not the multisigs that the specification requires.

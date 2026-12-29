@@ -1,6 +1,7 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { parseCommand, quoteBuy, withoutSeeds } from './buy';
+import { parseCommand, quoteBuy } from './buy';
+import { usdc, withoutSeeds } from './testnet';
 
 describe('demo:stellar arguments', () => {
   it('buys 3 USDC on the deployed escrow by default', () => {
@@ -31,6 +32,15 @@ describe('demo:stellar price', () => {
       merchantRewardUsdc: 0.045,
       insuranceUsdc: 0.003,
     });
+  });
+
+  it.each([
+    [30_480_000n, '3.048'],
+    [100_000_000n, '10'],
+    [1n, '0.0000001'],
+    [0n, '0'],
+  ])('prints %d base units as %s USDC', (units, text) => {
+    expect(usdc(units)).toBe(text);
   });
 
   it('never prints a secret seed', () => {
