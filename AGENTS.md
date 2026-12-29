@@ -94,7 +94,7 @@ The repository enforces a structured three-tier testing strategy:
   pnpm test:e2e            # Runs Playwright E2E suite locally against dev server
   ```
 
-  *(Note: E2E is currently a local verification tier before opening web-affecting PRs).*
+  *(Runs in CI via [`.github/workflows/e2e-web.yml`](.github/workflows/e2e-web.yml) on pull requests and pushes to `main` touching `apps/web/**`, `packages/shared/**`, `package.json`, `pnpm-lock.yaml`, or the workflow itself. Fails on flaky tests and uploads the Playwright report and traces as an artifact on failure.)*
 
 ### 4.4 All checks combined
 
@@ -124,7 +124,7 @@ For non-code tasks (documentation, security policies, brand assets, CI configura
    - PR descriptions must use `.github/pull_request_template.md` with the verification evidence section completed (test outputs or marked N/A).
    - **At least 1 review approval from someone other than the author** is required before merge.
    - Merges go through the merge queue (squash). It tests each PR on top of `main`, so do not update a branch only to catch up.
-   - All three CI checks (`check`, `contracts`, `scan`) must be green.
+   - All required CI checks (`gate`, `check`, `contracts`, `scan`) must be green.
 4. **Secret hygiene:**
    - **Never commit secrets:** Stellar secret seeds (`S...`), private keys, passwords, or `.env` files.
    - Gitleaks (`.gitleaks.toml`, `.github/workflows/secrets.yml`) verifies every PR and push.

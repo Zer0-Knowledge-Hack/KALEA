@@ -25,6 +25,7 @@
     "STELLAR_NETWORK": "testnet",
     "KALEA_CHAINS": "stellar:testnet",
     "REFLECTOR_NETWORK": "testnet",
+    "YADIO_RATES": "true",
     // contracts/stellar/deployments/testnet.md
     "ESCROW_CONTRACT_ID": "CCR73MFQ7LAKWAGYZZAD3L72XZSODDOTI7AB6YV7BMTOCMVAQO5434OH",
     "WEB_ORIGIN": "https://getkalea.pages.dev",

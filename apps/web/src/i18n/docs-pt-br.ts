@@ -241,7 +241,7 @@ export const docsPtBr: DocsDictionary = {
           items: [
             'Cotações e alocação de ordens',
             'Ciclo de vida da ordem e tarifas',
-            'Taxas de referência da CoinGecko',
+            'Taxas de referência da CoinGecko e do Yadio',
           ],
         },
         {
@@ -371,7 +371,7 @@ export const docsPtBr: DocsDictionary = {
           'Uma cotação parte de uma taxa de referência de mercado em moeda local por USDC. Na compra, a taxa all-in é a de referência mais uma margem; na venda, é a de referência menos um desconto. Os preços demo usam 200 e 150 pontos-base.',
           'O spread financia duas coisas dentro da ordem: a recompensa do merchant (150 pontos-base do valor em USDC do usuário final) e a contribuição ao fundo de seguro (10 pontos-base). Sua tarifa é separada e sai do seu saldo pré-financiado.',
           'O arredondamento nunca deixa o escrow a menos: o lado variável da conversão é arredondado contra o usuário final em no máximo uma unidade, e a tarifa, a recompensa e o seguro são arredondados para baixo. O USDC usa 7 casas decimais.',
-          'A taxa de referência vem de uma porta. Com uma chave da CoinGecko configurada, Brasil e México são cotados com taxas ao vivo; Bolívia e Peru sempre usam a taxa demo porque a CoinGecko não é consultada para essas moedas. Se uma taxa ao vivo estiver vencida, rejeitada ou indisponível, cotações de integradores respondem 503 em vez de usar um valor desatualizado.',
+          'A taxa de referência vem de uma porta. Cada moeda tem sua própria fonte: CoinGecko para Brasil e México, e Yadio, que acompanha o mercado livre, para Bolívia e Peru. Sem sua fonte configurada, um país usa a taxa demo. Se uma taxa ao vivo estiver vencida, rejeitada ou indisponível, cotações de integradores respondem 503 em vez de usar um valor desatualizado.',
           'Uma cotação traz `expiresAt`, cinco minutos à frente. A cotação é armazenada com seu `id` e, até expirar, permite criar uma ordem exatamente a esse preço, mesmo que a taxa de referência mude nesse meio tempo.',
         ],
       },
@@ -769,7 +769,7 @@ export const docsPtBr: DocsDictionary = {
         title: 'Camada de API e lógica de domínio',
         p: [
           'A API é uma aplicação Hono criada por `createApp`, o que torna os testes determinísticos ao injetar o relógio, os limites e a fonte de taxas. As rotas validam com Zod e delegam ao pacote de domínio compartilhado. O único lugar em que uma ordem muda de status é `applyEvent`, que sempre consulta `canTransition()` antes.',
-          'A taxa de referência é uma porta: um adaptador estático serve as taxas demo e um adaptador da CoinGecko serve as taxas ao vivo, escolhidos uma única vez na raiz de composição.',
+          'A taxa de referência é uma porta: um adaptador estático serve as taxas demo, e os adaptadores da CoinGecko e do Yadio servem as taxas ao vivo, escolhidos uma única vez na raiz de composição.',
         ],
       },
       persistence: {
@@ -902,7 +902,7 @@ export const docsPtBr: DocsDictionary = {
         columns: ['Serviço', 'Papel', 'Status'],
         rows: [
           [
-            'CoinGecko',
+            'CoinGecko e Yadio',
             'Taxas de referência ao vivo para BRL, MXN, ARS, CLP e USD quando há uma chave configurada. Opcional.',
             'implemented',
           ],
@@ -985,7 +985,7 @@ export const docsPtBr: DocsDictionary = {
     coverage: {
       title: 'Cobertura e redes',
       p: [
-        'Há preços demo para quatro corredores. Os outros quatro países estão no catálogo e ainda não têm preços. As taxas ao vivo vêm da CoinGecko apenas quando a API tem uma chave e somente para BRL e MXN.',
+        'Há preços demo para quatro corredores. Os outros quatro países estão no catálogo e ainda não têm preços. As taxas ao vivo vêm da CoinGecko para BRL e MXN e do Yadio para BOB e PEN, quando a API os tem configurados.',
         'Redes de liquidação: um escrow Soroban na testnet da Stellar e um escrow Anchor na devnet da Solana. USDT, as redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) e Tron estão planejados.',
       ],
       columns: ['País', 'Moeda', 'Trilhos', 'Status'],
