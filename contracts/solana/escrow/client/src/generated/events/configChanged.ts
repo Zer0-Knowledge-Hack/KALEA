@@ -40,7 +40,6 @@ export function getConfigChangedEventDiscriminatorBytes(): ReadonlyUint8Array {
 export type ConfigChangedEvent = {
   admin: Address;
   arbiter: Address;
-  operator: Address;
   rewardVault: Address;
   insuranceFund: Address;
   paused: boolean;
@@ -49,7 +48,6 @@ export type ConfigChangedEvent = {
 export type ConfigChangedEventArgs = {
   admin: Address | HasAddress;
   arbiter: Address | HasAddress;
-  operator: Address | HasAddress;
   rewardVault: Address | HasAddress;
   insuranceFund: Address | HasAddress;
   paused: boolean;
@@ -61,7 +59,6 @@ export function getConfigChangedEventEncoder(): FixedSizeEncoder<ConfigChangedEv
     getStructEncoder([
       ['admin', getAddressEncoder()],
       ['arbiter', getAddressEncoder()],
-      ['operator', getAddressEncoder()],
       ['rewardVault', getAddressEncoder()],
       ['insuranceFund', getAddressEncoder()],
       ['paused', getBooleanEncoder()],
@@ -76,7 +73,6 @@ export function getConfigChangedEventDecoder(): FixedSizeDecoder<ConfigChangedEv
     getStructDecoder([
       ['admin', getAddressDecoder()],
       ['arbiter', getAddressDecoder()],
-      ['operator', getAddressDecoder()],
       ['rewardVault', getAddressDecoder()],
       ['insuranceFund', getAddressDecoder()],
       ['paused', getBooleanDecoder()],

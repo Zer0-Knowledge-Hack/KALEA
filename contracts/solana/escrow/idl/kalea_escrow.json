@@ -34,8 +34,8 @@
     {
       "name": "cancel",
       "docs": [
-        "`escrow_locked -> cancelled`: the counterparty (the recipient) or the operator acting for the integrator",
-        "cancels before fiat is sent. The full total goes back to the depositor."
+        "`escrow_locked -> cancelled`: the counterparty (the recipient) cancels before fiat is sent.",
+        "The full total goes back to the depositor."
       ],
       "discriminator": [232, 219, 223, 41, 219, 236, 220, 190],
       "accounts": [
@@ -273,10 +273,6 @@
       "args": [
         {
           "name": "arbiter",
-          "type": "pubkey"
-        },
-        {
-          "name": "operator",
           "type": "pubkey"
         }
       ]
@@ -743,10 +739,6 @@
         {
           "name": "arbiter",
           "type": "pubkey"
-        },
-        {
-          "name": "operator",
-          "type": "pubkey"
         }
       ]
     },
@@ -920,10 +912,6 @@
             "type": "pubkey"
           },
           {
-            "name": "operator",
-            "type": "pubkey"
-          },
-          {
             "name": "mint",
             "type": "pubkey"
           },
@@ -959,10 +947,6 @@
           },
           {
             "name": "arbiter",
-            "type": "pubkey"
-          },
-          {
-            "name": "operator",
             "type": "pubkey"
           },
           {

@@ -69,23 +69,15 @@ export type SetRolesInstruction<
     ]
   >;
 
-export type SetRolesInstructionData = {
-  discriminator: ReadonlyUint8Array;
-  arbiter: Address;
-  operator: Address;
-};
+export type SetRolesInstructionData = { discriminator: ReadonlyUint8Array; arbiter: Address };
 
-export type SetRolesInstructionDataArgs = {
-  arbiter: Address | HasAddress;
-  operator: Address | HasAddress;
-};
+export type SetRolesInstructionDataArgs = { arbiter: Address | HasAddress };
 
 export function getSetRolesInstructionDataEncoder(): FixedSizeEncoder<SetRolesInstructionDataArgs> {
   return transformEncoder(
     getStructEncoder([
       ['discriminator', fixEncoderSize(getBytesEncoder(), 8)],
       ['arbiter', getAddressEncoder()],
-      ['operator', getAddressEncoder()],
     ]),
     (value) => ({ ...value, discriminator: SET_ROLES_DISCRIMINATOR }),
   );
@@ -95,7 +87,6 @@ export function getSetRolesInstructionDataDecoder(): FixedSizeDecoder<SetRolesIn
   return getStructDecoder([
     ['discriminator', fixDecoderSize(getBytesDecoder(), 8)],
     ['arbiter', getAddressDecoder()],
-    ['operator', getAddressDecoder()],
   ]);
 }
 
@@ -113,7 +104,6 @@ export type SetRolesAsyncInput<
   admin: TAccountAdmin;
   config?: TAccountConfig;
   arbiter: SetRolesInstructionDataArgs['arbiter'];
-  operator: SetRolesInstructionDataArgs['operator'];
 };
 
 export async function getSetRolesInstructionAsync<
@@ -174,7 +164,6 @@ export type SetRolesInput<
   admin: TAccountAdmin;
   config: TAccountConfig;
   arbiter: SetRolesInstructionDataArgs['arbiter'];
-  operator: SetRolesInstructionDataArgs['operator'];
 };
 
 export function getSetRolesInstruction<

@@ -60,7 +60,6 @@ export type Config = {
   admin: Address;
   pendingAdmin: Option<Address>;
   arbiter: Address;
-  operator: Address;
   mint: Address;
   /** Token account (of `mint`) that receives merchant rewards. */
   rewardVault: Address;
@@ -74,7 +73,6 @@ export type ConfigArgs = {
   admin: Address | HasAddress;
   pendingAdmin: OptionOrNullable<Address | HasAddress>;
   arbiter: Address | HasAddress;
-  operator: Address | HasAddress;
   mint: Address | HasAddress;
   /** Token account (of `mint`) that receives merchant rewards. */
   rewardVault: Address | HasAddress;
@@ -92,7 +90,6 @@ export function getConfigEncoder(): Encoder<ConfigArgs> {
       ['admin', getAddressEncoder()],
       ['pendingAdmin', getOptionEncoder(getAddressEncoder())],
       ['arbiter', getAddressEncoder()],
-      ['operator', getAddressEncoder()],
       ['mint', getAddressEncoder()],
       ['rewardVault', getAddressEncoder()],
       ['insuranceFund', getAddressEncoder()],
@@ -110,7 +107,6 @@ export function getConfigDecoder(): Decoder<Config> {
     ['admin', getAddressDecoder()],
     ['pendingAdmin', getOptionDecoder(getAddressDecoder())],
     ['arbiter', getAddressDecoder()],
-    ['operator', getAddressDecoder()],
     ['mint', getAddressDecoder()],
     ['rewardVault', getAddressDecoder()],
     ['insuranceFund', getAddressDecoder()],

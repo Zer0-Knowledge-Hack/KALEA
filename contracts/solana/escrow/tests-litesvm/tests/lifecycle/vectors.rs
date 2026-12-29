@@ -7,7 +7,7 @@ const VECTORS: &str = include_str!("../../../../../../docs/escrow-test-vectors.j
 /// Every requirement name a vector may use, so a misspelled one cannot silently skip a scenario.
 const KNOWN: [&str; 3] = ["no_operator", "pinned_config", "arbiter_not_party"];
 /// Rules of the specification that this program implements. A vector that requires another one is skipped.
-const IMPLEMENTED: [&str; 0] = [];
+const IMPLEMENTED: [&str; 1] = ["no_operator"];
 
 /// Decimal USDC to base units (6 decimals).
 fn units(v: &Value) -> i64 {
@@ -38,6 +38,8 @@ struct Run {
     env: Env,
     buy: bool,
     new_arbiter: Keypair,
+    /// Holds no role: the contract has no operator (specification, section 2.1).
+    no_role: Keypair,
     order: Option<Address>,
 }
 
@@ -50,7 +52,7 @@ impl Run {
             ("arbiter", _) => e.arbiter.insecure_clone(),
             ("new_arbiter", _) => self.new_arbiter.insecure_clone(),
             ("admin", _) => e.admin.insecure_clone(),
-            ("operator", _) => e.operator.insecure_clone(),
+            ("operator", _) => self.no_role.insecure_clone(),
             ("stranger", _) => e.outsider.insecure_clone(),
             (other, _) => panic!("unknown role {other}"),
         }
@@ -123,7 +125,6 @@ impl Run {
                     self.env.admin.pubkey(),
                     kalea_escrow::instruction::SetRoles {
                         arbiter: pk(self.new_arbiter.pubkey()),
-                        operator: pk(self.env.operator.pubkey()),
                     }
                     .data(),
                 );
@@ -196,13 +197,15 @@ fn shared_vectors() {
         println!("vector: {name}");
         let mut env = Env::new();
         let new_arbiter = Keypair::new();
-        env.svm
-            .airdrop(&new_arbiter.pubkey(), 100_000_000_000)
-            .unwrap();
+        let no_role = Keypair::new();
+        for k in [&new_arbiter, &no_role] {
+            env.svm.airdrop(&k.pubkey(), 100_000_000_000).unwrap();
+        }
         let mut run = Run {
             env,
             buy: v["side"].as_str().unwrap() == "buy",
             new_arbiter,
+            no_role,
             order: None,
         };
         let start = run.balances();
