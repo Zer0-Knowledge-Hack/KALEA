@@ -3,7 +3,7 @@
  * decide whether an escrow found on-chain belongs to the order.
  */
 import { createHash } from 'node:crypto';
-import type { LockEscrowInput } from '@kalea/settlement';
+import type { EscrowState, LockEscrowInput } from '@kalea/settlement';
 import {
   CHAIN_USDC_DECIMALS,
   toBaseUnits,
@@ -45,6 +45,13 @@ export function escrowBaseUnits(
  */
 export const externalRefOf = (orderId: string): string =>
   createHash('sha256').update(orderId).digest('hex');
+
+/**
+ * Whether an escrow found with the reference of the order must keep it from closing. One that was rejected for its
+ * terms does not count, nor one that is closed and gave the USDC back.
+ */
+export const keepsOrderOpen = (order: Order, { ref, status }: EscrowState): boolean =>
+  ref.escrowId !== order.rejectedEscrowId && status !== 'expired' && status !== 'cancelled';
 
 /** Throws for an order without both accounts: it was not created to settle on-chain. */
 export function escrowTermsOf(order: Order): LockEscrowInput {

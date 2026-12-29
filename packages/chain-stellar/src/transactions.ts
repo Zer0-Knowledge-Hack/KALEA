@@ -59,8 +59,12 @@ type Action = xdr.InvokeHostFunctionOp;
 
 /** 60 seconds (ADR 0002, section 3), at 5 seconds per ledger. */
 const AUTHORIZATION_LEDGERS = 12;
-/** 0.5 XLM. A `lock`, the most expensive action, took about 0.11 XLM on testnet. */
-const MAX_FEE_STROOPS = 5_000_000;
+/**
+ * 12 XLM. A `lock`, the most expensive action, usually takes about 0.1 XLM on testnet. The first action after a day or
+ * more without any also pays to extend the life of the contract, in proportion to the pause: one took 0.42 XLM, and one
+ * after 30 days would take about 10 XLM (estimated). With a lower limit, nobody could use the escrow after a pause.
+ */
+const MAX_FEE_STROOPS = 120_000_000;
 /** A `lock`, the largest action, takes about 2,200 characters. */
 const MAX_PAYLOAD_LENGTH = 16_384;
 /** The actions of one order. The sponsor pays for nothing else. */
@@ -95,7 +99,7 @@ export interface StellarFeeSponsorConfig extends SubmissionConfig {
   escrowContractId: string;
   /** Secret seed (S...) of an account that only pays fees. */
   secret: string;
-  /** The most it pays for one transaction, in stroops, whatever the RPC node asks. Default 5,000,000 (0.5 XLM). */
+  /** The most it pays for one transaction, in stroops, whatever the RPC node asks. Default 120,000,000 (12 XLM). */
   maxFeeStroops?: number;
   /** Per RPC request. Default 10 s. */
   timeoutMs?: number;

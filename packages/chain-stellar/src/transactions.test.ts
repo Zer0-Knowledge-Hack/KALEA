@@ -550,10 +550,10 @@ describe('sponsoring', () => {
     );
     await expect(limited(10_999).sponsor(signed, built)).rejects.toThrow(SponsorRejectedError);
 
-    // Without a setting, 0.5 XLM.
-    network.resourceFee = '4990000';
+    // Without a setting, 12 XLM.
+    network.resourceFee = '119990000';
     await expect(feeSponsor.sponsor(signed, built)).resolves.toBeDefined();
-    network.resourceFee = '4990001';
+    network.resourceFee = '119990001';
     await expect(feeSponsor.sponsor(signed, built)).rejects.toThrow('above the maximum');
     for (const invalid of [0, -1, 1.5, Number.NaN])
       expect(() => limited(invalid)).toThrow(TypeError);

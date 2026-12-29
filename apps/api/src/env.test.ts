@@ -87,6 +87,16 @@ describe('env.feeSponsorSecret', () => {
     );
   });
 
+  it('needs a lock timeout that leaves time to sign the lock', async () => {
+    const settling = { FEE_SPONSOR_SECRET, ESCROW_CONTRACT_ID };
+    await expect(loadEnv({ ...settling, LOCK_TIMEOUT_SECS: '119' })).rejects.toThrow(
+      'LOCK_TIMEOUT_SECS',
+    );
+    expect((await loadEnv({ ...settling, LOCK_TIMEOUT_SECS: '120' })).lockTimeoutSecs).toBe(120);
+    const simulated = { FEE_SPONSOR_SECRET: '', ESCROW_CONTRACT_ID: '', LOCK_TIMEOUT_SECS: '60' };
+    expect((await loadEnv(simulated)).lockTimeoutSecs).toBe(60);
+  });
+
   it('fails fast without the escrow, or on a malformed value that it never repeats', async () => {
     await expect(loadEnv({ FEE_SPONSOR_SECRET, ESCROW_CONTRACT_ID: '' })).rejects.toThrow(
       'ESCROW_CONTRACT_ID',

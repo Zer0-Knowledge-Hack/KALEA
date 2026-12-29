@@ -121,7 +121,7 @@ function escrowConfig() {
 }
 
 /**
- * The account that pays the network fees of `expire` and `dispute`; null (nothing is submitted) unless
+ * The account that pays the network fees of every order action; null (nothing is submitted) unless
  * FEE_SPONSOR_SECRET is set. The value is never part of an error message.
  */
 function feeSponsorSecret(): string | null {
@@ -160,6 +160,14 @@ function timeoutSecs(name: string, fallback: number): number {
   return n;
 }
 
+/** How long an order waits for its escrow. Where the API sends the lock, its owner gets a minute to sign it. */
+function lockTimeoutSecs(settles: boolean): number {
+  const secs = timeoutSecs('LOCK_TIMEOUT_SECS', 5 * 60);
+  if (settles && secs < 120)
+    throw new Error('LOCK_TIMEOUT_SECS: expected at least 120 with FEE_SPONSOR_SECRET');
+  return secs;
+}
+
 const MIN_JWT_SECRET_LENGTH = 32;
 
 /**
@@ -181,6 +189,8 @@ function jwtSecret(): string {
   return secret;
 }
 
+const sponsorSecret = feeSponsorSecret();
+
 export const env = {
   privy,
   trustedProxies: trustedProxies(),
@@ -190,8 +200,7 @@ export const env = {
   stellarNetwork: network,
   defaultChain: enabledChains[0],
   chainRegistry,
-  /** How long an order waits for its escrow before it expires. */
-  lockTimeoutSecs: timeoutSecs('LOCK_TIMEOUT_SECS', 5 * 60),
+  lockTimeoutSecs: lockTimeoutSecs(sponsorSecret !== null),
   paymentTimeoutSecs: timeoutSecs('PAYMENT_TIMEOUT_SECS', 5 * 60),
   confirmationTimeoutSecs: timeoutSecs('CONFIRMATION_TIMEOUT_SECS', 15 * 60),
   // Dev fallback rotates on restart; set JWT_SECRET in .env for stable sessions.
@@ -225,5 +234,5 @@ export const env = {
   coingecko: coingeckoConfig(),
   reflector: reflectorConfig(),
   escrow: escrowConfig(),
-  feeSponsorSecret: feeSponsorSecret(),
+  feeSponsorSecret: sponsorSecret,
 };

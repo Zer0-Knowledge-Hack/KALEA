@@ -78,6 +78,13 @@ export const docsEs: DocsDictionary = {
     auth: '60 solicitudes por minuto por IP',
   },
   params: {
+    action: 'Lo que va a firmar el dueño de la acción.',
+    evidence:
+      'Hash SHA-256 del comprobante de pago, en hexadecimal en minúsculas. Solo para `mark_paid`.',
+    confirm:
+      '`true` para confirmar que no se envió el pago y cancelar; `false` para rechazar y cerrar la solicitud.',
+    transactionId: 'El `id` de la transacción que construyó la API.',
+    signedPayload: 'Lo que devolvió la wallet después de firmar el `payload`.',
     id: 'Id de la orden devuelto al crearla, por ejemplo `ord_…`.',
     country:
       'Código de país ISO 3166-1 alfa-2 del catálogo: BO, AR, BR, CO, PE, MX, CL o EC. Solo BO, BR, PE y MX tienen precios demo.',
@@ -142,17 +149,37 @@ export const docsEs: DocsDictionary = {
     cancelOrder: {
       summary: 'Cancelar una orden',
       purpose:
-        'Atajo para la transición `cancelled` en nombre del integrador. Solo es válida mientras el ciclo de vida lo permita.',
+        'Cancela directamente una orden `created`, por cualquiera de las partes. Una vez que la orden está `escrow_locked`, el pagador del fiat usa la transacción o el flujo de solicitud de cancelación.',
+    },
+    requestCancellation: {
+      summary: 'Solicitar una cancelación',
+      purpose:
+        'Antes del bloqueo, cancela directamente una orden `created`, por cualquiera de las partes. Una vez `escrow_locked`, guarda una `cancellationRequest` pendiente en la orden para que ambas partes la vean, sin cambiar el estado ni mover fondos.',
+    },
+    answerCancellation: {
+      summary: 'Responder una solicitud de cancelación',
+      purpose:
+        'El pagador del fiat responde una solicitud pendiente. Con `confirm: false` se cierra y la orden continúa. Con `confirm: true`, una simulación cancela la orden; donde la API liquida on-chain, devuelve la transacción de cancelación del receptor para firmarla y enviarla.',
     },
     balance: {
       summary: 'Consultar tu saldo',
       purpose:
         'Saldo USDC prefondeado, la parte reservada por comisiones de órdenes abiertas, lo disponible y las comisiones pagadas hasta ahora.',
     },
+    buildTransaction: {
+      summary: 'Construir una transacción de la orden',
+      purpose:
+        'Devuelve lo que debe firmar el dueño de una acción, en una red que liquida on-chain. En una orden de compra el merchant bloquea y libera, y el integrador marca el pago o cancela; en una orden de venta es al revés. Cualquiera de las partes puede abrir una disputa. Debe enviarse antes de un minuto.',
+    },
+    submitTransaction: {
+      summary: 'Enviar una transacción firmada',
+      purpose:
+        'Recibe el contenido firmado, lo compara con lo que construyó la API, paga la comisión de la red y lo envía una sola vez. La orden no cambia aquí: cambia cuando llega el evento de su escrow. Con `confirmed: false` el resultado todavía no se conoce; consulta la orden en lugar de firmar de nuevo.',
+    },
     orderEvent: {
       summary: 'Avanzar el ciclo de vida de la orden (simulación)',
       purpose:
-        'Mueve una orden por su ciclo de vida. Hoy es una simulación de lo que hará el escrow on-chain: no se mueven fondos y el id del escrow es sintético. Cada transición se valida con `canTransition()` y según quién puede realizarla. Repetir la transición que produjo el estado actual devuelve la orden sin cambios.',
+        'Mueve una orden por su ciclo de vida, solo donde nada se liquida on-chain. Es una simulación de lo que hará el escrow on-chain: no se mueven fondos y el id del escrow es sintético. Cada transición se valida con `canTransition()` y según quién puede realizarla. Repetir la transición que produjo el estado actual devuelve la orden sin cambios.',
     },
     challenge: {
       summary: 'Iniciar el acceso de un merchant (SEP-10)',
@@ -204,13 +231,27 @@ export const docsEs: DocsDictionary = {
     quote_already_used:
       'La cotización ya creó una orden con otro `endUserRef`, `endUserAccount` o `payee`. Pide una cotización nueva.',
     not_found: 'La ruta no existe.',
+    settlement_unavailable:
+      'Esta orden no se liquida on-chain, así que no tiene transacciones para firmar.',
+    settled_on_chain: 'Esta orden solo cambia a través de su escrow. Solicita una transacción.',
+    lock_in_flight:
+      'El bloqueo de esta orden ya se envió, así que no se puede cancelar por solicitud.',
+    lock_window_closed: 'La orden está por expirar y no queda tiempo para firmar su bloqueo.',
+    action_refused: 'El escrow rechazaría la acción ahora, por ejemplo porque venció un plazo.',
+    transaction_not_found: 'La transacción no existe o la solicitó otra parte.',
+    transaction_expired: 'No se envió antes de un minuto. Solicita una nueva.',
+    transaction_in_progress: 'Ya se envió. Consulta la orden para ver el resultado.',
+    transaction_rejected:
+      'El contenido firmado no es lo que construyó la API, o la firma no es válida.',
+    transaction_failed: 'La red la rechazó y nada cambió. Solicita una nueva.',
     invalid_transition: 'La orden no puede pasar de su estado actual al solicitado.',
+    no_cancellation_request:
+      'La orden no tiene una solicitud de cancelación pendiente para responder.',
     no_merchant_capacity: 'Ningún merchant atiende ese país y riel con capacidad libre suficiente.',
     rate_limited:
       'Demasiadas solicitudes desde esta IP. Espera los segundos indicados en el encabezado `Retry-After`.',
     internal_error: 'Error inesperado del servidor. El cuerpo nunca incluye detalles internos.',
-    network_unavailable:
-      'No se pudo leer la red de liquidación para comprobar la cuenta. Reintenta en breve.',
+    network_unavailable: 'No se pudo acceder a la red de liquidación. Reintenta en breve.',
     reference_rate_unavailable:
       'La tasa de referencia de ese país está degradada. Reintenta en breve.',
   },

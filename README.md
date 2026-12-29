@@ -10,11 +10,11 @@ Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers 
 
 **What is different:**
 
-- **One API for businesses.** A wallet or a payment company integrates once for pricing, merchant matching and settlement ([integrator docs](https://getkalea.pages.dev/docs/), [business model](docs/business-model.md)). *Today:* the API submits only `expire` and `dispute`, and Solana is not wired into it.
+- **One API for businesses.** A wallet or a payment company integrates once for pricing, merchant matching and settlement ([integrator docs](https://getkalea.pages.dev/docs/), [business model](docs/business-model.md)). *Today:* the API can build and submit the transactions of an order when a fee sponsor account is configured; the hosted pilot has not enabled them yet, and Solana is not wired into it.
 - **Prices are checked on Stellar.** Live CoinGecko rates are compared with the Reflector oracles. If they differ by more than 2%, integrators get no quote ([details](#reflector-cross-check), [code](apps/api/src/rates/cross-check.ts)). *Today:* it covers BRL and MXN only, and without a fresh Reflector reading the rate is served unchecked.
-- **Merchants and users pay no network fee.** They sign only a Soroban authorization, and a sponsor account sends the transaction ([example on testnet](https://stellar.expert/explorer/testnet/tx/1102bcb285403911c27a0b0d3c45d85e9239d11907758922e645a95c52202fa0), [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)). *Today:* `pnpm demo:stellar` does this for a whole order, the API only for `expire` and `dispute`, and ADR 0002 is still `Proposed`.
+- **Merchants and users pay no network fee.** They sign only a Soroban authorization, and a sponsor account sends the transaction ([example on testnet](https://stellar.expert/explorer/testnet/tx/1102bcb285403911c27a0b0d3c45d85e9239d11907758922e645a95c52202fa0), [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)). *Today:* `pnpm demo:stellar` does this for a whole order, and with a fee sponsor account so does the API for every order action; the pilot has not enabled it yet, and ADR 0002 is still `Proposed`.
 
-> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It follows the events of the contract and can submit `expire` and `dispute`, but not the other actions yet, so the rest of its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
+> **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It follows the events of the contract and can build and submit its order transactions when a fee sponsor account is configured; the pilot has not enabled that yet, so its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
 
 ## How to run
 
@@ -48,7 +48,7 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 | `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
 | `REFLECTOR_NETWORK=testnet` | Cross-check of the live rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
 | `ESCROW_CONTRACT_ID` | The API follows the events of that Stellar escrow. `STELLAR_RPC_URL` sets the RPC server: optional on testnet, required on `stellar:pubnet` | No escrow watcher; orders move only through the simulated lifecycle |
-| `FEE_SPONSOR_SECRET` | The scheduled pass of the Worker submits `expire` and `dispute` when they are due, paid by that account; needs `ESCROW_CONTRACT_ID` | Nothing is submitted |
+| `FEE_SPONSOR_SECRET` | The API builds the order transactions for their owners to sign and submits them, and the scheduled pass of the Worker submits `expire` and `dispute` when they are due. That account pays the fees; needs `ESCROW_CONTRACT_ID` | Nothing is submitted, and the lifecycle is simulated |
 | `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
 
 `apps/api/.env.example` describes every variable in it, and [docs/configuration.md](docs/configuration.md) explains the formats.
@@ -174,7 +174,7 @@ This starts the Kalea API on your computer, with its state in memory, and takes 
 3. The API reads the escrow events from Stellar, and only they move the order to `escrow_locked`, `fiat_sent` and `released`.
 4. The command fails unless the API and the network both report the order as released, the user received the USDC and the integrator fee was charged once.
 
-The Pix payment is simulated here too, and the command plays the merchant and the user: the API does not build or send their transactions yet (see [Limits](#limits)).
+The Pix payment is simulated here too, and the command plays the merchant and the user: it sends their transactions itself, not through the API endpoints that build and submit them (see [Limits](#limits)).
 
 This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), whose status is still `Proposed`.
 
@@ -207,7 +207,7 @@ bash contracts/stellar/scripts/flows.sh --chain stellar:testnet \
 ### Limits
 
 - Testnet only, and not audited.
-- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. Its lifecycle endpoints do not build or send transactions yet, so they are still a simulation ([#112](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/112)); with `FEE_SPONSOR_SECRET`, only `expire` and `dispute` are submitted, by the Worker.
+- With `ESCROW_CONTRACT_ID` set, the API moves its orders from the events of the escrow. With `FEE_SPONSOR_SECRET` too, it builds the transactions of an order for their owners to sign, and submits them ([how](docs/order-lifecycle.md#transactions-of-an-order)). One buy order has gone through these endpoints on testnet, with throwaway accounts; the pilot has not enabled them yet. Without that key, the lifecycle endpoints are a simulation.
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain yet ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 
 ## Solana (devnet)

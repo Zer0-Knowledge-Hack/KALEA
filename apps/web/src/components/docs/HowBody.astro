@@ -20,7 +20,7 @@ const actors: [string, string, string][] = [
   ['escrow_locked', A.merchant, A.integrator],
   ['fiat_sent', A.integrator, A.merchant],
   ['released', A.merchant, A.integrator],
-  ['cancelled', A.integrator, A.either],
+  ['cancelled', A.integrator, A.merchant],
   ['disputed', A.either, A.either],
   ['expired', A.either, A.either],
 ];

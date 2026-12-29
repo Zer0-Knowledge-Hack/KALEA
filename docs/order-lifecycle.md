@@ -65,8 +65,8 @@ TODO (open decision): values per country and rail, and production defaults.
 | `created` -> `escrow_locked` | Merchant | Merchant locks the fixed USDC amount (end-user amount + reward + insurance) |
 | `escrow_locked` -> `fiat_sent` | End user marks paid | End user pays the merchant in local fiat, off-chain |
 | `fiat_sent` -> `released` | Merchant confirms receipt | USDC to the end user or integrator destination; reward to the merchant vault; insurance contribution to the fund; Kalea fee debited from the integrator balance |
-| `created` -> `cancelled` | End user or integrator | None |
-| `escrow_locked` -> `cancelled` | End user (the fiat payer), before fiat is sent | Locked USDC refunded to the merchant |
+| `created` -> `cancelled` | Integrator or merchant | None |
+| `escrow_locked` -> `cancelled` | End user (the fiat payer) confirms a cancellation request before fiat is sent | Locked USDC refunded to the merchant |
 | `created` / `escrow_locked` -> `expired` | Timeout | Locked USDC refunded to the merchant |
 | `fiat_sent` -> `disputed` | Either party, or `confirmation_timeout` | Escrow frozen |
 
@@ -78,14 +78,32 @@ TODO (open decision): values per country and rail, and production defaults.
 | `created` -> `escrow_locked` | End user | End user locks the fixed USDC amount |
 | `escrow_locked` -> `fiat_sent` | Merchant marks paid | Merchant pays the end user in local fiat, off-chain |
 | `fiat_sent` -> `released` | End user confirms receipt | USDC to the merchant; reward to the merchant vault; insurance contribution to the fund; Kalea fee debited from the integrator balance |
-| `created` -> `cancelled` | Merchant or integrator | None |
-| `escrow_locked` -> `cancelled` | Merchant (the fiat payer), before fiat is sent | Locked USDC refunded to the end user |
+| `created` -> `cancelled` | Integrator or merchant | None |
+| `escrow_locked` -> `cancelled` | Merchant (the fiat payer) confirms a cancellation request before fiat is sent | Locked USDC refunded to the end user |
 | `created` / `escrow_locked` -> `expired` | Timeout | Locked USDC refunded to the end user |
 | `fiat_sent` -> `disputed` | Either party, or `confirmation_timeout` | Escrow frozen |
 
 ### QR payment (sell variant)
 
 A QR payment is a sell order where the merchant pays a third-party local QR code (for example a store or a bill) instead of the end user's own account. It uses the same statuses and fund movements as a sell. The only difference is the fiat destination: the merchant attaches the payment receipt when marking `fiat_sent`, and the end user confirms the payee was paid.
+
+## Transactions of an order
+
+Where the API settles on-chain, the owner of each action signs it:
+
+1. `POST /v1/orders/{id}/transactions` with an `action` (`lock`, `mark_paid`, `release`, `cancel` or `dispute`) returns what to sign. `mark_paid` also takes `evidence`, the SHA-256 of the payment receipt. Only the party that the tables above name can request it.
+2. The owner signs it in their wallet within one minute.
+3. `POST /v1/orders/{id}/transactions/{transactionId}/submit` takes the signed payload. The API accepts it only if it is what it built, pays the network fee and submits it once.
+
+Submitting changes no status: the order moves when the event of its escrow arrives. No request sets a status there, with one exception: an order that is still `created` can be cancelled, as long as no `lock` was just sent and the network shows no escrow that holds its USDC.
+
+## Cancellation requests
+
+- Before the lock, either party (the integrator or the merchant) can cancel a `created` order directly with `POST /v1/orders/{id}/cancel` or `POST /v1/orders/{id}/cancel-request`.
+- Once the order is `escrow_locked`, either party can call `POST /v1/orders/{id}/cancel-request`. This only stores a pending `cancellationRequest` (`requestedBy`, `requestedAt`) on the order; it changes no status and moves no funds. Both parties see it in the order.
+- Only the fiat payer can answer it with `POST /v1/orders/{id}/cancel-request/answer` and `{ "confirm": true | false }`. `false` closes the request and the order continues. On a buy the fiat payer is the integrator (for the end user); on a sell it is the merchant.
+- With `confirm: true`, a simulation cancels the order directly. Where the API settles on-chain, the answer returns the recipient's `cancel` transaction to sign and submit; the order cancels when the escrow event arrives.
+- Marking the payment as sent closes the request and the order continues. If the fiat payer does not answer, the request does not extend `paymentDeadline`: the order expires as usual. After `fiat_sent`, cancellation requests are rejected and the parties can dispute.
 
 ## Disputes
 

@@ -5,7 +5,12 @@ import { env as config } from './env.js';
 import { createPgDatabase, type Database } from './persistence/database.js';
 import { postgresPersistence } from './persistence/postgres.js';
 import { liveRates } from './rates/live.js';
-import { liveEscrowLookup, liveSettlementSync, liveTimeoutActions } from './settlement-live.js';
+import {
+  liveChainRegistry,
+  liveEscrowLookup,
+  liveSettlementSync,
+  liveTimeoutActions,
+} from './settlement-live.js';
 import { RECONCILE_EVERY_MS } from './settlement-sync.js';
 import { createPgTimeoutClaimStore, runOrderTimeouts } from './timeouts.js';
 
@@ -40,7 +45,11 @@ const connect = (env: Bindings) =>
     idle_in_transaction_session_timeout: undefined,
   });
 const rates = liveRates();
-const app = createApp({ ...(rates ? { rates } : {}), persistence });
+const app = createApp({
+  ...(rates ? { rates } : {}),
+  persistence,
+  chainRegistry: liveChainRegistry(persistence),
+});
 
 const sync = liveSettlementSync(persistence);
 const lookup = liveEscrowLookup(persistence);
