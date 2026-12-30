@@ -1,5 +1,14 @@
 import type { UnsignedTx } from '@kalea/settlement';
-import type { ChainId, Integrator, Merchant, Order, OrderKind, Quote } from '@kalea/shared';
+import type {
+  ChainId,
+  Integrator,
+  Merchant,
+  Order,
+  OrderKind,
+  Quote,
+  RateSourceName,
+} from '@kalea/shared';
+import type { HistoryEntry, OrderChange } from './history.js';
 
 /** SHA-256 hex digest of an integrator API key. Raw keys are never stored. */
 export interface IntegratorKey {
@@ -40,7 +49,7 @@ export interface StoredQuote extends Quote {
   id: string;
   integratorId: string;
   kind: OrderKind;
-  rateSource: 'coingecko' | 'demo';
+  rateSource: RateSourceName;
   rateAsOf: string;
 }
 
@@ -108,9 +117,12 @@ export interface Repositories {
   };
   orders: {
     get(id: string): Promise<Order | undefined>;
-    /** Inserts the order, or replaces the one with the same id. */
-    /** A quote creates at most one order: saving a second order with the same `quoteId` fails. */
-    save(order: Order): Promise<void>;
+    /**
+     * Inserts the order, or replaces the one with the same id. A quote creates at most one order: saving a second
+     * order with the same `quoteId` fails. A new order or a new status is stored together with its history entry, and
+     * fails without `change`.
+     */
+    save(order: Order, change?: OrderChange): Promise<void>;
     byQuote(quoteId: string): Promise<Order | undefined>;
     /** The order whose `externalRefOf(id)` is `externalRef`. */
     byExternalRef(externalRef: string): Promise<Order | undefined>;
@@ -130,6 +142,12 @@ export interface Repositories {
     byOrder(orderId: string): Promise<OrderTransaction[]>;
     /** Deletes those of the order that were never submitted and whose `expiresAt` is at or before `cutoff`. */
     deleteUnsent(orderId: string, cutoff: string): Promise<void>;
+  };
+  history: {
+    /** Records something that did not change an order. Entries of changes come from `orders.save`. */
+    recordRejection(entry: HistoryEntry & { outcome: 'rejected' }): Promise<void>;
+    /** Oldest first. `page` skips `offset` entries and returns at most `limit`; without it, every entry. */
+    ofOrder(orderId: string, page?: { offset: number; limit: number }): Promise<HistoryEntry[]>;
   };
   quotes: {
     get(id: string): Promise<StoredQuote | undefined>;

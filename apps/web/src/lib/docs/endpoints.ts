@@ -18,7 +18,7 @@ export interface Endpoint {
   method: 'GET' | 'POST';
   path: string;
   auth: Auth;
-  rateLimited?: 'demo' | 'auth';
+  rateLimited?: 'demo' | 'auth' | 'transactions';
   pathParams?: Param[];
   query?: Param[];
   body?: Param[];
@@ -48,6 +48,22 @@ const cancelled = (() => {
   const b = JSON.parse(JSON.stringify(s('getOrder').body));
   b.order.status = 'cancelled';
   return { status: 200, body: b };
+})();
+
+const history = (() => {
+  const { id, createdAt } = samples.getOrder.body.order;
+  const created = {
+    orderId: id,
+    outcome: 'applied',
+    from: null,
+    to: 'created',
+    actor: 'integrator',
+    reason: 'order_created',
+    at: createdAt,
+    txHash: null,
+    evidenceHash: null,
+  };
+  return { status: 200, body: { history: [created], nextCursor: null } };
 })();
 
 export const ENDPOINTS: Endpoint[] = [
@@ -192,6 +208,25 @@ export const ENDPOINTS: Endpoint[] = [
     ],
   },
   {
+    id: 'orderHistory',
+    group: 'integrator',
+    method: 'GET',
+    path: '/v1/orders/{id}/history',
+    auth: 'apiKey',
+    pathParams: orderId,
+    query: [
+      { name: 'limit', type: 'integer 1-100 (default 50)', required: false },
+      { name: 'cursor', type: 'string', required: false },
+    ],
+    response: history,
+    statuses: [
+      { code: 200 },
+      { code: 400, errors: ['invalid_request'] },
+      { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
+      { code: 404, errors: ['order_not_found'] },
+    ],
+  },
+  {
     id: 'cancelOrder',
     group: 'integrator',
     method: 'POST',
@@ -223,6 +258,7 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'POST',
     path: '/v1/orders/{id}/transactions',
     auth: 'actor',
+    rateLimited: 'transactions',
     pathParams: orderId,
     body: [
       { name: 'action', type: 'lock | mark_paid | release | cancel | dispute', required: true },
@@ -259,6 +295,7 @@ export const ENDPOINTS: Endpoint[] = [
           'action_refused',
         ],
       },
+      { code: 429, errors: ['rate_limited'] },
       { code: 503, errors: ['network_unavailable'] },
     ],
   },
@@ -268,6 +305,7 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'POST',
     path: '/v1/orders/{id}/transactions/{transactionId}/submit',
     auth: 'actor',
+    rateLimited: 'transactions',
     pathParams: [...orderId, { name: 'transactionId', type: 'string (tx_…)', required: true }],
     body: [{ name: 'signedPayload', type: 'string', required: true }],
     request: { signedPayload: 'AAAA…' },
@@ -288,6 +326,7 @@ export const ENDPOINTS: Endpoint[] = [
           'settlement_unavailable',
         ],
       },
+      { code: 429, errors: ['rate_limited'] },
       { code: 503, errors: ['network_unavailable'] },
     ],
   },

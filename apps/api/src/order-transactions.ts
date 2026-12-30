@@ -76,9 +76,17 @@ export const lockInFlight = () =>
     'The lock of this order was already sent; read the order to see its result',
   );
 
-/** Whether the orders of this network change only through its events. */
-export const settlesOnChain = (registry: ChainRegistry, chain: ChainId): boolean =>
-  registry.chains().includes(chain) && registry.get(chain).settlement !== undefined;
+/**
+ * Whether this order changes only through the events of its network. An order locked in the simulation stays there
+ * until it ends, even if its network started to settle afterwards: no event would ever move it.
+ */
+export const settlesOnChain = (
+  registry: ChainRegistry,
+  { chain, escrowId }: Pick<Order, 'chain' | 'escrowId'>,
+): boolean =>
+  !escrowId?.startsWith(SIMULATED_ESCROW) &&
+  registry.chains().includes(chain) &&
+  registry.get(chain).settlement !== undefined;
 
 export interface OrderTransactionsConfig {
   persistence: Persistence;
@@ -284,12 +292,12 @@ export function createOrderTransactions({
   }
 
   /**
-   * Rejects while an escrow can hold the USDC of an order that is still `created`. It reads the network, so it runs
-   * before the unit of work, which has to check `hasLockInFlight` for a `lock` sent since.
+   * Whether an escrow can hold the USDC of an order that is still `created`. It reads the network, so it runs before
+   * the unit of work, which has to check `hasLockInFlight` for a `lock` sent since.
    */
-  async function assertNoEscrow(order: Order) {
+  async function holdsEscrow(order: Order): Promise<boolean> {
     const settlement = chainRegistry.get(order.chain).settlement;
-    if (!settlement || !order.endUserAccount || !order.merchantAccount) return;
+    if (!settlement || !order.endUserAccount || !order.merchantAccount) return false;
     const { depositor, externalRef } = escrowTermsOf(order);
     let escrow;
     try {
@@ -297,8 +305,8 @@ export function createOrderTransactions({
     } catch (error) {
       throw unavailable(order, error);
     }
-    if (escrow && keepsOrderOpen(order, escrow)) throw lockInFlight();
+    return escrow !== null && keepsOrderOpen(order, escrow);
   }
 
-  return { build, submit, assertNoEscrow };
+  return { build, submit, holdsEscrow };
 }

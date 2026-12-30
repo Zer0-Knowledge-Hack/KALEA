@@ -260,7 +260,8 @@
         "createdAt": "2026-11-08T12:00:00.000Z",
         "updatedAt": "2026-11-08T12:00:00.000Z",
         "merchantRewardUsdc": 2.7233115,
-        "escrowUsdc": 184.4589687
+        "escrowUsdc": 184.4589687,
+        "settlesOnChain": false
       }
     }
   },
@@ -322,7 +323,8 @@
         "createdAt": "2026-11-08T12:00:00.000Z",
         "updatedAt": "2026-11-08T12:00:00.000Z",
         "merchantRewardUsdc": 2.7233115,
-        "escrowUsdc": 184.4589687
+        "escrowUsdc": 184.4589687,
+        "settlesOnChain": false
       }
     }
   },
@@ -365,7 +367,8 @@
           "createdAt": "2026-11-08T12:00:00.000Z",
           "updatedAt": "2026-11-08T12:00:00.000Z",
           "merchantRewardUsdc": 2.7233115,
-          "escrowUsdc": 184.4589687
+          "escrowUsdc": 184.4589687,
+          "settlesOnChain": false
         }
       ]
     }

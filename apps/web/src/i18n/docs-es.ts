@@ -76,6 +76,8 @@ export const docsEs: DocsDictionary = {
   rateLimits: {
     demo: '30 solicitudes por minuto por IP',
     auth: '60 solicitudes por minuto por IP',
+    transactions:
+      '60 solicitudes por minuto por integrador o merchant, compartidas entre construir y enviar',
   },
   params: {
     action: 'Lo que va a firmar el dueño de la acción.',
@@ -103,6 +105,8 @@ export const docsEs: DocsDictionary = {
     account: 'Clave pública Stellar (G…) del merchant que quiere iniciar sesión.',
     transaction:
       'La transacción de desafío devuelta por la ruta de desafío, firmada por la cuenta del merchant, en XDR.',
+    limit: 'Cantidad máxima de entradas de la página, de 1 a 100. Por defecto 50.',
+    cursor: 'El `nextCursor` de la página anterior. Es opaco: no lo construya ni lo modifique.',
   },
   endpoints: {
     health: {
@@ -144,6 +148,11 @@ export const docsEs: DocsDictionary = {
       summary: 'Obtener una orden',
       purpose: 'Lee una orden. Las órdenes de otros integradores responden 404, nunca 403.',
     },
+    orderHistory: {
+      summary: 'Obtener el historial de una orden',
+      purpose:
+        'Cada cambio de la orden y cada solicitud o evento de escrow rechazado, del más antiguo al más reciente, con actor, código de motivo y, cuando existen, los hashes de transacción y de evidencia. Las entradas nunca se modifican ni se borran. La lista está paginada: mientras `nextCursor` no sea null, envíelo como `cursor` para leer la página siguiente.',
+    },
     cancelOrder: {
       summary: 'Cancelar una orden',
       purpose:
@@ -167,7 +176,7 @@ export const docsEs: DocsDictionary = {
     orderEvent: {
       summary: 'Avanzar el ciclo de vida de la orden (simulación)',
       purpose:
-        'Mueve una orden por su ciclo de vida, solo donde nada se liquida on-chain. Es una simulación de lo que hará el escrow on-chain: no se mueven fondos y el id del escrow es sintético. Cada transición se valida con `canTransition()` y según quién puede realizarla. Repetir la transición que produjo el estado actual devuelve la orden sin cambios.',
+        'Mueve una orden por su ciclo de vida, solo si la orden no se liquida on-chain. Es una simulación de lo que hace el escrow on-chain: no se mueven fondos y el id del escrow es sintético. Cada transición se valida con `canTransition()` y según quién puede realizarla. Repetir la transición que produjo el estado actual devuelve la orden sin cambios.',
     },
     challenge: {
       summary: 'Iniciar el acceso de un merchant (SEP-10)',
@@ -235,7 +244,7 @@ export const docsEs: DocsDictionary = {
     invalid_transition: 'La orden no puede pasar de su estado actual al solicitado.',
     no_merchant_capacity: 'Ningún merchant atiende ese país y riel con capacidad libre suficiente.',
     rate_limited:
-      'Demasiadas solicitudes desde esta IP. Espera los segundos indicados en el encabezado `Retry-After`.',
+      'Demasiadas solicitudes. Espera los segundos indicados en el encabezado `Retry-After`.',
     internal_error: 'Error inesperado del servidor. El cuerpo nunca incluye detalles internos.',
     network_unavailable: 'No se pudo acceder a la red de liquidación. Reintenta en breve.',
     reference_rate_unavailable:
@@ -260,7 +269,7 @@ export const docsEs: DocsDictionary = {
           items: [
             'Cotizaciones y asignación de órdenes',
             'Ciclo de vida de la orden y comisiones',
-            'Tasas de referencia de CoinGecko',
+            'Tasas de referencia de CoinGecko y Yadio',
           ],
         },
         {
@@ -336,7 +345,7 @@ export const docsEs: DocsDictionary = {
       {
         title: 'Bloqueo en escrow',
         detail:
-          'Quien aporta el USDC bloquea el total fijo en un escrow por orden. Los contratos existen en redes de prueba; la API simula este paso.',
+          'Quien aporta el USDC bloquea el total fijo en un escrow por orden. La API puede armar y enviar esta transacción en la testnet de Stellar; el piloto alojado todavía no lo tiene habilitado y simula este paso.',
         owner: 'chain',
         status: 'simulated',
       },
@@ -390,7 +399,7 @@ export const docsEs: DocsDictionary = {
           'Una cotización parte de una tasa de referencia de mercado en moneda local por USDC. En una compra la tasa all-in es la de referencia más un margen; en una venta es la de referencia menos un descuento. Los precios demo usan 200 y 150 puntos básicos.',
           'El spread financia dos cosas dentro de la orden: la recompensa del merchant (150 puntos básicos del monto USDC del usuario final) y el aporte al fondo de seguro (10 puntos básicos). Tu comisión es aparte y sale de tu saldo prefondeado.',
           'El redondeo nunca deja el escrow corto: el lado variable de la conversión se redondea en contra del usuario final por a lo sumo una unidad, y la comisión, la recompensa y el seguro se redondean hacia abajo. USDC usa 7 decimales.',
-          'La tasa de referencia viene de un puerto. Con una clave de CoinGecko configurada, Brasil y México se cotizan con tasas en vivo; Bolivia y Perú siempre usan la tasa demo porque no se consulta CoinGecko para esas monedas. Si una tasa en vivo está vencida, rechazada o no disponible, las cotizaciones de integradores responden 503 en lugar de usar un valor desactualizado.',
+          'La tasa de referencia viene de un puerto. Cada moneda tiene su propia fuente: CoinGecko para Brasil y México, y Yadio, que sigue el mercado libre, para Bolivia y Perú. Sin su fuente configurada, un país usa la tasa demo. Si una tasa en vivo está vencida, rechazada o no disponible, las cotizaciones de integradores responden 503 en lugar de usar un valor desactualizado.',
           'Una cotización incluye `expiresAt`, cinco minutos hacia adelante. La cotización se guarda con su `id` y, hasta que vence, permite crear una orden exactamente a ese precio, aunque la tasa de referencia cambie mientras tanto.',
         ],
       },
@@ -439,8 +448,8 @@ export const docsEs: DocsDictionary = {
         title: 'Cómo funciona la liquidación',
         p: [
           'Kalea liquida solo USDC, con un escrow por orden. Existen dos implementaciones de escrow con el mismo ciclo de vida, roles y reparto al liberar: un contrato Soroban desplegado en la testnet de Stellar y un programa Anchor desplegado en la devnet de Solana.',
-          'La API todavía no llama a ninguno. El ciclo de vida que manejas con `POST /v1/orders/{id}/events` es una simulación con ids de escrow sintéticos. La decisión de arquitectura para conectar la liquidación real está aceptada y sus primeras piezas están en revisión; mira la página de arquitectura.',
-          'Una vez conectado, el escrow, y no la API, será la autoridad sobre plazos, firmantes y el reparto al liberar.',
+          'En Stellar, la API puede armar cada transacción de una orden para que la firme su dueño, enviarla y seguir los eventos del escrow. El piloto alojado todavía no lo tiene habilitado: allí, el ciclo de vida que manejas con `POST /v1/orders/{id}/events` es una simulación con ids de escrow sintéticos. El programa de Solana no está conectado a la API.',
+          'Donde la liquidación está habilitada, el escrow, y no la API, es la autoridad sobre plazos, firmantes y el reparto al liberar.',
         ],
       },
       states: {
@@ -624,7 +633,7 @@ export const docsEs: DocsDictionary = {
         title: 'Crear y gestionar una orden',
         p: [
           'Crea la orden con el `quoteId`, tu propio `endUserRef` y la `endUserAccount` que recibe o aporta los USDC. La orden tiene exactamente los montos de la cotización. Kalea asigna un merchant y devuelve la orden en `created`. Luego síguela leyendo `GET /v1/orders/{id}`.',
-          'Los estados son `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` y `disputed`. Hoy los manejas con `POST /v1/orders/{id}/events`, como simulación. En una orden de compra el merchant bloquea el escrow, tú marcas el fiat como enviado por tu usuario final y el merchant libera; en una orden de venta tú bloqueas, el merchant marca el fiat como enviado y tú liberas.',
+          'Los estados son `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` y `disputed`. En el piloto alojado los manejas con `POST /v1/orders/{id}/events`, como simulación. Donde la liquidación está habilitada, cada parte firma su transacción y la orden sigue a su escrow. En una orden de compra el merchant bloquea el escrow, tú marcas el fiat como enviado por tu usuario final y el merchant libera; en una orden de venta tú bloqueas, el merchant marca el fiat como enviado y tú liberas.',
         ],
       },
       {
@@ -668,7 +677,7 @@ export const docsEs: DocsDictionary = {
           'Al reintentar una orden repites el mismo `quoteId` en lugar de pedir una cotización nueva.',
           'Consultas el estado de la orden y manejas cada estado terminal: released, cancelled y expired.',
           'Muestras a tus usuarios finales solo el precio all-in y los montos exactos.',
-          'Sabes que la API simula la liquidación y que los contratos son despliegues de prueba sin auditar.',
+          'Sabes que el piloto alojado simula la liquidación y que los contratos son despliegues de prueba sin auditar.',
           'Antes de usar fondos reales siguen pendientes: almacenamiento persistente, conexión real al escrow, webhooks, una auditoría externa y licencias por país.',
         ],
       },
@@ -743,7 +752,7 @@ export const docsEs: DocsDictionary = {
           ],
           [
             'Ciclo de vida de la orden',
-            'Simulación en memoria con ids de escrow sintéticos.',
+            'Simulación con ids de escrow sintéticos en el piloto alojado; con la liquidación habilitada, las órdenes siguen al escrow de Stellar.',
             'simulated',
           ],
           [
@@ -790,14 +799,14 @@ export const docsEs: DocsDictionary = {
         title: 'Capa de API y lógica de dominio',
         p: [
           'La API es una aplicación Hono creada con `createApp`, lo que vuelve deterministas las pruebas al inyectar el reloj, los límites y la fuente de tasas. Las rutas validan con Zod y delegan en el paquete de dominio compartido. El único lugar donde una orden cambia de estado es `applyEvent`, y siempre consulta antes a `canTransition()`.',
-          'La tasa de referencia es un puerto: un adaptador estático sirve las tasas demo y un adaptador de CoinGecko sirve las tasas en vivo, elegidos una sola vez en la raíz de composición.',
+          'La tasa de referencia es un puerto: un adaptador estático sirve las tasas demo, y los adaptadores de CoinGecko y Yadio sirven las tasas en vivo, elegidos una sola vez en la raíz de composición.',
         ],
       },
       persistence: {
         title: 'Persistencia',
         p: [
           'No hay base de datos. Integradores, merchants, órdenes, el libro de comisiones y la bóveda de recompensas simulada viven en memoria y desaparecen al reiniciar el proceso. El limitador de tasa y los nonces de acceso usados también son por proceso.',
-          'El estado on-chain, una vez conectado, vivirá en las cuentas de escrow de cada red.',
+          'El estado on-chain vive en las cuentas de escrow de cada red.',
         ],
       },
       security: {
@@ -887,19 +896,19 @@ export const docsEs: DocsDictionary = {
       settlementFlow: {
         title: 'Flujo de liquidación',
         p: [
-          'Hoy la API simula los primeros cuatro pasos. En el diseño objetivo, Kalea no tiene ninguna clave que pueda firmar por un depositante o un destinatario: arma las transacciones, los usuarios las firman y la cadena, no la API, mueve el estado.',
+          'La API puede ejecutar estos pasos en la testnet de Stellar, pero el piloto alojado todavía no los tiene habilitados y simula el ciclo de vida. Kalea no tiene ninguna clave que pueda firmar por un depositante o un destinatario: arma las transacciones, los usuarios las firman y la cadena, no la API, mueve el estado.',
         ],
         steps: [
           {
             title: 'Armar la transacción',
-            detail: 'La API arma la transacción de bloqueo para el depositante. Planificado.',
-            status: 'planned',
+            detail: 'La API arma la transacción de bloqueo para el depositante.',
+            status: 'implemented',
           },
           {
             title: 'Firma de la wallet',
             detail:
-              'Firma la propia wallet del depositante. Kalea no tiene ninguna clave que pueda firmar por un depositante o destinatario. Planificado.',
-            status: 'planned',
+              'Firma la propia wallet del depositante. Kalea no tiene ninguna clave que pueda firmar por un depositante o destinatario.',
+            status: 'implemented',
           },
           {
             title: 'Escrow on-chain',
@@ -910,13 +919,13 @@ export const docsEs: DocsDictionary = {
           {
             title: 'Evento finalizado',
             detail:
-              'El adaptador reporta eventos finalizados, sin duplicados y reconciliados con el estado on-chain. Planificado.',
-            status: 'planned',
+              'El adaptador reporta eventos finalizados, sin duplicados y reconciliados con el estado on-chain.',
+            status: 'implemented',
           },
           {
             title: 'Actualización del ciclo de vida',
             detail:
-              'La API aplica el evento mediante `canTransition()`. Hoy ese mismo paso es una simulación.',
+              'La API aplica el evento mediante `canTransition()`. En el piloto alojado ese mismo paso es una simulación.',
             status: 'simulated',
           },
         ],
@@ -926,7 +935,7 @@ export const docsEs: DocsDictionary = {
         columns: ['Servicio', 'Rol', 'Estado'],
         rows: [
           [
-            'CoinGecko',
+            'CoinGecko y Yadio',
             'Tasas de referencia en vivo para BRL, MXN, ARS, CLP y USD cuando hay una clave configurada. Opcional.',
             'implemented',
           ],
@@ -1013,7 +1022,7 @@ export const docsEs: DocsDictionary = {
     coverage: {
       title: 'Cobertura y redes',
       p: [
-        'Hay precios demo para cuatro corredores. Los otros cuatro países están en el catálogo y todavía no tienen precios. Las tasas en vivo vienen de CoinGecko solo cuando la API tiene una clave y solo para BRL y MXN.',
+        'Hay precios demo para cuatro corredores. Los otros cuatro países están en el catálogo y todavía no tienen precios. Las tasas en vivo vienen de CoinGecko para BRL y MXN y de Yadio para BOB y PEN, cuando la API los tiene configurados.',
         'Redes de liquidación: un escrow Soroban en la testnet de Stellar y un escrow Anchor en la devnet de Solana. USDT y las redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) y Tron están planificadas.',
       ],
       columns: ['País', 'Moneda', 'Rieles', 'Estado'],
@@ -1026,7 +1035,7 @@ export const docsEs: DocsDictionary = {
         'Kalea es un prototipo en testnet. No lo uses con fondos reales. Estas son las brechas conocidas hoy.',
       ],
       list: [
-        'El ciclo de vida de la orden es una simulación: la API todavía no llama a los contratos de escrow y los ids de escrow son sintéticos.',
+        'En el piloto alojado, el ciclo de vida de la orden es una simulación con ids de escrow sintéticos: la API puede armar y enviar las transacciones del escrow en Stellar, pero el piloto todavía no lo tiene habilitado.',
         'El estado vive en memoria. Reiniciar la API pierde órdenes, saldos y recompensas.',
         'No hay endpoint para recargar saldo; los saldos salen de la configuración demo.',
         'No hay webhooks, SDK ni paginación.',

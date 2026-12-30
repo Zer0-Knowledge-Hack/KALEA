@@ -48,7 +48,7 @@ export const ptBr: Dictionary = {
     secondary: 'Explore a API',
     diagram: {
       title: 'Fluxo de integração',
-      note: 'Hoje a API simula o ciclo de vida da ordem; os contratos de escrow estão implantados em redes de teste.',
+      note: 'Hoje o piloto hospedado simula o ciclo de vida da ordem; os contratos de escrow estão implantados em redes de teste.',
       steps: [
         {
           label: 'Seu sistema',
@@ -146,7 +146,7 @@ export const ptBr: Dictionary = {
     mergeFiat: 'Fiat · trilhos locais',
     mergeCoin: 'Stablecoin · on-chain',
     mergeOrder: 'Uma ordem',
-    note: 'Hoje em redes de teste: o programa de escrow na Solana (devnet) e o contrato de escrow na Soroban (testnet) já estão implantados, e a API ainda simula o ciclo de vida do pedido enquanto é integrada.',
+    note: 'Hoje em redes de teste: o programa de escrow na Solana (devnet) e o contrato de escrow na Soroban (testnet) já estão implantados, e o piloto hospedado ainda simula o ciclo de vida do pedido até a liquidação on-chain ser habilitada.',
   },
   examples: {
     eyebrow: 'Exemplos reais',
@@ -216,6 +216,7 @@ export const ptBr: Dictionary = {
     sourceLive: 'Cotação ao vivo · API de demonstração em testnet',
     sourceDemo: 'Preços de demonstração · valores ilustrativos',
     rateRefLive: 'Referência de preço médio de mercado da CoinGecko',
+    rateRefYadio: 'Referência de mercado livre do Yadio',
     rateUpdated: ', atualizada às {time}',
     rateRefDemo: 'Taxa de referência de demonstração; não é um dado de mercado ao vivo',
     poweredBy: 'Com tecnologia',
@@ -295,7 +296,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Quais países são atendidos?',
-          a: 'Bolívia, Brasil, Peru e México têm preços de demonstração em testnet. Argentina, Colômbia, Chile e Equador estão planejados.',
+          a: 'Bolívia, Brasil, Peru e México têm cotações de teste baseadas em taxas de referência ao vivo. Argentina, Colômbia, Chile e Equador estão planejados.',
         },
         {
           q: 'A Kalea guarda o dinheiro dos meus usuários?',
@@ -303,7 +304,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Posso usar a Kalea com fundos reais hoje?',
-          a: 'Ainda não. A Kalea roda em testnet com preços de demonstração. Os requisitos de licenciamento serão avaliados país a país antes de operar com fundos reais.',
+          a: 'Ainda não. A Kalea roda em testnet com cotações de teste. Os requisitos de licenciamento serão avaliados país a país antes de operar com fundos reais.',
         },
       ],
     },

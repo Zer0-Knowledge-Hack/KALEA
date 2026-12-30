@@ -50,7 +50,7 @@ export const en = {
     secondary: 'Explore the API',
     diagram: {
       title: 'Integration flow',
-      note: 'The API simulates the order lifecycle today; escrow contracts are deployed on test networks.',
+      note: 'The hosted pilot simulates the order lifecycle today; escrow contracts are deployed on test networks.',
       steps: [
         {
           label: 'Your system',
@@ -146,7 +146,7 @@ export const en = {
     mergeFiat: 'Fiat · local rails',
     mergeCoin: 'Stablecoin · on-chain',
     mergeOrder: 'One order',
-    note: 'Test networks today: the Solana escrow program (devnet) and the Soroban escrow contract (testnet) are deployed, and the API still runs the order lifecycle as a simulation while it is wired in.',
+    note: 'Test networks today: the Solana escrow program (devnet) and the Soroban escrow contract (testnet) are deployed, and the hosted pilot still simulates the order lifecycle until on-chain settlement is enabled.',
   },
   examples: {
     eyebrow: 'Real examples',
@@ -216,6 +216,7 @@ export const en = {
     sourceLive: 'Live quote · testnet demo API',
     sourceDemo: 'Demo pricing · illustrative values',
     rateRefLive: 'Mid-market reference from CoinGecko',
+    rateRefYadio: 'Free-market reference from Yadio',
     rateUpdated: ', updated {time}',
     rateRefDemo: 'Demo reference rate, not live market data',
     poweredBy: 'Powered by',
@@ -287,7 +288,7 @@ export const en = {
         },
         {
           q: 'Which countries are covered?',
-          a: 'Bolivia, Brazil, Peru and Mexico have demo pricing on testnet. Argentina, Colombia, Chile and Ecuador are planned.',
+          a: 'Bolivia, Brazil, Peru and Mexico have test quotes based on live reference rates. Argentina, Colombia, Chile and Ecuador are planned.',
         },
         {
           q: "Does Kalea hold my users' money?",
@@ -295,7 +296,7 @@ export const en = {
         },
         {
           q: 'Can I use Kalea with real funds today?',
-          a: 'Not yet. Kalea runs on testnet with demo pricing. Licensing requirements will be assessed per country before operating with real funds.',
+          a: 'Not yet. Kalea runs on testnet with test quotes. Licensing requirements will be assessed per country before operating with real funds.',
         },
       ],
     },

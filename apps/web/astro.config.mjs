@@ -22,6 +22,8 @@ export default defineConfig({
     defaultLocale: 'en',
     routing: { prefixDefaultLocale: false },
   },
+  // Off in the E2E tests: the toolbar adds its own headings to the page, sometimes before a test looks for them.
+  devToolbar: { enabled: !process.env.E2E },
   integrations: [preact()],
   vite: {
     plugins: [tailwindcss()],

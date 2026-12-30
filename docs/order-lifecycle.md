@@ -97,6 +97,8 @@ Where the API settles on-chain, the owner of each action signs it:
 
 Submitting changes no status: the order moves when the event of its escrow arrives. No request sets a status there, with one exception: an order that is still `created` can be cancelled, as long as no `lock` was just sent and the network shows no escrow that holds its USDC.
 
+An order that was locked in the simulation (its escrow id starts with `sim_escrow_`) before the network settled on-chain stays in the simulation until it ends: requests still move it, and it has no transactions. `GET /v1/merchants/me/orders` marks each order with `settlesOnChain`.
+
 ## Disputes
 
 - A dispute resolves to `released` (fiat was paid) or `cancelled` (fiat was not paid; USDC refunded to the depositor).
@@ -105,11 +107,31 @@ Submitting changes no status: the order moves when the event of its escrow arriv
 - The arbiter resolves disputes ([escrow-spec.md](escrow-spec.md), section 2.2). The depositor can also concede by releasing.
 - TODO (open decision): the evidence and response deadlines.
 
+## History
+
+The history of an order is append-only: the database refuses to change or delete its entries. Each entry has:
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | `applied`, or `rejected` when the order did not change |
+| `from`, `to` | Statuses. `from` is null for the creation; on a rejection `to` is the one asked for |
+| `actor` | `integrator`, `merchant`, `chain` (an escrow event) or `system` |
+| `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied. For a rejected request: `invalid_transition`, `forbidden_actor`, `settled_on_chain` or `lock_in_flight`. For an escrow event that moved nothing: `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition`. For an escrow that reconciliation rejected (actor `system`, `to` is `escrow_locked`): `terms_mismatch` |
+| `at` | Time of the change; the network's time for an escrow event |
+| `txHash`, `evidenceHash` | Present where they exist, otherwise null |
+
+- An order and the entry of its change are stored together.
+- It holds no personal data.
+- An integrator reads the history of its own orders with `GET /v1/orders/{id}/history`, oldest first, in pages of `limit` entries (1 to 100, default 50). While `nextCursor` is not null, sending it back as `cursor` reads the next page.
+- Events that name no stored order are reported and not stored: the escrow is public, so anyone could grow the history.
+- A rejected escrow has one entry. A payment window that only looks wrong to reconciliation rejects nothing and adds none.
+- Orders created before the history existed have no earlier entries.
+
 ## Rules for every transition
 
 - An order takes its price and amounts from an unexpired quote (valid for five minutes) and they never change afterwards. A quote creates at most one order.
 - An order names two different accounts on its network, fixed at creation: the end user's, supplied by the integrator, and the one linked to the merchant. The end user's account must be able to receive USDC.
-- Every transition records the actor, timestamp, evidence and, when on-chain, the transaction hash.
+- Every transition records the actor, timestamp, evidence and, when on-chain, the transaction hash (see [History](#history)).
 - Retries are idempotent: repeating a transition returns the same order state, and repeating an order request with the same quote returns the original order.
 - An on-chain event moves an order only if the escrow read from the network has the order's parties, amounts, timeouts and reference, and has reached the status the event names. Otherwise the event is recorded and reported, and the order does not change.
 - Only the escrow of the accepted lock can move the order afterwards. An escrow with the same reference and other terms cannot cancel or expire it.

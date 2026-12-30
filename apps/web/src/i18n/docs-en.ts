@@ -77,7 +77,11 @@ export const docsEn = {
     lifecycle: 'Order lifecycle',
     merchant: 'Merchant API',
   },
-  rateLimits: { demo: '30 requests per minute per IP', auth: '60 requests per minute per IP' },
+  rateLimits: {
+    demo: '30 requests per minute per IP',
+    auth: '60 requests per minute per IP',
+    transactions: '60 requests per minute per integrator or merchant, shared by build and submit',
+  },
   params: {
     action: 'What the owner is going to sign.',
     evidence: 'SHA-256 hash of the payment receipt, in lowercase hex. Only for `mark_paid`.',
@@ -104,6 +108,8 @@ export const docsEn = {
     account: 'Stellar public key (G…) of the merchant that wants to sign in.',
     transaction:
       'The challenge transaction returned by the challenge route, signed by the merchant account, as XDR.',
+    limit: 'Maximum number of entries in the page, from 1 to 100. Default 50.',
+    cursor: 'The `nextCursor` of the previous page. Opaque: do not build or change it.',
   },
   endpoints: {
     health: {
@@ -144,6 +150,11 @@ export const docsEn = {
       summary: 'Get an order',
       purpose: 'Reads one order. Orders of other integrators answer 404, never 403.',
     },
+    orderHistory: {
+      summary: 'Get the history of an order',
+      purpose:
+        'Every change of the order and every rejected request or escrow event, oldest first, with actor, reason code and, where they exist, transaction and evidence hashes. Entries are never changed or deleted. The list is paginated: while `nextCursor` is not null, send it back as `cursor` to read the next page.',
+    },
     cancelOrder: {
       summary: 'Cancel an order',
       purpose:
@@ -167,7 +178,7 @@ export const docsEn = {
     orderEvent: {
       summary: 'Advance the order lifecycle (simulation)',
       purpose:
-        'Moves an order through the lifecycle, only where nothing settles on-chain. It is a simulation of what the escrow will do on-chain: no funds move and the escrow id is synthetic. Each transition is checked with `canTransition()` and with who is allowed to perform it. Repeating the transition that produced the current status returns the order unchanged.',
+        'Moves an order through the lifecycle, only if the order does not settle on-chain. It is a simulation of what the escrow does on-chain: no funds move and the escrow id is synthetic. Each transition is checked with `canTransition()` and with who is allowed to perform it. Repeating the transition that produced the current status returns the order unchanged.',
     },
     challenge: {
       summary: 'Start a merchant sign-in (SEP-10)',
@@ -234,8 +245,7 @@ export const docsEn = {
     transaction_failed: 'The network rejected it and nothing changed. Request a new one.',
     invalid_transition: 'The order cannot move from its current status to the requested one.',
     no_merchant_capacity: 'No merchant serves that country and rail with enough free capacity.',
-    rate_limited:
-      'Too many requests from this IP. Wait for the number of seconds in the `Retry-After` header.',
+    rate_limited: 'Too many requests. Wait for the number of seconds in the `Retry-After` header.',
     internal_error: 'Unexpected server error. The body never contains internal details.',
     reference_rate_unavailable: 'The reference rate for that country is degraded. Retry shortly.',
     network_unavailable: 'The settlement network could not be reached. Retry shortly.',
@@ -255,7 +265,7 @@ export const docsEn = {
           items: [
             'Quotes and order matching',
             'Order lifecycle and fees',
-            'Reference rates from CoinGecko',
+            'Reference rates from CoinGecko and Yadio',
           ],
         },
         {
@@ -331,7 +341,7 @@ export const docsEn = {
       {
         title: 'Escrow lock',
         detail:
-          'The party that provides USDC locks the fixed total in a per-order escrow. Contracts exist on test networks; the API simulates this step.',
+          'The party that provides USDC locks the fixed total in a per-order escrow. The API can build and submit this transaction on Stellar testnet; the hosted pilot has not enabled it yet and simulates this step.',
         owner: 'chain' as const,
         status: 'simulated' as const,
       },
@@ -385,7 +395,7 @@ export const docsEn = {
           'A quote starts from a mid-market reference rate in local currency per USDC. On a buy the all-in rate is the mid rate plus a markup; on a sell it is the mid rate minus a discount. The demo pricing uses 200 and 150 basis points.',
           'The spread funds two things inside the order: the merchant reward (150 basis points of the end-user USDC amount) and the insurance fund contribution (10 basis points). Your fee is separate and comes from your prefunded balance.',
           'Rounding never underfunds the escrow: the variable side of the conversion rounds against the end user by at most one unit, and the fee, reward and insurance round down. USDC uses 7 decimals.',
-          'The reference rate comes from a port. With a CoinGecko key configured, Brazil and Mexico are priced from live rates; Bolivia and Peru always use the demo rate because CoinGecko is not queried for those currencies. If a live rate is stale, rejected or unavailable, integrator quotes answer 503 instead of using an outdated value.',
+          'The reference rate comes from a port. Each currency has its own source: CoinGecko for Brazil and Mexico, and Yadio, which follows the free market, for Bolivia and Peru. Without its source configured, a country uses the demo rate. If a live rate is stale, rejected or unavailable, integrator quotes answer 503 instead of using an outdated value.',
           'A quote carries `expiresAt`, five minutes ahead. The quote is stored under its `id`, and until it expires an order can be created from it at exactly that price, even if the reference rate changes in between.',
         ],
       },
@@ -426,8 +436,8 @@ export const docsEn = {
         title: 'How settlement works',
         p: [
           'Kalea settles only USDC, through one escrow per order. Two escrow implementations exist with the same lifecycle, roles and release split: a Soroban contract deployed on Stellar testnet and an Anchor program deployed on Solana devnet.',
-          'The API does not call either of them yet. The lifecycle you drive through `POST /v1/orders/{id}/events` is a simulation with synthetic escrow ids. The architecture decision for connecting real settlement is accepted and its first pieces are in review; see the architecture page.',
-          'Once connected, the escrow, not the API, will be the authority for deadlines, signers and the release split.',
+          'On Stellar, the API can build every transaction of an order for its owner to sign, submit it and follow the events of the escrow. The hosted pilot has not enabled this yet: there, the lifecycle you drive through `POST /v1/orders/{id}/events` is a simulation with synthetic escrow ids. The Solana program is not connected to the API.',
+          'Where settlement is enabled, the escrow, not the API, is the authority for deadlines, signers and the release split.',
         ],
       },
       states: {
@@ -609,7 +619,7 @@ export const docsEn = {
         title: 'Create and manage an order',
         p: [
           'Create the order with the `quoteId`, your own `endUserRef` and the `endUserAccount` that receives or provides the USDC. The order has exactly the amounts of the quote. Kalea matches a merchant and returns the order in `created`. Then follow it by reading `GET /v1/orders/{id}`.',
-          'The statuses are `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` and `disputed`. Today you drive them with `POST /v1/orders/{id}/events`, as a simulation. On a buy order the merchant locks the escrow, you mark fiat as sent for your end user and the merchant releases; on a sell order you lock, the merchant marks fiat as sent and you release.',
+          'The statuses are `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` and `disputed`. In the hosted pilot you drive them with `POST /v1/orders/{id}/events`, as a simulation. Where settlement is enabled, each party signs its transaction instead and the order follows its escrow. On a buy order the merchant locks the escrow, you mark fiat as sent for your end user and the merchant releases; on a sell order you lock, the merchant marks fiat as sent and you release.',
         ],
       },
       {
@@ -653,7 +663,7 @@ export const docsEn = {
           'A retried order request repeats the same `quoteId` instead of requesting a new quote.',
           'You poll order status and handle every terminal status: released, cancelled and expired.',
           'You show your end users only the all-in price and exact amounts.',
-          'You know that settlement is simulated by the API and that contracts are unaudited test deployments.',
+          'You know that the hosted pilot simulates settlement and that contracts are unaudited test deployments.',
           'Before real funds: persistent storage, real escrow connection, webhooks, an external audit and licensing per country are still pending.',
         ],
       },
@@ -726,7 +736,11 @@ export const docsEn = {
             'Catalog, `computeQuote`, `selectMerchant`, `canTransition`, demo data.',
             'implemented',
           ],
-          ['Order lifecycle', 'In-memory simulation with synthetic escrow ids.', 'simulated'],
+          [
+            'Order lifecycle',
+            'Simulation with synthetic escrow ids in the hosted pilot; with settlement enabled, orders follow the Stellar escrow.',
+            'simulated',
+          ],
           [
             'Soroban escrow',
             'Per-order USDC escrow, deployed on Stellar testnet (a build that predates the review fixes).',
@@ -771,14 +785,14 @@ export const docsEn = {
         title: 'API layer and domain logic',
         p: [
           'The API is a Hono application created by `createApp`, which makes tests deterministic by injecting the clock, limits and the rate source. Routes validate with Zod and delegate to the shared domain package. The only place where an order changes status is `applyEvent`, and it always asks `canTransition()` first.',
-          'The reference rate is a port: a static adapter serves the demo rates and a CoinGecko adapter serves live ones, chosen once in the composition root.',
+          'The reference rate is a port: a static adapter serves the demo rates, and CoinGecko and Yadio adapters serve live ones, chosen once in the composition root.',
         ],
       },
       persistence: {
         title: 'Persistence',
         p: [
           'There is no database. Integrators, merchants, orders, the fee ledger and the simulated reward vault live in memory and disappear when the process restarts. The rate limiter and the used sign-in nonces are also per process.',
-          'On-chain state, once connected, will live in the escrow accounts of each network.',
+          'On-chain state lives in the escrow accounts of each network.',
         ],
       },
       security: {
@@ -858,19 +872,19 @@ export const docsEn = {
       settlementFlow: {
         title: 'Settlement flow',
         p: [
-          'Today the API simulates the first four steps. In the target design, Kalea holds no key that can sign for a depositor or recipient: it builds transactions, users sign them, and the chain, not the API, drives the status.',
+          'The API can run these steps on Stellar testnet, but the hosted pilot has not enabled them yet and simulates the lifecycle. Kalea holds no key that can sign for a depositor or recipient: it builds transactions, users sign them, and the chain, not the API, drives the status.',
         ],
         steps: [
           {
             title: 'Build transaction',
-            detail: 'The API builds the lock transaction for the depositor. Planned.',
-            status: 'planned' as const,
+            detail: 'The API builds the lock transaction for the depositor.',
+            status: 'implemented' as const,
           },
           {
             title: 'Wallet signature',
             detail:
-              'The depositor’s own wallet signs. Kalea holds no key that can sign for a depositor or recipient. Planned.',
-            status: 'planned' as const,
+              'The depositor’s own wallet signs. Kalea holds no key that can sign for a depositor or recipient.',
+            status: 'implemented' as const,
           },
           {
             title: 'Escrow on-chain',
@@ -881,13 +895,13 @@ export const docsEn = {
           {
             title: 'Finalized event',
             detail:
-              'The adapter reports finalized events, deduplicated and reconciled with on-chain state. Planned.',
-            status: 'planned' as const,
+              'The adapter reports finalized events, deduplicated and reconciled with on-chain state.',
+            status: 'implemented' as const,
           },
           {
             title: 'Lifecycle update',
             detail:
-              'The API applies the event through `canTransition()`. Today the same step is a simulation.',
+              'The API applies the event through `canTransition()`. In the hosted pilot the same step is a simulation.',
             status: 'simulated' as const,
           },
         ],
@@ -897,7 +911,7 @@ export const docsEn = {
         columns: ['Service', 'Role', 'Status'],
         rows: [
           [
-            'CoinGecko',
+            'CoinGecko and Yadio',
             'Live reference rates for BRL, MXN, ARS, CLP and USD when a key is configured. Optional.',
             'implemented',
           ],
@@ -976,7 +990,7 @@ export const docsEn = {
     coverage: {
       title: 'Coverage and networks',
       p: [
-        'Demo pricing exists for four corridors. The other four countries are in the catalog and have no pricing yet. Live rates come from CoinGecko only when the API has a key and only for BRL and MXN.',
+        'Demo pricing exists for four corridors. The other four countries are in the catalog and have no pricing yet. Live rates come from CoinGecko for BRL and MXN and from Yadio for BOB and PEN, when the API has them configured.',
         'Settlement networks: a Soroban escrow on Stellar testnet and an Anchor escrow on Solana devnet. USDT and EVM networks (Ethereum, Base, Polygon, Arbitrum, BNB Chain) and Tron are planned.',
       ],
       columns: ['Country', 'Currency', 'Rails', 'Status'],
@@ -989,7 +1003,7 @@ export const docsEn = {
         'Kalea is a testnet prototype. Do not use it with real funds. These are the known gaps today.',
       ],
       list: [
-        'The order lifecycle is a simulation: the API does not call the escrow contracts yet and escrow ids are synthetic.',
+        'In the hosted pilot the order lifecycle is a simulation with synthetic escrow ids: the API can build and submit the escrow transactions on Stellar, but the pilot has not enabled it yet.',
         'State lives in memory. Restarting the API loses orders, balances and rewards.',
         'There is no balance top-up endpoint; balances come from the demo configuration.',
         'No webhooks, no SDK and no pagination.',

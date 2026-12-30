@@ -1,5 +1,5 @@
 import { getConnInfo } from '@hono/node-server/conninfo';
-import type { Context, MiddlewareHandler } from 'hono';
+import type { Context, Env, MiddlewareHandler } from 'hono';
 
 export interface RateLimitConfig {
   limit: number;
@@ -30,15 +30,23 @@ export function clientIp(c: Context, trustedProxies = 0): string {
   }
 }
 
-/**
- * Fixed-window, in-memory limiter keyed by client IP. State is per app instance and
- * not shared across processes; good enough for a public demo, not for abuse protection at scale.
- */
-export function rateLimit(
-  { limit, windowMs }: RateLimitConfig,
+/** `rateLimitBy` keyed by client IP. */
+export const rateLimit = (
+  config: RateLimitConfig,
   now: () => number,
   trustedProxies = 0,
-): MiddlewareHandler {
+): MiddlewareHandler => rateLimitBy(config, now, (c) => clientIp(c, trustedProxies));
+
+/**
+ * Fixed-window, in-memory limiter: each key has its own counter, shared by every route that uses the same
+ * middleware. State is per app instance and not shared across processes; good enough for the pilot, not for abuse
+ * protection at scale.
+ */
+export function rateLimitBy<E extends Env>(
+  { limit, windowMs }: RateLimitConfig,
+  now: () => number,
+  keyOf: (c: Context<E>) => string,
+): MiddlewareHandler<E> {
   const windows = new Map<string, { start: number; count: number }>();
   let sweptAt = now();
   return async (c, next) => {
@@ -50,7 +58,7 @@ export function rateLimit(
       sweptAt = t;
     }
 
-    const key = clientIp(c, trustedProxies);
+    const key = keyOf(c);
     // An entry that outlived its window is replaced, so stale counters never throttle a new window.
     const current = windows.get(key);
     const w = current && t - current.start < windowMs ? current : { start: t, count: 0 };

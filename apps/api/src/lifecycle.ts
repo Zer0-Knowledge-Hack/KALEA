@@ -13,6 +13,7 @@ import {
 } from '@kalea/shared';
 import type { Actor } from './auth.js';
 import { ApiError } from './errors.js';
+import type { OrderChange } from './persistence/history.js';
 import type { Repositories } from './persistence/port.js';
 
 export const EVENT_TYPES = [
@@ -57,6 +58,10 @@ const ACTORS: Record<Side, Record<EventType, ActorKind[]>> = {
 /** Prefix of the escrow ids of the API simulation, which exist on no network. */
 export const SIMULATED_ESCROW = 'sim_escrow_';
 
+/** Whether this kind of actor may ask for the transition, whatever the status of the order. */
+export const mayRequest = ({ side }: Order, to: EventType, { kind }: Actor): boolean =>
+  ACTORS[side][to].includes(kind);
+
 /** Must run inside a unit of work that also read `order`. */
 export async function applyEvent(
   repos: Repositories,
@@ -65,7 +70,7 @@ export async function applyEvent(
   actor: Actor,
   now: number,
 ): Promise<Order> {
-  const allowed = ACTORS[order.side][to].includes(actor.kind);
+  const allowed = mayRequest(order, to, actor);
   // Idempotent retry: repeating the transition that produced the current status returns it unchanged.
   if (order.status === to && allowed) return order;
   if (!canTransition(order.status, to))
@@ -92,6 +97,7 @@ export async function applyEvent(
     order,
     to,
     now,
+    { actor: actor.kind, reason: 'requested' },
     to === 'escrow_locked'
       ? {
           escrowId: `${SIMULATED_ESCROW}${crypto.randomUUID()}`,
@@ -111,6 +117,7 @@ export async function applyTransition(
   order: Order,
   to: OrderStatus,
   now: number,
+  change: OrderChange,
   lock?: Pick<Order, 'escrowId' | 'paymentDeadline'>,
 ): Promise<Order> {
   if (!canTransition(order.status, to) || (to === 'escrow_locked') !== (lock !== undefined))
@@ -139,7 +146,7 @@ export async function applyTransition(
     });
     await repos.ledger.addInsurance(order.id, insuranceUsdc);
   }
-  await repos.orders.save(next);
+  await repos.orders.save(next, change);
   return next;
 }
 
@@ -154,7 +161,7 @@ export function integratorView(order: Order) {
 }
 
 /** Merchants see exact amounts plus their reward; never the Kalea fee or the integrator's identity. */
-export function merchantView(order: Order) {
+export function merchantView(order: Order, settlesOnChain: boolean) {
   const {
     breakdown,
     quoteId: _quoteId,
@@ -168,5 +175,7 @@ export function merchantView(order: Order) {
     kind: order.kind ?? 'transfer',
     merchantRewardUsdc: breakdown.merchantRewardUsdc,
     escrowUsdc: breakdown.escrowUsdc,
+    /** False for a simulated order: it has no transactions to sign. */
+    settlesOnChain,
   };
 }

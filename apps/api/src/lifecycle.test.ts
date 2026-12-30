@@ -320,6 +320,7 @@ describe('cancellation and scoping', () => {
       usdcAmount: 100,
       merchantRewardUsdc: 1.5,
       escrowUsdc: 101.6,
+      settlesOnChain: false,
     });
     expect(orders[0].integratorFeeUsdc).toBeUndefined();
     expect(orders[0].integratorId).toBeUndefined();

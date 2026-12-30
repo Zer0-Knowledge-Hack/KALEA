@@ -10,11 +10,11 @@ import {
   type SettlementPort,
 } from '@kalea/settlement';
 import type { Order } from '@kalea/shared';
-import { seedPersistence } from './app.js';
+import { seedPersistence, type AppConfig } from './app.js';
 import { hashApiKey } from './auth.js';
 import { applyTransition } from './lifecycle.js';
 import { createMemoryPersistence } from './persistence/memory.js';
-import { END_USER, KEYS, T0, buyBo, sellBo, setup } from './test-helpers.js';
+import { END_USER, KEYS, SEEDED, T0, buyBo, sellBo, setup } from './test-helpers.js';
 import { runOrderTimeouts } from './timeouts.js';
 
 const CHAIN = 'stellar:testnet';
@@ -25,7 +25,7 @@ const LOCK_TIMEOUT_SECS = 300;
 afterEach(() => vi.restoreAllMocks());
 
 /** An order on a network whose ports only record what they are asked. */
-async function onChain(side: 'buy' | 'sell' = 'buy') {
+async function onChain(side: 'buy' | 'sell' = 'buy', overrides: Partial<AppConfig> = {}) {
   const merchantKp = createStellarKeypair();
   const merchant = `${CHAIN}:${merchantKp.publicKey}`;
   const build = (action: string) =>
@@ -72,6 +72,7 @@ async function onChain(side: 'buy' | 'sell' = 'buy') {
         feeSponsor,
       },
     ]),
+    ...overrides,
   });
   const { token } = await (await app.merchantLogin(merchantKp)).json();
   const placed = await (await app.placeOrder(side === 'buy' ? buyBo : sellBo)).json();
@@ -95,11 +96,14 @@ async function onChain(side: 'buy' | 'sell' = 'buy') {
     feeSponsor,
     persistence,
     post,
+    merchantAuth: as.merchant,
     build: (who: keyof typeof as, action: string, more = {}) =>
       post('/transactions', who, { action, ...more }),
     submit: (who: keyof typeof as, transactionId: string, signedPayload = 'signed') =>
       post(`/transactions/${transactionId}/submit`, who, { signedPayload }),
     order: async () => (await persistence.orders.get(id))!,
+    rejections: async () =>
+      (await persistence.history.ofOrder(id)).filter((e) => e.outcome === 'rejected'),
     /** Moves the order as its events do. */
     reach: async (...path: Order['status'][]) => {
       for (const to of path)
@@ -109,6 +113,7 @@ async function onChain(side: 'buy' | 'sell' = 'buy') {
             (await repos.orders.get(id))!,
             to,
             T0,
+            SEEDED,
             to === 'escrow_locked'
               ? { escrowId: 'CC:7', paymentDeadline: new Date(T0 + 300_000).toISOString() }
               : undefined,
@@ -413,6 +418,91 @@ describe('where the network settles', () => {
     expect((await t.order()).status).toBe('escrow_locked');
   });
 
+  it('rejects a cancellation by the wrong party before it reads the network', async () => {
+    const t = await onChain();
+    const { transaction } = await t.build('merchant', 'lock');
+    const cancel = () => t.post('/events', 'merchant', { type: 'cancelled' });
+    const forbidden = { status: 403, error: { code: 'forbidden_actor' } };
+    expect(await cancel()).toMatchObject(forbidden);
+    // It does not learn from the answer that a lock was sent either.
+    await t.submit('merchant', transaction.id);
+    expect(await cancel()).toMatchObject(forbidden);
+    expect(t.settlement.findEscrow).not.toHaveBeenCalled();
+    expect(await t.rejections()).toMatchObject([
+      { to: 'cancelled', actor: 'merchant', reason: 'forbidden_actor' },
+      { to: 'cancelled', actor: 'merchant', reason: 'forbidden_actor' },
+    ]);
+  });
+
+  it('records the requests it rejects in the history', async () => {
+    const t = await onChain();
+    await t.post('/events', 'merchant', { type: 'escrow_locked' });
+    t.settlement.findEscrow.mockResolvedValueOnce({
+      ref: { chain: CHAIN, escrowId: 'CC:7' },
+      status: 'escrow_locked',
+    });
+    await t.post('/cancel', 'integrator', {});
+    const { transaction } = await t.build('merchant', 'lock');
+    await t.submit('merchant', transaction.id);
+    await t.post('/cancel', 'integrator', {});
+    expect(await t.rejections()).toMatchObject([
+      { from: 'created', to: 'escrow_locked', actor: 'merchant', reason: 'settled_on_chain' },
+      { from: 'created', to: 'cancelled', actor: 'integrator', reason: 'lock_in_flight' },
+      { from: 'created', to: 'cancelled', actor: 'integrator', reason: 'lock_in_flight' },
+    ]);
+  });
+
+  describe('an order locked in the simulation before the network settled', () => {
+    async function simulated() {
+      const t = await onChain();
+      await t.persistence.orders.save(
+        {
+          ...(await t.order()),
+          status: 'escrow_locked',
+          escrowId: 'sim_escrow_1',
+          paymentDeadline: new Date(T0 + 300_000).toISOString(),
+        },
+        SEEDED,
+      );
+      return t;
+    }
+
+    it('still reaches its end by request, and has no transactions', async () => {
+      const t = await simulated();
+      expect(await t.build('integrator', 'mark_paid', { evidence: EVIDENCE })).toMatchObject({
+        status: 409,
+        error: { code: 'settlement_unavailable' },
+      });
+      expect(await t.post('/events', 'integrator', { type: 'fiat_sent' })).toMatchObject({
+        status: 200,
+        order: { status: 'fiat_sent' },
+      });
+      expect(await t.post('/events', 'merchant', { type: 'released' })).toMatchObject({
+        status: 200,
+        order: { status: 'released', settlesOnChain: false },
+      });
+      expect((await t.order()).status).toBe('released');
+    });
+
+    it('can still be cancelled by request', async () => {
+      const t = await simulated();
+      expect(await t.post('/cancel', 'integrator', {})).toMatchObject({
+        status: 200,
+        order: { status: 'cancelled' },
+      });
+      expect((await t.order()).status).toBe('cancelled');
+    });
+  });
+
+  it('tells the merchant which orders settle on-chain', async () => {
+    const t = await onChain();
+    const listed = async () =>
+      (await (await t.call('/v1/merchants/me/orders', t.merchantAuth)).json()).orders[0];
+    expect(await listed()).toMatchObject({ id: t.id, settlesOnChain: true });
+    await t.persistence.orders.save({ ...(await t.order()), escrowId: 'sim_escrow_1' });
+    expect(await listed()).toMatchObject({ id: t.id, settlesOnChain: false });
+  });
+
   it('an order without an escrow can be cancelled, and its lock is not sent after it', async () => {
     const t = await onChain();
     const { transaction } = await t.build('merchant', 'lock');
@@ -489,5 +579,53 @@ describe('where the network settles', () => {
       status: 200,
       order: { status: 'cancelled' },
     });
+  });
+});
+
+describe('the limit of the transaction routes', () => {
+  const limited = { status: 429, error: { code: 'rate_limited' } };
+
+  it('is shared by build and submit, per authenticated party and not per address', async () => {
+    const t = await onChain('buy', { transactionRateLimit: { limit: 2, windowMs: 60_000 } });
+    const { transaction } = await t.build('merchant', 'lock');
+    expect((await t.submit('merchant', transaction.id)).status).toBe(202);
+    expect(await t.build('merchant', 'lock')).toMatchObject(limited);
+    expect(await t.submit('merchant', transaction.id)).toMatchObject(limited);
+    const moved = await t.call(`/v1/orders/${t.id}/transactions`, {
+      ...t.merchantAuth,
+      body: { action: 'lock' },
+      headers: { 'X-Forwarded-For': '203.0.113.7, 10.0.0.1' },
+    });
+    expect(moved.status).toBe(429);
+    expect(moved.headers.get('Retry-After')).toBe('60');
+    expect(t.settlement.buildLock).toHaveBeenCalledOnce();
+    expect(t.settlement.submit).toHaveBeenCalledOnce();
+
+    // The others keep their own, from the same address.
+    expect((await t.build('integrator', 'lock')).status).toBe(403);
+    expect((await t.build('other', 'lock')).status).toBe(404);
+    // Reading the order is not limited.
+    expect((await t.call('/v1/merchants/me/orders', t.merchantAuth)).status).toBe(200);
+
+    t.clock.now += 60_000;
+    expect((await t.build('merchant', 'lock')).status).toBe(201);
+  });
+
+  it('does not count requests without valid credentials', async () => {
+    const t = await onChain('buy', { transactionRateLimit: { limit: 1, windowMs: 60_000 } });
+    for (let i = 0; i < 3; i++) {
+      const res = await t.call(`/v1/orders/${t.id}/transactions`, {
+        key: 'wrong',
+        body: { action: 'lock' },
+      });
+      expect(res.status).toBe(401);
+    }
+    expect((await t.build('merchant', 'lock')).status).toBe(201);
+  });
+
+  it('is on by default', async () => {
+    const t = await onChain();
+    for (let i = 0; i < 60; i++) expect((await t.build('merchant', 'release')).status).toBe(409);
+    expect(await t.build('merchant', 'release')).toMatchObject(limited);
   });
 });

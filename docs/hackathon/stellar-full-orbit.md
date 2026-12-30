@@ -41,7 +41,7 @@ The ["Build Your Bridge" record](stellar-build-your-bridge.md) already covers th
 | Escrow watcher | The API reads the new escrow events every minute on Cloudflare Workers, or every five seconds on Node.js, and continues from its saved position after a restart. It also runs the check of missed events. The hosted API has run it since 27 December ([#162](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/162)). Reading the event history stays within the request limit of a Worker run ([#171](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/171)) |
 | Order timeouts | A scheduled pass expires the orders that were never locked ([#159](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/159)). With a fee sponsor account, it also submits `expire` and `dispute` when their timeouts pass, and the order follows the escrow events ([#175](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/175)). The hosted API does not have that account yet |
 | Pilot API | State in PostgreSQL ([#122](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/122)), commands to add integrators and merchants ([#130](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/130)), merchant sessions tied to a chain-qualified account ([#120](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/120)) and hosting on Cloudflare Workers ([#148](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/148)) |
-| Design and documentation | ADR 0002, the design of the testnet pilot, still `Proposed` ([#119](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/119)), the layout of the on-chain code ([#106](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/106)) and the Stellar section of the README ([#133](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/133)) |
+| Design and documentation | ADR 0002, the design of the testnet pilot, `Accepted` ([#119](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/119)), the layout of the on-chain code ([#106](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/106)) and the Stellar section of the README ([#133](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/133)) |
 
 The Solana, CoinGecko and website work of the same period is not listed here, and neither are test, CI and dependency updates.
 
@@ -80,6 +80,6 @@ All their transactions, the WASM hash and the earlier deployments are in [testne
 - Testnet only, and not audited.
 - Fiat payments are simulated.
 - The API follows the events of the escrow. With a fee sponsor configured, it also builds the order transactions for their owners to sign, and submits them. The pilot has not enabled that yet, so its own lifecycle endpoints are still a simulation ([#64](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/64)). `pnpm demo:stellar` calls the contract directly; in `pnpm demo:stellar:api` the command plays the merchant and the user, and the API follows the order from the events.
-- Bolivia and Peru use demo reference rates.
+- Bolivia and Peru use free-market reference rates from Yadio, and no second source checks them yet.
 - The reward vault and insurance fund are plain accounts, so the 7-day reward lock is not enforced on-chain ([#40](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/40)).
 - The arbiter and the admin are single test accounts, not the multisigs that the specification requires.

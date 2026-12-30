@@ -32,6 +32,15 @@ export async function parseBody<S extends z.ZodType>(c: Context, schema: S): Pro
   } catch {
     throw new ApiError(400, 'invalid_json', 'Request body must be valid JSON');
   }
+  return validate(raw, schema);
+}
+
+/** Parses the query string against a schema, mapping failures to 400s. */
+export function parseQuery<S extends z.ZodType>(c: Context, schema: S): z.infer<S> {
+  return validate(c.req.query(), schema);
+}
+
+function validate<S extends z.ZodType>(raw: unknown, schema: S): z.infer<S> {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

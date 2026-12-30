@@ -2,7 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import pg from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { END_USER, buyBo, KEYS, setup } from '../test-helpers.js';
+import { END_USER, buyBo, KEYS, setup, SEEDED } from '../test-helpers.js';
 import { seedOf, seedPersistence } from '../app.js';
 import { hashApiKey } from '../auth.js';
 import { escrowTermsOf, externalRefOf } from '../escrow-terms.js';
@@ -114,6 +114,21 @@ async function stalled(p: Persistence, write: (repos: Repositories) => Promise<v
   return { done, finish, fail };
 }
 
+it('refuses to update or delete the history in the database', async () => {
+  const db = new PGlite();
+  cleanups.push(() => db.close());
+  const p = await createPostgresPersistence(pgliteDatabase(db));
+  await p.seed(seed);
+  await p.orders.save(order('a', 'created'), SEEDED);
+  for (const statement of [
+    "UPDATE order_history SET order_id = 'b'",
+    'DELETE FROM order_history',
+    'TRUNCATE order_history',
+  ])
+    await expect(db.query(statement)).rejects.toThrow(/append-only/);
+  expect(await p.history.ofOrder('a')).toHaveLength(1);
+});
+
 describe.each(adapters)('%s persistence', (name, create) => {
   // PGlite has a single connection, so nothing can run beside an open transaction.
   const concurrent = it.skipIf(name === 'pglite');
@@ -126,8 +141,8 @@ describe.each(adapters)('%s persistence', (name, create) => {
 
   it('keeps the transactions of an order, and deletes only the expired ones never submitted', async () => {
     const p = await seeded();
-    await p.orders.save(order('a', 'created'));
-    await p.orders.save(order('b', 'created'));
+    await p.orders.save(order('a', 'created'), SEEDED);
+    await p.orders.save(order('b', 'created'), SEEDED);
     const transaction = (id: string, more: Partial<OrderTransaction> = {}): OrderTransaction => ({
       id,
       orderId: 'a',
@@ -154,6 +169,51 @@ describe.each(adapters)('%s persistence', (name, create) => {
     expect(await p.transactions.byOrder('a')).toEqual([sent, valid]);
   });
 
+  it('stores an entry with every change of status, and none without one', async () => {
+    const p = await seeded();
+    await p.orders.save(order('a', 'created'), SEEDED);
+    // The same status needs no entry and adds none.
+    await p.orders.save({ ...order('a', 'created'), rejectedEscrowId: 'x' });
+    await expect(p.orders.save(order('a', 'cancelled'))).rejects.toThrow(/history entry/);
+    await expect(p.orders.save(order('b', 'created'))).rejects.toThrow(/history entry/);
+    expect((await p.orders.get('a'))?.status).toBe('created');
+    expect(await p.orders.get('b')).toBeUndefined();
+    await p.orders.save(order('a', 'cancelled'), {
+      actor: 'chain',
+      reason: 'escrow_event',
+      txHash: 'tx',
+      evidenceHash: 'proof',
+    });
+    expect(await p.history.ofOrder('a')).toMatchObject([
+      { from: null, to: 'created' },
+      { from: 'created', to: 'cancelled', txHash: 'tx', evidenceHash: 'proof' },
+    ]);
+  });
+
+  it('leaves no entry when a unit of work rolls back', async () => {
+    const p = await seeded();
+    await expect(
+      p.transaction(async (repos) => {
+        await repos.orders.save(order('a', 'created'), SEEDED);
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(await p.history.ofOrder('a')).toEqual([]);
+  });
+
+  it('reads a page of the history of one order', async () => {
+    const p = await seeded();
+    await p.orders.save(order('a', 'created'), SEEDED);
+    await p.orders.save(order('b', 'created'), SEEDED);
+    await p.orders.save(order('a', 'escrow_locked'), SEEDED);
+    await p.orders.save(order('a', 'fiat_sent'), SEEDED);
+    const page = async (offset: number, limit: number) =>
+      (await p.history.ofOrder('a', { offset, limit })).map((e) => e.to);
+    expect(await page(0, 2)).toEqual(['created', 'escrow_locked']);
+    expect(await page(2, 2)).toEqual(['fiat_sent']);
+    expect(await page(3, 2)).toEqual([]);
+  });
+
   it('lists the open orders of a network, oldest first', async () => {
     const p = await seeded();
     for (const [id, status] of [
@@ -161,16 +221,19 @@ describe.each(adapters)('%s persistence', (name, create) => {
       ['a', 'created'],
       ['c', 'released'],
     ] as const)
-      await p.orders.save(order(id, status));
-    await p.orders.save({ ...order('d', 'created'), chain: 'solana:devnet' } as unknown as Order);
+      await p.orders.save(order(id, status), SEEDED);
+    await p.orders.save(
+      { ...order('d', 'created'), chain: 'solana:devnet' } as unknown as Order,
+      SEEDED,
+    );
     expect((await p.orders.open('stellar:testnet')).map((o) => o.id)).toEqual(['b', 'a']);
   });
 
   it('finds an order by its escrow reference', async () => {
     const p = await seeded();
-    await p.orders.save(order('a', 'created'));
-    await p.orders.save(order('b', 'created'));
-    await p.orders.save(order('b', 'cancelled'));
+    await p.orders.save(order('a', 'created'), SEEDED);
+    await p.orders.save(order('b', 'created'), SEEDED);
+    await p.orders.save(order('b', 'cancelled'), SEEDED);
     expect(await p.orders.byExternalRef(externalRefOf('b'))).toEqual(order('b', 'cancelled'));
     expect(await p.orders.byExternalRef(externalRefOf('c'))).toBeUndefined();
   });
@@ -187,12 +250,12 @@ describe.each(adapters)('%s persistence', (name, create) => {
 
   it('sums only open orders, exactly', async () => {
     const p = await seeded();
-    await p.orders.save(order('a', 'created'));
-    await p.orders.save(order('b', 'escrow_locked'));
-    await p.orders.save(order('c', 'released'));
+    await p.orders.save(order('a', 'created'), SEEDED);
+    await p.orders.save(order('b', 'escrow_locked'), SEEDED);
+    await p.orders.save(order('c', 'released'), SEEDED);
     expect(await p.orders.reservedFeesUsdc('int_wallet')).toBe(0.4000002);
     expect(await p.orders.committedUsdc('mer_andes')).toBe(0.2000004);
-    await p.orders.save(order('a', 'cancelled'));
+    await p.orders.save(order('a', 'cancelled'), SEEDED);
     expect(await p.orders.committedUsdc('mer_andes')).toBe(0.1000002);
     expect((await p.orders.byIntegrator('int_wallet')).map((o) => o.id)).toEqual(['a', 'b', 'c']);
   });
@@ -214,11 +277,13 @@ describe.each(adapters)('%s persistence', (name, create) => {
   it('finds the order of a quote, and lets a quote create only one order', async () => {
     const p = await seeded();
     const fromQuote = { ...order('a', 'created'), quoteId: 'q1' };
-    await p.orders.save(fromQuote);
-    await p.orders.save({ ...fromQuote, status: 'cancelled' });
+    await p.orders.save(fromQuote, SEEDED);
+    await p.orders.save({ ...fromQuote, status: 'cancelled' }, SEEDED);
     expect(await p.orders.byQuote('q1')).toEqual({ ...fromQuote, status: 'cancelled' });
     expect(await p.orders.byQuote('q2')).toBeUndefined();
-    await expect(p.orders.save({ ...order('b', 'created'), quoteId: 'q1' })).rejects.toThrow();
+    await expect(
+      p.orders.save({ ...order('b', 'created'), quoteId: 'q1' }, SEEDED),
+    ).rejects.toThrow();
     expect(await p.orders.get('b')).toBeUndefined();
   });
 
@@ -253,7 +318,7 @@ describe.each(adapters)('%s persistence', (name, create) => {
     const p = await seeded();
     await expect(
       p.transaction(async (repos) => {
-        await repos.orders.save(order('a', 'created'));
+        await repos.orders.save(order('a', 'created'), SEEDED);
         await repos.integrators.setBalance('int_wallet', 0);
         throw new Error('boom');
       }),
@@ -266,7 +331,7 @@ describe.each(adapters)('%s persistence', (name, create) => {
 
   concurrent('keeps writes made outside a unit of work that rolls back', async () => {
     const p = await seeded();
-    const unit = await stalled(p, (repos) => repos.orders.save(order('a', 'created')));
+    const unit = await stalled(p, (repos) => repos.orders.save(order('a', 'created'), SEEDED));
     const quote = { id: 'q1', integratorId: 'int_wallet' } as any;
     await p.quotes.save(quote);
     unit.fail(new Error('boom'));
@@ -277,7 +342,7 @@ describe.each(adapters)('%s persistence', (name, create) => {
 
   concurrent('reads a committed snapshot without waiting for a stalled write', async () => {
     const p = await seeded();
-    const unit = await stalled(p, (repos) => repos.orders.save(order('a', 'created')));
+    const unit = await stalled(p, (repos) => repos.orders.save(order('a', 'created'), SEEDED));
     const seen = await within(
       p.snapshot(async (repos) => {
         const before = await repos.orders.get('a');
@@ -294,9 +359,9 @@ describe.each(adapters)('%s persistence', (name, create) => {
 
   it('refuses writes in a snapshot', async () => {
     const p = await seeded();
-    await expect(p.snapshot((repos) => repos.orders.save(order('a', 'created')))).rejects.toThrow(
-      /read-only/i,
-    );
+    await expect(
+      p.snapshot((repos) => repos.orders.save(order('a', 'created'), SEEDED)),
+    ).rejects.toThrow(/read-only/i);
     expect(await p.orders.get('a')).toBeUndefined();
   });
 
@@ -401,14 +466,14 @@ describe('API reads against persistence', () => {
 
   it('reads the balance from one snapshot, so a release cannot slip in between', async () => {
     const memory = createMemoryPersistence(seed);
-    await memory.orders.save(order('a', 'fiat_sent'));
+    await memory.orders.save(order('a', 'fiat_sent'), SEEDED);
     const persistence: Persistence = {
       ...memory,
       orders: {
         ...memory.orders,
         // A release landing between the balance reads of a request that has no unit of work.
         reservedFeesUsdc: async (id) => {
-          await memory.orders.save(order('a', 'released'));
+          await memory.orders.save(order('a', 'released'), SEEDED);
           return memory.orders.reservedFeesUsdc(id);
         },
       },
@@ -479,7 +544,7 @@ describe.each(durable)('%s restart', (_name, backend) => {
     const { open } = await backend();
     const first = await open();
     await first.seed(seed);
-    await first.orders.save({ ...order('a', 'created'), quoteId: 'q0' });
+    await first.orders.save({ ...order('a', 'created'), quoteId: 'q0' }, SEEDED);
     await first.integrators.setBalance('int_wallet', 5);
     await first.ledger.addFee({ integratorId: 'int_wallet', orderId: 'a', amountUsdc: 1, at: 't' });
     await first.ledger.addInsurance('a', 0.1);

@@ -1,3 +1,4 @@
+import { SEEDED } from './test-helpers.js';
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -102,7 +103,7 @@ describe('Worker scheduled handler', () => {
   afterAll(() => raw.close());
 
   it('expires an overdue created order at the scheduled time and closes the database', async () => {
-    await persistence.orders.save(order('ord_c'));
+    await persistence.orders.save(order('ord_c'), SEEDED);
 
     await scheduled(T0 + 299_999);
     expect((await persistence.orders.get('ord_c'))?.status).toBe('created');
@@ -112,7 +113,7 @@ describe('Worker scheduled handler', () => {
   });
 
   it('fails the invocation when an order could not be processed', async () => {
-    await persistence.orders.save(order('ord_d'));
+    await persistence.orders.save(order('ord_d'), SEEDED);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     state.failWrites = true;
 
@@ -131,11 +132,14 @@ describe('Worker scheduled handler', () => {
   };
 
   it('reads the events before the timeouts, so a lock already on the network is kept', async () => {
-    await persistence.orders.save({ ...order('ord_e'), ...accounts });
+    await persistence.orders.save({ ...order('ord_e'), ...accounts }, SEEDED);
     // The event of a lock made at 4:50.
     network.sync = async () => {
       const locked = (await persistence.orders.get('ord_e'))!;
-      await persistence.orders.save({ ...locked, status: 'escrow_locked', escrowId: 'CC:1' });
+      await persistence.orders.save(
+        { ...locked, status: 'escrow_locked', escrowId: 'CC:1' },
+        SEEDED,
+      );
     };
 
     await scheduled(T0 + 300_000);
@@ -143,7 +147,7 @@ describe('Worker scheduled handler', () => {
   });
 
   it('keeps an order whose lock event was lost', async () => {
-    await persistence.orders.save({ ...order('ord_f'), ...accounts });
+    await persistence.orders.save({ ...order('ord_f'), ...accounts }, SEEDED);
     network.sync = async () => {};
     network.escrow = { ref: { escrowId: 'CC:2' } };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -158,13 +162,16 @@ describe('Worker scheduled handler', () => {
   });
 
   it('submits expire once for a locked order past its payment deadline', async () => {
-    await persistence.orders.save({
-      ...order('ord_h'),
-      ...accounts,
-      status: 'escrow_locked',
-      escrowId: 'CC:3',
-      paymentDeadline: new Date(T0 + 600_000).toISOString(),
-    });
+    await persistence.orders.save(
+      {
+        ...order('ord_h'),
+        ...accounts,
+        status: 'escrow_locked',
+        escrowId: 'CC:3',
+        paymentDeadline: new Date(T0 + 600_000).toISOString(),
+      },
+      SEEDED,
+    );
     network.sync = async () => {};
 
     await scheduled(T0 + 600_000);
@@ -173,7 +180,7 @@ describe('Worker scheduled handler', () => {
   });
 
   it('expires no order of the network when its events cannot be read', async () => {
-    await persistence.orders.save({ ...order('ord_g'), ...accounts });
+    await persistence.orders.save({ ...order('ord_g'), ...accounts }, SEEDED);
     network.sync = async () => {
       throw new Error('RPC down');
     };
