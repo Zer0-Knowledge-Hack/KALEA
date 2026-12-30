@@ -186,6 +186,27 @@ describe('settlement transactions', () => {
     expect(ix.accounts.insuranceFund.address).toBe(f.insuranceFund);
   });
 
+  it.each(['release', 'resolve'] as const)(
+    '%s pays the accounts fixed at lock, even after the config changed',
+    async (action) => {
+      const changed = { rewardVault: f.outsider.address, insuranceFund: f.outsider.address };
+      const status = action === 'release' ? Status.FiatSent : Status.Disputed;
+      const { rpc } = rpcWith(f, [
+        [f.config, configAccount(f, changed)],
+        [f.order, orderAccount(f, { status })],
+      ]);
+      const port = adapter(rpc);
+      const { payload } = await (action === 'release'
+        ? port.buildRelease(escrow(), toAccountRef(f.depositor.address))
+        : port.buildResolve(escrow(), 'release'));
+      const { escrow: ix } = decodePayload(payload);
+      expect(ix.accounts).toMatchObject({
+        rewardVault: { address: f.rewardVault },
+        insuranceFund: { address: f.insuranceFund },
+      });
+    },
+  );
+
   it('mark_paid carries the evidence hash', async () => {
     const evidence = 'cd'.repeat(32);
     const unsigned = await adapter().buildMarkFiatSent(

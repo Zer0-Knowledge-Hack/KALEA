@@ -214,6 +214,10 @@ export function orderAccount(f: Fixture, overrides: Partial<OrderArgs> = {}): St
       externalRef: getBase16(EXTERNAL_REF),
       bump: 254,
       vaultBump: 253,
+      rewardVault: f.rewardVault,
+      insuranceFund: f.insuranceFund,
+      rewardOwed: 0n,
+      insuranceOwed: 0n,
       ...overrides,
     }),
   };
