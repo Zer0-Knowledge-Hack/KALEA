@@ -56,6 +56,7 @@ Consequences:
 - The arbiter is a Kalea-operated multisig of at least 2 of 3 keys.
 - The admin is a multisig. The arbiter shares no member with the admin or with the upgrade authority.
 - A change of arbiter applies at once, and only to orders locked after it. No time lock is needed, because each order keeps the arbiter it was locked with.
+- A code upgrade waits for open orders, not for deferred release payouts, which outlive their closed order. New code could therefore move USDC held for a deferred payout. This is accepted so a vault or fund that can never receive USDC cannot block upgrades indefinitely; upgrades must preserve the deferred storage key and retry entry point, and the admin multisig is trusted not to redirect deferred funds.
 
 ## 3. Amounts
 
@@ -93,7 +94,7 @@ Applications show the payment deadline to the fiat payer and leave a margin befo
 | `cancelled` or `expired` | 0 | 0 | 0 | locked total |
 
 - A release pays the recipient in the transaction; if the recipient cannot receive USDC, the release reverts.
-- The reward and insurance parts are attempted in the same transaction. If either cannot receive USDC, the release still pays the recipient and keeps the unpaid amount in the escrow, recorded as owed to the address fixed at `lock`. Anyone can retry that payment to the same address; no caller or admin can redirect it. Deferred payments and retries emit events.
+- The reward and insurance parts are attempted in the same transaction. If either cannot receive USDC, the release still pays the recipient and keeps the unpaid amount in the escrow, recorded as owed to the address fixed at `lock`. Anyone can retry that payment to the same address; no caller or admin can redirect it through the contract functions. An upgrade can change that code (section 2.2). Deferred payments and retries emit events.
 - A refund never depends on the recipient, the reward vault or the insurance fund being able to receive USDC.
 
 ## 6. Configuration
@@ -144,7 +145,7 @@ Every transition and configuration change emits an event. Events carry enough fo
 | D18 | USDC decimals | 7 | 6 | Network |
 | D19 | Token program | One token contract, set at initialization | Token interface, so Token-2022 mints are accepted; only classic SPL Token is tested | Network |
 | D20 | Vault and fund at configuration | Any address | Token accounts of the USDC mint | Network |
-| D21 | Vault or fund cannot receive USDC on release | Recipient paid; unpaid part deferred to the pinned address and retryable by anyone | Release reverts | **Change Solana** ([#181](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/181)) |
+| D21 | Vault or fund cannot receive USDC on release | Recipient paid; unpaid part deferred to the pinned address and retryable by anyone | Release reverts | **Change Solana** ([#191](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/191)) |
 
 Before any non-devnet deployment, the admin, arbiter and upgrade roles are held by separate keys.
 

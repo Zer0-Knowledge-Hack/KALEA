@@ -53,7 +53,10 @@
 //! code after the upgrade delay. If the recipient cannot receive the token (no trustline, frozen by the issuer),
 //! `release` fails; the order can then be disputed and the arbiter can refund the depositor. If a pinned vault or
 //! fund can never receive the token, its deferred payment remains owed to that address; no admin or caller can
-//! redirect it.
+//! redirect it through the current functions. A code upgrade waits for open orders but not for deferred payments,
+//! which outlive their closed order, so new code could move that USDC. This is accepted so an address that can
+//! never receive the token cannot block upgrades forever; upgrades must preserve the deferred storage key and
+//! retry entry point, and the admin multisig is trusted not to redirect deferred funds.
 #![no_std]
 
 use soroban_sdk::{
@@ -697,9 +700,7 @@ impl KaleaEscrow {
             .persistent()
             .get(&key)
             .ok_or(Error::NoDeferredPayment)?;
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, ORDER_THRESHOLD, ORDER_BUMP);
+        env.storage().persistent().remove(&key);
         env.storage()
             .instance()
             .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
@@ -709,7 +710,6 @@ impl KaleaEscrow {
             &payment.recipient,
             &payment.amount,
         );
-        env.storage().persistent().remove(&key);
         PayoutRetried {
             id,
             kind,
