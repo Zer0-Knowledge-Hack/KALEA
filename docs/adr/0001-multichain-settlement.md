@@ -41,20 +41,27 @@ The API depends only on ports expressed in order-lifecycle terms. No port expose
 export interface SettlementPort {
   readonly chain: ChainId;
   buildLock(input: LockEscrowInput): Promise<UnsignedTx>;
-  buildMarkFiatSent(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
+  buildMarkFiatSent(ref: EscrowRef, signer: AccountRef, evidence: string): Promise<UnsignedTx>;
   buildRelease(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
   buildCancel(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
   buildExpire(ref: EscrowRef): Promise<UnsignedTx>;
   buildDispute(ref: EscrowRef, signer: AccountRef): Promise<UnsignedTx>;
   buildResolve(ref: EscrowRef, outcome: 'release' | 'refund'): Promise<UnsignedTx>;
   submit(signed: SignedTx): Promise<TxRef>;
+  canReceive(account: AccountRef, amount: BaseAmount): Promise<boolean>;
+  getEscrow(ref: EscrowRef): Promise<EscrowState | null>;
+  findEscrow(depositor: AccountRef, externalRef: string): Promise<EscrowState | null>;
+  poll(
+    handler: (event: SettlementEvent) => Promise<void>,
+    options?: { signal?: AbortSignal | undefined; onMissedEvents?: () => Promise<void> },
+  ): Promise<void>;
   watch(handler: (event: SettlementEvent) => Promise<void>): Unsubscribe;
 }
 
-// Server side: pays network fees for a transaction its owner already signed.
+// Server side: pays network fees for an action its owner already signed.
 export interface FeeSponsorPort {
   readonly chain: ChainId;
-  sponsor(signed: SignedTx): Promise<SignedTx>;
+  sponsor(signed: SignedTx, built: UnsignedTx): Promise<SignedTx>;
 }
 
 // Server side: proves who controls an account. Authentication only, never funds.
@@ -70,13 +77,19 @@ export interface WalletPort {
   readonly chain: ChainId;
   account(): Promise<AccountRef>;
   signTransaction(tx: UnsignedTx): Promise<SignedTx>;
-  signMessage(message: Challenge): Promise<SignedChallenge>;
+  signMessage(challenge: Challenge): Promise<SignedChallenge>;
 }
 ```
 
 The exact signatures are refined while the Stellar adapter is extracted. The rules they follow do not change: method names come from [order-lifecycle.md](../order-lifecycle.md), and no server-side port receives a key that belongs to a depositor or recipient.
 
 `WalletPort` is the `WalletProvider` port from [architecture.md](../architecture.md): Freighter on Stellar, a Solana wallet adapter, or an embedded wallet provider such as Privy (#46). `FeeSponsorPort` is the relayer. On Stellar the sponsor is the source account of the transaction and the owner signs only the Soroban authorization entry ([ADR 0002](0002-stellar-testnet-pilot.md) section 6, which replaces the CAP-0015 fee-bump first chosen here). On Solana it is a sponsored fee payer, which adds its own signature. In both, the sponsor pays the fee and authorizes no token movement.
+
+Port contracts in `packages/settlement/src/errors.ts` and [ADR 0002](0002-stellar-testnet-pilot.md) section 3:
+
+- **`SettlementPort.submit`:** rejects with `TransactionFailedError(hash, canSponsorAgain)` when the transaction changed nothing (`canSponsorAgain` indicates whether the same signed payload may be sponsored again or the owner must re-sign), and with `TransactionUnknownError(hash, cause)` when the transaction may have run and its hash must be checked before retrying.
+- **`SettlementPort` reads and polling:** `buildMarkFiatSent` takes the 32-byte receipt `evidence` hash (hex). `canReceive(account, amount)` checks whether the account can hold USDC and has room for `amount` more (throwing on network read failures so an outage is never treated as a no). `getEscrow` and `findEscrow` read on-chain escrow state for reconciliation and lookup. `poll` reads finalized events since the persisted cursor once (with optional `signal` and `onMissedEvents`) for schedulers that cannot keep a `watch` loop running.
+- **`FeeSponsorPort.sponsor`:** accepts the caller-retained `built: UnsignedTx` returned by `SettlementPort` (never taken from the signer) and rejects with `SponsorRejectedError` when `signed` differs from `built` in more than the signatures. For the pilot, every authorization has a 60 s validity window ([ADR 0002](0002-stellar-testnet-pilot.md) section 3); the API rejects authorizations expiring later, and resubmission with the same authorization is only allowed while it remains valid.
 
 ### 1a. Who signs each transition
 

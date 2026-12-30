@@ -12,7 +12,7 @@ Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers 
 
 - **One API for businesses.** A wallet or a payment company integrates once for pricing, merchant matching and settlement ([integrator docs](https://getkalea.pages.dev/docs/), [business model](docs/business-model.md)). *Today:* the API submits only `expire` and `dispute`, and Solana is not wired into it.
 - **Prices are checked on Stellar.** Live CoinGecko rates are compared with the Reflector oracles. If they differ by more than 2%, integrators get no quote ([details](#reflector-cross-check), [code](apps/api/src/rates/cross-check.ts)). *Today:* it covers BRL and MXN only, and without a fresh Reflector reading the rate is served unchecked.
-- **Merchants and users pay no network fee.** They sign only a Soroban authorization, and a sponsor account sends the transaction ([example on testnet](https://stellar.expert/explorer/testnet/tx/1102bcb285403911c27a0b0d3c45d85e9239d11907758922e645a95c52202fa0), [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)). *Today:* `pnpm demo:stellar` does this for a whole order, the API only for `expire` and `dispute`, and ADR 0002 is still `Proposed`.
+- **Merchants and users pay no network fee.** They sign only a Soroban authorization, and a sponsor account sends the transaction ([example on testnet](https://stellar.expert/explorer/testnet/tx/1102bcb285403911c27a0b0d3c45d85e9239d11907758922e645a95c52202fa0), [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)). *Today:* `pnpm demo:stellar` does this for a whole order, and the API only for `expire` and `dispute`.
 
 > **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It follows the events of the contract and can submit `expire` and `dispute`, but not the other actions yet, so the rest of its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
 
@@ -177,7 +177,7 @@ This starts the Kalea API on your computer, with its state in memory, and takes 
 
 The Pix payment is simulated here too, and the command plays the merchant and the user: the API does not build or send their transactions yet (see [Limits](#limits)).
 
-This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), whose status is still `Proposed`.
+This way of sponsoring fees is provisional: it follows [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md), which is `Accepted`.
 
 ### Check an order
 
