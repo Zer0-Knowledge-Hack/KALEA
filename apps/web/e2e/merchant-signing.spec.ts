@@ -259,6 +259,63 @@ test.describe('Merchant dashboard testnet pilot and Stellar signing', () => {
     expect(submittedPayload).toBeTruthy();
   });
 
+  test('offers the action again when a transaction with an unknown result changed nothing', async ({
+    page,
+  }) => {
+    const order = makeOrder({ id: 'ord_unknown', side: 'buy', status: 'created' });
+    let submissions = 0;
+    await page.clock.install();
+    await installMockFreighter(page, { address: TEST_ACCOUNT });
+    await seedSession(page);
+    await mockMerchantApi(page, [order], {
+      onSubmit: () => {
+        submissions++;
+        return { txHash: 'e'.repeat(64), confirmed: false };
+      },
+    });
+
+    await page.goto('/app/');
+    const lock = page.getByTestId('order-action-ord_unknown-lock');
+    const submitted = page.getByTestId('order-submitted-ord_unknown');
+    await lock.click();
+    await page.getByTestId('order-confirm-sign-ord_unknown').click();
+    await expect(submitted).toContainText(/awaiting confirmation/i);
+
+    await page.clock.runFor(60_000);
+    await expect(submitted).toContainText(/awaiting confirmation/i);
+    await expect(lock).toHaveCount(0);
+
+    await page.clock.runFor(70_000);
+    await expect(submitted).toContainText(/you can try again/i);
+    await lock.click();
+    await page.getByTestId('order-confirm-sign-ord_unknown').click();
+    await expect.poll(() => submissions).toBe(2);
+  });
+
+  for (const confirmed of [true, false]) {
+    test(`shows the new status without a reload after a submission (confirmed: ${confirmed})`, async ({
+      page,
+    }) => {
+      const order = makeOrder({ id: 'ord_moves', side: 'buy', status: 'fiat_sent' });
+      await page.clock.install();
+      await installMockFreighter(page, { address: TEST_ACCOUNT });
+      await seedSession(page);
+      await mockMerchantApi(page, [order], {
+        onSubmit: () => ({ txHash: 'f'.repeat(64), confirmed }),
+      });
+
+      await page.goto('/app/');
+      await page.getByTestId('order-action-ord_moves-release').click();
+      await page.getByTestId('order-confirm-sign-ord_moves').click();
+      await expect(page.getByTestId('order-submitted-ord_moves')).toBeVisible();
+
+      order.status = 'released';
+      await page.clock.runFor(11_000);
+      await expect(page.getByTestId('order-status-ord_moves')).toHaveText('released');
+      await expect(page.getByTestId('order-submitted-ord_moves')).toHaveCount(0);
+    });
+  }
+
   test('leaves order unchanged and shows inline error when wallet rejects signature', async ({
     page,
   }) => {
