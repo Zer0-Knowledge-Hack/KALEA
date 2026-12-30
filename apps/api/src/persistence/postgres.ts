@@ -166,6 +166,28 @@ function repositoriesOf(sql: Sql): Repositories {
         await rows(`DELETE FROM quotes WHERE (data->>'expiresAt') COLLATE "C" <= $1`, [cutoff]);
       },
     },
+    transactions: {
+      get: async (id) => (await data('SELECT data FROM order_transactions WHERE id = $1', [id]))[0],
+      save: async (t) => {
+        await rows(
+          `INSERT INTO order_transactions (id, order_id, data) VALUES ($1, $2, $3)
+           ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`,
+          [t.id, t.orderId, JSON.stringify(t)],
+        );
+      },
+      byOrder: (orderId) =>
+        data('SELECT data FROM order_transactions WHERE order_id = $1 ORDER BY position', [
+          orderId,
+        ]),
+      deleteUnsent: async (orderId, cutoff) => {
+        // Both times are ISO 8601 in UTC, so they compare as text.
+        await rows(
+          `DELETE FROM order_transactions WHERE order_id = $1
+           AND data->>'submittedAt' IS NULL AND (data->>'expiresAt') COLLATE "C" <= $2`,
+          [orderId, cutoff],
+        );
+      },
+    },
     idempotencyKeys: {
       get: async (integratorId, key) => {
         const [r] = await rows(

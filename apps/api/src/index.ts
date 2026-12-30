@@ -5,7 +5,7 @@ import { liveRates } from './rates/live.js';
 import { createPgDatabase } from './persistence/database.js';
 import { createMemoryPersistence } from './persistence/memory.js';
 import { createPostgresPersistence } from './persistence/postgres.js';
-import { liveSettlementSync } from './settlement-live.js';
+import { liveChainRegistry, liveSettlementSync } from './settlement-live.js';
 import { runSettlementLoop } from './settlement-sync.js';
 
 if (env.integratorKeys.length === 0)
@@ -28,7 +28,11 @@ async function startPersistence() {
 }
 
 const persistence = await startPersistence();
-const app = createApp({ ...(rates ? { rates } : {}), persistence });
+const app = createApp({
+  ...(rates ? { rates } : {}),
+  persistence,
+  chainRegistry: liveChainRegistry(persistence),
+});
 
 const sync = liveSettlementSync(persistence);
 if (sync) runSettlementLoop(sync);

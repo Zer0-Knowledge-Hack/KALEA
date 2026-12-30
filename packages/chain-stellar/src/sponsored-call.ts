@@ -11,14 +11,18 @@ import {
   type Transaction,
   type xdr,
 } from '@stellar/stellar-sdk';
-import { TransactionFailedError, TransactionUnknownError } from '@kalea/settlement';
+import {
+  ActionRefusedError,
+  TransactionFailedError,
+  TransactionUnknownError,
+} from '@kalea/settlement';
 
 export { TransactionFailedError, TransactionUnknownError };
 
 /**
- * Contract calls paid by a fee sponsor, as proposed in ADR 0002 (#119, under review). The sponsor is the source
- * of the transaction. The owner of the action signs only its Soroban authorization, which stays valid when the
- * transaction has to be built again:
+ * Contract calls paid by a fee sponsor, as decided in ADR 0002. The sponsor is the source of the transaction.
+ * The owner of the action signs only its Soroban authorization, which stays valid when the transaction has to be
+ * built again:
  *
  *   requestAuthorization -> authorize (in the owner's wallet) -> submitSponsored
  */
@@ -144,7 +148,7 @@ export async function requestAuthorization(
   const tx = await buildTransaction(context, sponsor, [operation]);
   const simulation = await retry(() => server.simulateTransaction(tx), delayOf(context));
   if (!rpc.Api.isSimulationSuccess(simulation))
-    throw new Error(`${call.method} was refused: ${simulation.error.split('\n')[0]}`);
+    throw new ActionRefusedError(call.method, simulation.error.split('\n')[0]!);
   const { sequence } = await retry(() => server.getLatestLedger(), delayOf(context));
   return {
     entries: simulation.result?.auth ?? [],

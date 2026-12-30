@@ -8,6 +8,7 @@ import type {
   IdempotencyRecord,
   IntegratorKey,
   MerchantAccount,
+  OrderTransaction,
   Persistence,
   Repositories,
   RewardEntry,
@@ -25,6 +26,7 @@ const emptyState = () => ({
   operatorAccounts: [] as MerchantAccount[],
   credits: [] as CreditEntry[],
   orders: new Map<string, Order>(),
+  transactions: new Map<string, OrderTransaction>(),
   history: [] as HistoryEntry[],
   quotes: new Map<string, StoredQuote>(),
   idempotencyKeys: new Map<string, IdempotencyRecord>(),
@@ -135,6 +137,18 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
             .filter((o) => o.merchantId === id)
             .map((o) => o.breakdown.escrowUsdc),
         ),
+    },
+    transactions: {
+      get: async (id) => copy(read().transactions.get(id)),
+      save: async (transaction) => put((s) => s.transactions, transaction.id, transaction),
+      byOrder: async (orderId) =>
+        copy([...read().transactions.values()].filter((t) => t.orderId === orderId)),
+      deleteUnsent: async (orderId, cutoff) =>
+        write((state) => {
+          for (const [id, t] of state.transactions)
+            if (t.orderId === orderId && t.submittedAt === null && t.expiresAt <= cutoff)
+              state.transactions.delete(id);
+        }),
     },
     history: {
       recordRejection: async (entry) => append((s) => s.history, entry),

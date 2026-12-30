@@ -77,8 +77,16 @@ export const docsEn = {
     lifecycle: 'Order lifecycle',
     merchant: 'Merchant API',
   },
-  rateLimits: { demo: '30 requests per minute per IP', auth: '60 requests per minute per IP' },
+  rateLimits: {
+    demo: '30 requests per minute per IP',
+    auth: '60 requests per minute per IP',
+    transactions: '60 requests per minute per integrator or merchant, shared by build and submit',
+  },
   params: {
+    action: 'What the owner is going to sign.',
+    evidence: 'SHA-256 hash of the payment receipt, in lowercase hex. Only for `mark_paid`.',
+    transactionId: 'The `id` of the transaction the API built.',
+    signedPayload: 'What the wallet returned after signing the `payload`.',
     id: 'Order id returned when the order was created, for example `ord_…`.',
     country:
       'ISO 3166-1 alpha-2 country code from the catalog: BO, AR, BR, CO, PE, MX, CL or EC. Only BO, BR, PE and MX have demo pricing.',
@@ -157,10 +165,20 @@ export const docsEn = {
       purpose:
         'Prefunded USDC balance, the part reserved by fees of open orders, what is available, and the fees paid so far.',
     },
+    buildTransaction: {
+      summary: 'Build an order transaction',
+      purpose:
+        'Returns what the owner of an action has to sign, on a network that settles on-chain. On a buy order the merchant locks and releases, and the integrator marks the payment or cancels; on a sell order it is the other way around. Either party can dispute. It has to be submitted within one minute.',
+    },
+    submitTransaction: {
+      summary: 'Submit a signed transaction',
+      purpose:
+        'Takes the signed payload, checks it against what the API built, pays the network fee and submits it once. The order does not change here: it moves when the event of its escrow arrives. With `confirmed: false` the result is not known yet: read the order for two minutes. If its status has not changed by then, build and sign a new transaction. The network refuses an action that already ran, so it never happens twice.',
+    },
     orderEvent: {
       summary: 'Advance the order lifecycle (simulation)',
       purpose:
-        'Moves an order through the lifecycle. Today this is a simulation of what the escrow will do on-chain: no funds move and the escrow id is synthetic. Each transition is checked with `canTransition()` and with who is allowed to perform it. Repeating the transition that produced the current status returns the order unchanged.',
+        'Moves an order through the lifecycle, only if the order does not settle on-chain. It is a simulation of what the escrow does on-chain: no funds move and the escrow id is synthetic. Each transition is checked with `canTransition()` and with who is allowed to perform it. Repeating the transition that produced the current status returns the order unchanged.',
     },
     challenge: {
       summary: 'Start a merchant sign-in (SEP-10)',
@@ -211,14 +229,26 @@ export const docsEn = {
     quote_already_used:
       'The quote already created an order with a different `endUserRef`, `endUserAccount` or `payee`. Request a new quote.',
     not_found: 'The route does not exist.',
+    settlement_unavailable:
+      'This order does not settle on-chain, so it has no transactions to sign.',
+    settled_on_chain: 'This order changes only through its escrow. Request a transaction instead.',
+    lock_in_flight:
+      'The lock of this order was already sent, so the order cannot be cancelled by request.',
+    lock_window_closed: 'The order is about to expire, so there is no time left to sign its lock.',
+    action_refused:
+      'The escrow would refuse the action now, for example because a deadline passed.',
+    transaction_not_found: 'The transaction does not exist, or someone else requested it.',
+    transaction_expired: 'It was not submitted within one minute. Request a new one.',
+    transaction_in_progress: 'It was already sent. Read the order to see its result.',
+    transaction_rejected:
+      'The signed payload is not what the API built, or its signature is not valid.',
+    transaction_failed: 'The network rejected it and nothing changed. Request a new one.',
     invalid_transition: 'The order cannot move from its current status to the requested one.',
     no_merchant_capacity: 'No merchant serves that country and rail with enough free capacity.',
-    rate_limited:
-      'Too many requests from this IP. Wait for the number of seconds in the `Retry-After` header.',
+    rate_limited: 'Too many requests. Wait for the number of seconds in the `Retry-After` header.',
     internal_error: 'Unexpected server error. The body never contains internal details.',
     reference_rate_unavailable: 'The reference rate for that country is degraded. Retry shortly.',
-    network_unavailable:
-      'The settlement network could not be read to check the account. Retry shortly.',
+    network_unavailable: 'The settlement network could not be reached. Retry shortly.',
   },
   home: {
     arch: {
@@ -311,7 +341,7 @@ export const docsEn = {
       {
         title: 'Escrow lock',
         detail:
-          'The party that provides USDC locks the fixed total in a per-order escrow. Contracts exist on test networks; the API simulates this step.',
+          'The party that provides USDC locks the fixed total in a per-order escrow. The API can build and submit this transaction on Stellar testnet; the hosted pilot has not enabled it yet and simulates this step.',
         owner: 'chain' as const,
         status: 'simulated' as const,
       },
@@ -406,8 +436,8 @@ export const docsEn = {
         title: 'How settlement works',
         p: [
           'Kalea settles only USDC, through one escrow per order. Two escrow implementations exist with the same lifecycle, roles and release split: a Soroban contract deployed on Stellar testnet and an Anchor program deployed on Solana devnet.',
-          'The API does not call either of them yet. The lifecycle you drive through `POST /v1/orders/{id}/events` is a simulation with synthetic escrow ids. The architecture decision for connecting real settlement is accepted and its first pieces are in review; see the architecture page.',
-          'Once connected, the escrow, not the API, will be the authority for deadlines, signers and the release split.',
+          'On Stellar, the API can build every transaction of an order for its owner to sign, submit it and follow the events of the escrow. The hosted pilot has not enabled this yet: there, the lifecycle you drive through `POST /v1/orders/{id}/events` is a simulation with synthetic escrow ids. The Solana program is not connected to the API.',
+          'Where settlement is enabled, the escrow, not the API, is the authority for deadlines, signers and the release split.',
         ],
       },
       states: {
@@ -589,7 +619,7 @@ export const docsEn = {
         title: 'Create and manage an order',
         p: [
           'Create the order with the `quoteId`, your own `endUserRef` and the `endUserAccount` that receives or provides the USDC. The order has exactly the amounts of the quote. Kalea matches a merchant and returns the order in `created`. Then follow it by reading `GET /v1/orders/{id}`.',
-          'The statuses are `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` and `disputed`. Today you drive them with `POST /v1/orders/{id}/events`, as a simulation. On a buy order the merchant locks the escrow, you mark fiat as sent for your end user and the merchant releases; on a sell order you lock, the merchant marks fiat as sent and you release.',
+          'The statuses are `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` and `disputed`. In the hosted pilot you drive them with `POST /v1/orders/{id}/events`, as a simulation. Where settlement is enabled, each party signs its transaction instead and the order follows its escrow. On a buy order the merchant locks the escrow, you mark fiat as sent for your end user and the merchant releases; on a sell order you lock, the merchant marks fiat as sent and you release.',
         ],
       },
       {
@@ -633,7 +663,7 @@ export const docsEn = {
           'A retried order request repeats the same `quoteId` instead of requesting a new quote.',
           'You poll order status and handle every terminal status: released, cancelled and expired.',
           'You show your end users only the all-in price and exact amounts.',
-          'You know that settlement is simulated by the API and that contracts are unaudited test deployments.',
+          'You know that the hosted pilot simulates settlement and that contracts are unaudited test deployments.',
           'Before real funds: persistent storage, real escrow connection, webhooks, an external audit and licensing per country are still pending.',
         ],
       },
@@ -706,7 +736,11 @@ export const docsEn = {
             'Catalog, `computeQuote`, `selectMerchant`, `canTransition`, demo data.',
             'implemented',
           ],
-          ['Order lifecycle', 'In-memory simulation with synthetic escrow ids.', 'simulated'],
+          [
+            'Order lifecycle',
+            'Simulation with synthetic escrow ids in the hosted pilot; with settlement enabled, orders follow the Stellar escrow.',
+            'simulated',
+          ],
           [
             'Soroban escrow',
             'Per-order USDC escrow, deployed on Stellar testnet (a build that predates the review fixes).',
@@ -758,7 +792,7 @@ export const docsEn = {
         title: 'Persistence',
         p: [
           'There is no database. Integrators, merchants, orders, the fee ledger and the simulated reward vault live in memory and disappear when the process restarts. The rate limiter and the used sign-in nonces are also per process.',
-          'On-chain state, once connected, will live in the escrow accounts of each network.',
+          'On-chain state lives in the escrow accounts of each network.',
         ],
       },
       security: {
@@ -838,19 +872,19 @@ export const docsEn = {
       settlementFlow: {
         title: 'Settlement flow',
         p: [
-          'Today the API simulates the first four steps. In the target design, Kalea holds no key that can sign for a depositor or recipient: it builds transactions, users sign them, and the chain, not the API, drives the status.',
+          'The API can run these steps on Stellar testnet, but the hosted pilot has not enabled them yet and simulates the lifecycle. Kalea holds no key that can sign for a depositor or recipient: it builds transactions, users sign them, and the chain, not the API, drives the status.',
         ],
         steps: [
           {
             title: 'Build transaction',
-            detail: 'The API builds the lock transaction for the depositor. Planned.',
-            status: 'planned' as const,
+            detail: 'The API builds the lock transaction for the depositor.',
+            status: 'implemented' as const,
           },
           {
             title: 'Wallet signature',
             detail:
-              'The depositor’s own wallet signs. Kalea holds no key that can sign for a depositor or recipient. Planned.',
-            status: 'planned' as const,
+              'The depositor’s own wallet signs. Kalea holds no key that can sign for a depositor or recipient.',
+            status: 'implemented' as const,
           },
           {
             title: 'Escrow on-chain',
@@ -861,13 +895,13 @@ export const docsEn = {
           {
             title: 'Finalized event',
             detail:
-              'The adapter reports finalized events, deduplicated and reconciled with on-chain state. Planned.',
-            status: 'planned' as const,
+              'The adapter reports finalized events, deduplicated and reconciled with on-chain state.',
+            status: 'implemented' as const,
           },
           {
             title: 'Lifecycle update',
             detail:
-              'The API applies the event through `canTransition()`. Today the same step is a simulation.',
+              'The API applies the event through `canTransition()`. In the hosted pilot the same step is a simulation.',
             status: 'simulated' as const,
           },
         ],
@@ -969,7 +1003,7 @@ export const docsEn = {
         'Kalea is a testnet prototype. Do not use it with real funds. These are the known gaps today.',
       ],
       list: [
-        'The order lifecycle is a simulation: the API does not call the escrow contracts yet and escrow ids are synthetic.',
+        'In the hosted pilot the order lifecycle is a simulation with synthetic escrow ids: the API can build and submit the escrow transactions on Stellar, but the pilot has not enabled it yet.',
         'State lives in memory. Restarting the API loses orders, balances and rewards.',
         'There is no balance top-up endpoint; balances come from the demo configuration.',
         'No webhooks, no SDK and no pagination.',

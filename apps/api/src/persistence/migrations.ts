@@ -112,6 +112,16 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE TRIGGER order_history_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON order_history
      FOR EACH STATEMENT EXECUTE FUNCTION order_history_is_append_only()`,
   ],
+  [
+    // The actions built for the owners of the orders to sign.
+    `CREATE TABLE order_transactions (
+      position serial,
+      id text PRIMARY KEY,
+      order_id text NOT NULL REFERENCES orders (id),
+      data jsonb NOT NULL
+    )`,
+    `CREATE INDEX order_transactions_by_order ON order_transactions (order_id)`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */

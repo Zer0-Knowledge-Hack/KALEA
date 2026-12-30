@@ -60,7 +60,7 @@ test.describe('Documentation page', () => {
   }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/docs/');
-    await expect(page.locator('details.endpoint')).toHaveCount(16);
+    await expect(page.locator('details.endpoint')).toHaveCount(18);
     const quotes = page.locator('#ep-quotes');
     await quotes.locator('summary').click();
     await expect(quotes).toContainText('integratorFeeUsdc');

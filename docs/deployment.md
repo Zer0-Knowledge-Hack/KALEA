@@ -39,7 +39,7 @@ Cloudflare Pages. The pilot uses Stellar testnet only: never use mainnet keys or
    | --- | --- |
    | `JWT_SECRET` | Required. At least 32 random characters, for example from `openssl rand -hex 32` |
    | `SERVER_SIGNING_SECRET` | Required. Secret key of a new testnet account that only signs SEP-10 challenges |
-   | `FEE_SPONSOR_SECRET` | Optional. Secret key of a new, funded testnet account that only pays the fees of `expire` and `dispute`. Without it, nothing is submitted |
+   | `FEE_SPONSOR_SECRET` | Optional. Secret key of a new, funded testnet account that only pays the fees of the order transactions. A transaction usually takes about 0.1 XLM, and up to 12 XLM after a long pause (the limit of the API), so keep a small balance above that. With it, orders settle on the escrow and no request sets their status; `LOCK_TIMEOUT_SECS` must be at least 120. Without it, nothing is submitted |
    | `COINGECKO_API_KEY` | Optional. Without it, BRL and MXN quotes use demo rates. BOB and PEN come from Yadio, which `YADIO_RATES` in `wrangler.jsonc` turns on without a key |
    | `PRIVY_APP_ID`, `PRIVY_VERIFICATION_KEY` | Optional, set both or neither |
 
@@ -85,7 +85,8 @@ redeploy, and read the order again.
   so the query limit is reached first.
 - Neon suspends the database when idle, so the first request after a pause is slower, and limits monthly compute and
   storage.
-- The Worker allows about 120 requests a minute per client address. The demo and login routes have lower limits.
+- The Worker allows about 120 requests a minute per client address. The demo and login routes have lower limits, and
+  the order transaction routes allow 60 a minute per integrator or merchant. Those are counted in each Worker instance.
 
 ## Recovery
 

@@ -10,8 +10,9 @@
  */
 import { TransactionUnknownError, type SettlementPort } from '@kalea/settlement';
 import { CHAIN_IDS, type Order } from '@kalea/shared';
-import { escrowTermsOf } from './escrow-terms.js';
+import { escrowTermsOf, keepsOrderOpen } from './escrow-terms.js';
 import { applyTransition } from './lifecycle.js';
+import { hasLockInFlight } from './order-transactions.js';
 import type { Sql } from './persistence/database.js';
 import type { Persistence } from './persistence/port.js';
 
@@ -149,9 +150,8 @@ export async function runOrderTimeouts({
     if (lookups >= MAX_ESCROW_LOOKUPS) return false;
     lookups += 1;
     const escrow = await escrows.lookup.findEscrow(terms.depositor, terms.externalRef);
-    if (!escrow || escrow.ref.escrowId === order.rejectedEscrowId) return true;
     // A closed one with other terms is never accepted nor rejected, so it must not keep the order.
-    if (escrow.status === 'expired' || escrow.status === 'cancelled') return true;
+    if (!escrow || !keepsOrderOpen(order, escrow)) return true;
     // Reported and not counted as failed: the events or the reconciliation move the order.
     report({
       orderId: order.id,
@@ -167,6 +167,8 @@ export async function runOrderTimeouts({
     const expired = await persistence.transaction(async (repos) => {
       const order = await repos.orders.get(listed.id);
       if (!order || !isUnlockedTooLong(order)) return false;
+      // Submitted after the lookup, or not on the network yet: the next passes look again.
+      if (await hasLockInFlight(repos, order.id, at)) return false;
       await applyTransition(repos, order, 'expired', at, {
         actor: 'system',
         reason: 'lock_timeout',

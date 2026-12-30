@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
+import type { SignedTx, UnsignedTx } from '@kalea/settlement';
+import { parseAccountRef } from '@kalea/shared';
 import { api, type MerchantSession } from './api';
+import { createStellarWallet, isStellarChain } from './wallet-stellar';
 
 export type WalletStatus = 'idle' | 'connecting' | 'signing' | 'ready' | 'error';
 
@@ -13,6 +16,8 @@ export interface WalletState {
   connect: () => Promise<void>;
   /** Sign in with a Solana wallet (Phantom, Solflare) by signing a message. No transaction is sent. */
   connectSolana: () => Promise<void>;
+  /** Sign an unsigned order transaction using the Stellar wallet adapter. */
+  signTransaction: (tx: UnsignedTx) => Promise<SignedTx>;
   disconnect: () => void;
 }
 
@@ -71,23 +76,21 @@ export function useWallet(): WalletState {
     setError(null);
     try {
       setStatus('connecting');
-      // Loaded on demand: keeps the wallet SDK out of the initial island bundle and out of the static build.
-      const { isConnected, requestAccess, signTransaction } =
-        await import('@stellar/freighter-api');
-      if (!(await isConnected()).isConnected)
-        throw new Error('Install the Freighter wallet to continue');
-      const access = await requestAccess();
-      if (access.error) throw new Error(String(access.error.message ?? access.error));
+      const chain = 'stellar:testnet' as const;
+      const stellar = createStellarWallet(chain);
+      const accountRef = await stellar.account();
+      const { address } = parseAccountRef(accountRef);
 
       setStatus('signing');
-      const { transaction, networkPassphrase } = await api.merchant.challenge(access.address);
-      const signed = await signTransaction(transaction, {
-        networkPassphrase,
-        address: access.address,
+      const { transaction } = await api.merchant.challenge(address);
+      const signed = await stellar.signMessage({
+        chain,
+        account: accountRef,
+        message: transaction,
+        expiresAt: '',
       });
-      if (signed.error) throw new Error(String(signed.error.message ?? signed.error));
 
-      const next = await api.merchant.token(signed.signedTxXdr);
+      const next = await api.merchant.token(signed.signedMessage);
       setSession(next);
       setStatus('ready');
       try {
@@ -98,6 +101,17 @@ export function useWallet(): WalletState {
       setError(e instanceof Error ? e.message : 'Could not sign in');
     }
   }, []);
+
+  const signTransaction = useCallback(
+    async (tx: UnsignedTx): Promise<SignedTx> => {
+      if (!isStellarChain(tx.chain)) {
+        throw new Error(`Unsupported signing chain: ${tx.chain}`);
+      }
+      const stellar = createStellarWallet(tx.chain, session?.account ?? undefined);
+      return stellar.signTransaction(tx);
+    },
+    [session?.account],
+  );
 
   const connectSolana = useCallback(async () => {
     setError(null);
@@ -143,6 +157,7 @@ export function useWallet(): WalletState {
     error,
     connect,
     connectSolana,
+    signTransaction,
     disconnect,
   };
 }

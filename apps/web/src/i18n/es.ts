@@ -47,7 +47,7 @@ export const es: Dictionary = {
     secondary: 'Explora la API',
     diagram: {
       title: 'Flujo de integración',
-      note: 'Hoy la API simula el ciclo de vida de la orden; los contratos de escrow están desplegados en redes de prueba.',
+      note: 'Hoy el piloto alojado simula el ciclo de vida de la orden; los contratos de escrow están desplegados en redes de prueba.',
       steps: [
         {
           label: 'Tu sistema',
@@ -149,7 +149,7 @@ export const es: Dictionary = {
     mergeFiat: 'Fiat · rieles locales',
     mergeCoin: 'Stablecoin · on-chain',
     mergeOrder: 'Una orden',
-    note: 'Hoy en redes de prueba: el programa de escrow en Solana (devnet) y el contrato de escrow en Soroban (testnet) ya están desplegados, y la API aún simula el ciclo de vida de la orden mientras se integra.',
+    note: 'Hoy en redes de prueba: el programa de escrow en Solana (devnet) y el contrato de escrow en Soroban (testnet) ya están desplegados, y el piloto alojado aún simula el ciclo de vida de la orden hasta que se habilite la liquidación on-chain.',
   },
   examples: {
     eyebrow: 'Ejemplos reales',

@@ -1,4 +1,14 @@
-import type { Order, OrderKind, Quote, Rail, RateSourceName, Side, Country } from '@kalea/shared';
+import type {
+  AccountRef,
+  ChainId,
+  Country,
+  Order,
+  OrderKind,
+  Quote,
+  Rail,
+  RateSourceName,
+  Side,
+} from '@kalea/shared';
 import type { Corridor } from './catalog';
 
 /** Kalea API base URL, inlined at build time from `PUBLIC_API_URL`. */
@@ -61,6 +71,8 @@ export type MerchantOrder = Omit<Order, 'breakdown' | 'quoteId' | 'integratorId'
   kind: OrderKind;
   merchantRewardUsdc: number;
   escrowUsdc: number;
+  /** False for a simulated order: the API builds no transactions for it. */
+  settlesOnChain: boolean;
 };
 
 export interface RewardEntry {
@@ -81,6 +93,26 @@ export interface MerchantSession {
   token: string;
   account: string;
   merchantId: string;
+}
+
+export type OrderAction = 'lock' | 'mark_paid' | 'release' | 'cancel' | 'dispute';
+
+export type BuildOrderTransactionRequest =
+  { action: 'mark_paid'; evidence: string } | { action: 'lock' | 'release' | 'cancel' | 'dispute' };
+
+export interface BuiltOrderTransaction {
+  id: string;
+  orderId: string;
+  action: OrderAction;
+  chain: ChainId;
+  payload: string;
+  signer: AccountRef;
+  expiresAt: string;
+}
+
+export interface SubmittedOrderTransaction {
+  txHash: string;
+  confirmed: boolean;
 }
 
 /** End-user quote shown in the landing demo: one all-in rate and exact amounts, no fee breakdown. */
@@ -127,5 +159,28 @@ export const api = {
       request<{ orders: MerchantOrder[] }>('/v1/merchants/me/orders', { auth: token }),
     rewards: (token: string) =>
       request<MerchantRewards>('/v1/merchants/me/rewards', { auth: token }),
+    buildTransaction: (token: string, orderId: string, body: BuildOrderTransactionRequest) =>
+      request<{ transaction: BuiltOrderTransaction }>(
+        `/v1/orders/${encodeURIComponent(orderId)}/transactions`,
+        {
+          method: 'POST',
+          auth: token,
+          body,
+        },
+      ),
+    submitTransaction: (
+      token: string,
+      orderId: string,
+      transactionId: string,
+      signedPayload: string,
+    ) =>
+      request<SubmittedOrderTransaction>(
+        `/v1/orders/${encodeURIComponent(orderId)}/transactions/${encodeURIComponent(transactionId)}/submit`,
+        {
+          method: 'POST',
+          auth: token,
+          body: { signedPayload },
+        },
+      ),
   },
 };

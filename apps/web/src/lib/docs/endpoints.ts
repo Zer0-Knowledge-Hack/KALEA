@@ -18,7 +18,7 @@ export interface Endpoint {
   method: 'GET' | 'POST';
   path: string;
   auth: Auth;
-  rateLimited?: 'demo' | 'auth';
+  rateLimited?: 'demo' | 'auth' | 'transactions';
   pathParams?: Param[];
   query?: Param[];
   body?: Param[];
@@ -239,7 +239,8 @@ export const ENDPOINTS: Endpoint[] = [
       { code: 401, errors: ['missing_api_key', 'invalid_api_key'] },
       { code: 403, errors: ['forbidden_actor'] },
       { code: 404, errors: ['order_not_found'] },
-      { code: 409, errors: ['invalid_transition'] },
+      { code: 409, errors: ['invalid_transition', 'settled_on_chain', 'lock_in_flight'] },
+      { code: 503, errors: ['network_unavailable'] },
     ],
   },
   {
@@ -250,6 +251,84 @@ export const ENDPOINTS: Endpoint[] = [
     auth: 'apiKey',
     response: s('balance'),
     statuses: [{ code: 200 }, { code: 401, errors: ['missing_api_key', 'invalid_api_key'] }],
+  },
+  {
+    id: 'buildTransaction',
+    group: 'lifecycle',
+    method: 'POST',
+    path: '/v1/orders/{id}/transactions',
+    auth: 'actor',
+    rateLimited: 'transactions',
+    pathParams: orderId,
+    body: [
+      { name: 'action', type: 'lock | mark_paid | release | cancel | dispute', required: true },
+      { name: 'evidence', type: 'string (SHA-256, only for mark_paid)', required: false },
+    ],
+    request: { action: 'mark_paid', evidence: 'cd'.repeat(32) },
+    response: {
+      status: 201,
+      body: {
+        transaction: {
+          id: 'tx_4b1f0c52-6d0e-4b7a-9a53-0f4f6f0b8c11',
+          orderId: 'ord_…',
+          action: 'mark_paid',
+          chain: 'stellar:testnet',
+          payload: 'AAAA…',
+          signer: 'stellar:testnet:G…',
+          expiresAt: '2026-11-08T12:01:00.000Z',
+        },
+      },
+    },
+    statuses: [
+      { code: 201 },
+      { code: 400, errors: ['invalid_json', 'invalid_request'] },
+      { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
+      { code: 403, errors: ['forbidden_actor'] },
+      { code: 404, errors: ['order_not_found'] },
+      {
+        code: 409,
+        errors: [
+          'invalid_transition',
+          'settlement_unavailable',
+          'lock_window_closed',
+          'account_cannot_receive_usdc',
+          'action_refused',
+        ],
+      },
+      { code: 429, errors: ['rate_limited'] },
+      { code: 503, errors: ['network_unavailable'] },
+    ],
+  },
+  {
+    id: 'submitTransaction',
+    group: 'lifecycle',
+    method: 'POST',
+    path: '/v1/orders/{id}/transactions/{transactionId}/submit',
+    auth: 'actor',
+    rateLimited: 'transactions',
+    pathParams: [...orderId, { name: 'transactionId', type: 'string (tx_…)', required: true }],
+    body: [{ name: 'signedPayload', type: 'string', required: true }],
+    request: { signedPayload: 'AAAA…' },
+    response: { status: 202, body: { txHash: 'ab'.repeat(32), confirmed: true } },
+    statuses: [
+      { code: 202 },
+      { code: 400, errors: ['invalid_json', 'invalid_request'] },
+      { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
+      { code: 404, errors: ['order_not_found', 'transaction_not_found'] },
+      {
+        code: 409,
+        errors: [
+          'invalid_transition',
+          'transaction_expired',
+          'transaction_in_progress',
+          'transaction_rejected',
+          'transaction_failed',
+          'settlement_unavailable',
+        ],
+      },
+      { code: 429, errors: ['rate_limited'] },
+      { code: 503, errors: ['network_unavailable'] },
+    ],
   },
   {
     id: 'orderEvent',
@@ -273,7 +352,8 @@ export const ENDPOINTS: Endpoint[] = [
       { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
       { code: 403, errors: ['forbidden_actor'] },
       { code: 404, errors: ['order_not_found'] },
-      { code: 409, errors: ['invalid_transition'] },
+      { code: 409, errors: ['invalid_transition', 'settled_on_chain', 'lock_in_flight'] },
+      { code: 503, errors: ['network_unavailable'] },
     ],
   },
   {

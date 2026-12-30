@@ -1,12 +1,17 @@
 ---
 import Base from '../layouts/Base.astro';
 import MerchantDashboard from '../components/islands/MerchantDashboard';
+import { LOCALE_META, localizedPath, useDashboard } from '../i18n';
+
+const locale = 'en' as const;
+const t = useDashboard(locale);
 ---
 
-<Base
-  noindex
-  title="Merchant dashboard · Kalea"
-  description="Kalea merchant (liquidity provider) dashboard: assigned orders and the reward vault."
->
-  <MerchantDashboard client:load />
+<Base noindex locale={locale} title={t.meta.title} description={t.meta.description} path="/app/">
+  <MerchantDashboard
+    client:load
+    t={t}
+    intl={LOCALE_META[locale].intl}
+    homeHref={localizedPath(locale, '/')}
+  />
 </Base>

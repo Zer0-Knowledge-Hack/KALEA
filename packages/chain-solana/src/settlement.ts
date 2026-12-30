@@ -1,5 +1,6 @@
 import { CHAIN_USDC_DECIMALS, type AccountRef, type BaseAmount } from '@kalea/shared';
 import {
+  ActionRefusedError,
   TransactionFailedError,
   TransactionUnknownError,
   type CursorStore,
@@ -144,8 +145,12 @@ function toSeconds(value: number, name: string): bigint {
 }
 
 /** Early, readable errors for what the program would reject anyway. */
-function ensure(condition: boolean, message: string): void {
+function ensureSigner(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
+}
+
+function ensureAllowed(condition: boolean, action: string, reason: string): void {
+  if (!condition) throw new ActionRefusedError(action, reason);
 }
 
 /** The escrow of an order is its order account, derived from the depositor and the external reference. */
@@ -200,7 +205,7 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
     return found;
   }
 
-  async function build(instructions: Instruction[]): Promise<UnsignedTx> {
+  async function build(action: string, instructions: Instruction[]): Promise<UnsignedTx> {
     const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send();
     const message = pipe(
       createTransactionMessage({ version: 0 }),
@@ -218,7 +223,7 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
       .send();
     assertSimulationRan(value.err);
     if (value.err !== null)
-      throw new Error(`The network refuses this action: ${describeSimulationError(value.err)}`);
+      throw new ActionRefusedError(action, describeSimulationError(value.err));
     return { chain: SOLANA_CHAIN, payload };
   }
 
@@ -237,7 +242,7 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
       rewardVault: config.rewardVault,
       insuranceFund: config.insuranceFund,
     };
-    return build([
+    return build(resolve ? 'resolve' : 'release', [
       createAtaIdempotentInstruction({
         payer: feePayer,
         ata: recipientToken,
@@ -272,7 +277,7 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
       expire: getExpireInstructionAsync,
       resolve_refund: getResolveRefundInstructionAsync,
     };
-    return build([
+    return build(kind === 'resolve_refund' ? 'resolve' : kind, [
       createAtaIdempotentInstruction({
         payer: feePayer,
         ata: depositorToken,
@@ -293,7 +298,7 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
       if (merchant !== depositor && merchant !== recipient)
         throw new TypeError('The merchant must be the depositor or the recipient');
       const config = await loadConfig();
-      if (config.paused) throw new Error('The escrow is paused');
+      ensureAllowed(!config.paused, 'lock', 'The escrow is paused');
       const instruction = await getLockInstructionAsync(
         {
           depositor: createNoopSigner(depositor),
@@ -310,14 +315,17 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
         },
         { programAddress },
       );
-      return build([instruction]);
+      return build('lock', [instruction]);
     },
 
     async buildMarkFiatSent(ref, account, evidence) {
       const { address: order, order: data } = await requireOrder(ref);
-      ensure(toAddress(account) === data.recipient, 'Only the recipient marks the fiat as sent');
-      ensure(data.status === Status.EscrowLocked, 'The escrow is not locked');
-      return build([
+      ensureSigner(
+        toAddress(account) === data.recipient,
+        'Only the recipient marks the fiat as sent',
+      );
+      ensureAllowed(data.status === Status.EscrowLocked, 'mark_paid', 'The escrow is not locked');
+      return build('mark_paid', [
         getMarkPaidInstruction(
           { recipient: signer(account), order, evidence: hexToBytes32(evidence, 'evidence') },
           { programAddress },
@@ -328,9 +336,10 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
     async buildRelease(ref, account) {
       const caller = toAddress(account);
       const { order: data } = await requireOrder(ref);
-      ensure(caller === data.depositor, 'Only the depositor releases');
-      ensure(
+      ensureSigner(caller === data.depositor, 'Only the depositor releases');
+      ensureAllowed(
         data.status === Status.FiatSent || data.status === Status.Disputed,
+        'release',
         'The fiat is not marked as sent',
       );
       return release(ref, caller, false);
@@ -339,8 +348,8 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
     async buildCancel(ref, account) {
       const caller = toAddress(account);
       const { order: data } = await requireOrder(ref);
-      ensure(caller === data.recipient, 'Only the recipient cancels');
-      ensure(data.status === Status.EscrowLocked, 'The escrow is not locked');
+      ensureSigner(caller === data.recipient, 'Only the recipient cancels');
+      ensureAllowed(data.status === Status.EscrowLocked, 'cancel', 'The escrow is not locked');
       return refund(ref, caller, 'cancel');
     },
 
@@ -350,8 +359,14 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
     // Kalea disputes after the confirmation timeout by passing the fee payer's account (decision 1a).
     async buildDispute(ref, account) {
       const { address: order, order: data } = await requireOrder(ref);
-      ensure(data.status === Status.FiatSent, 'Only an escrow with fiat sent can be disputed');
-      return build([getDisputeInstruction({ caller: signer(account), order }, { programAddress })]);
+      ensureAllowed(
+        data.status === Status.FiatSent,
+        'dispute',
+        'Only an escrow with fiat sent can be disputed',
+      );
+      return build('dispute', [
+        getDisputeInstruction({ caller: signer(account), order }, { programAddress }),
+      ]);
     },
 
     async buildResolve(ref, outcome) {

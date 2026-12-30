@@ -9,7 +9,7 @@ import { escrowTermsOf, externalRefOf } from '../escrow-terms.js';
 import { createPgDatabase, type Database, type Sql } from './database.js';
 import { createMemoryPersistence } from './memory.js';
 import { migrate } from './migrations.js';
-import type { Persistence, Repositories, Seed } from './port.js';
+import type { OrderTransaction, Persistence, Repositories, Seed } from './port.js';
 import { createPostgresPersistence } from './postgres.js';
 
 const seed: Seed = {
@@ -138,6 +138,36 @@ describe.each(adapters)('%s persistence', (name, create) => {
     await persistence.seed(seed);
     return persistence;
   };
+
+  it('keeps the transactions of an order, and deletes only the expired ones never submitted', async () => {
+    const p = await seeded();
+    await p.orders.save(order('a', 'created'), SEEDED);
+    await p.orders.save(order('b', 'created'), SEEDED);
+    const transaction = (id: string, more: Partial<OrderTransaction> = {}): OrderTransaction => ({
+      id,
+      orderId: 'a',
+      action: 'lock',
+      actor: 'merchant',
+      built: { chain: 'stellar:testnet', payload: 'built' },
+      expiresAt: '2026-12-28T12:00:00.000Z',
+      submittedAt: null,
+      txHash: null,
+      confirmed: false,
+      ...more,
+    });
+    const sent = transaction('sent', { submittedAt: '2026-12-28T11:59:30.000Z' });
+    const valid = transaction('valid', { expiresAt: '2026-12-28T12:00:00.001Z' });
+    const other = transaction('other', { orderId: 'b' });
+    for (const t of [transaction('unsent'), { ...sent, submittedAt: null }, valid, other])
+      await p.transactions.save(t);
+    await p.transactions.save(sent);
+
+    await p.transactions.deleteUnsent('a', '2026-12-28T12:00:00.000Z');
+
+    expect(await p.transactions.get('unsent')).toBeUndefined();
+    expect(await p.transactions.get('other')).toEqual(other);
+    expect(await p.transactions.byOrder('a')).toEqual([sent, valid]);
+  });
 
   it('stores an entry with every change of status, and none without one', async () => {
     const p = await seeded();

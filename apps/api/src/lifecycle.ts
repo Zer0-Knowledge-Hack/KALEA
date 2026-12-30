@@ -58,6 +58,10 @@ const ACTORS: Record<Side, Record<EventType, ActorKind[]>> = {
 /** Prefix of the escrow ids of the API simulation, which exist on no network. */
 export const SIMULATED_ESCROW = 'sim_escrow_';
 
+/** Whether this kind of actor may ask for the transition, whatever the status of the order. */
+export const mayRequest = ({ side }: Order, to: EventType, { kind }: Actor): boolean =>
+  ACTORS[side][to].includes(kind);
+
 /** Must run inside a unit of work that also read `order`. */
 export async function applyEvent(
   repos: Repositories,
@@ -66,7 +70,7 @@ export async function applyEvent(
   actor: Actor,
   now: number,
 ): Promise<Order> {
-  const allowed = ACTORS[order.side][to].includes(actor.kind);
+  const allowed = mayRequest(order, to, actor);
   // Idempotent retry: repeating the transition that produced the current status returns it unchanged.
   if (order.status === to && allowed) return order;
   if (!canTransition(order.status, to))
@@ -157,7 +161,7 @@ export function integratorView(order: Order) {
 }
 
 /** Merchants see exact amounts plus their reward; never the Kalea fee or the integrator's identity. */
-export function merchantView(order: Order) {
+export function merchantView(order: Order, settlesOnChain: boolean) {
   const {
     breakdown,
     quoteId: _quoteId,
@@ -171,5 +175,7 @@ export function merchantView(order: Order) {
     kind: order.kind ?? 'transfer',
     merchantRewardUsdc: breakdown.merchantRewardUsdc,
     escrowUsdc: breakdown.escrowUsdc,
+    /** False for a simulated order: it has no transactions to sign. */
+    settlesOnChain,
   };
 }

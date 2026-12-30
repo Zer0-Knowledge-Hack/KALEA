@@ -32,8 +32,16 @@ import {
   type AuthConfig,
 } from './auth.js';
 import { ApiError, notFound, onError, parseBody, parseQuery } from './errors.js';
-import { EVENT_TYPES, applyEvent, integratorView, merchantView } from './lifecycle.js';
-import { rateLimit, type RateLimitConfig } from './rate-limit.js';
+import { EVENT_TYPES, applyEvent, integratorView, mayRequest, merchantView } from './lifecycle.js';
+import {
+  buildSchema,
+  createOrderTransactions,
+  hasLockInFlight,
+  lockInFlight,
+  settlesOnChain,
+  submitSchema,
+} from './order-transactions.js';
+import { rateLimit, rateLimitBy, type RateLimitConfig } from './rate-limit.js';
 import type { HistoryReason } from './persistence/history.js';
 import type { RateSource } from './rates/port.js';
 import { createStaticRates } from './rates/static.js';
@@ -55,6 +63,8 @@ export interface AppConfig extends AuthConfig, Partial<Pick<Seed, 'integrators' 
   /** Escrow timeouts of new orders. An order keeps the ones it was created with. */
   paymentTimeoutSecs: number;
   confirmationTimeoutSecs: number;
+  /** How long an order waits for its escrow before it expires. */
+  lockTimeoutSecs: number;
   /** Epoch milliseconds; injectable so tests control quote expiry and reward unlock times. */
   now: () => number;
   /** Per-IP fixed window shared by the public demo routes. */
@@ -66,6 +76,8 @@ export interface AppConfig extends AuthConfig, Partial<Pick<Seed, 'integrators' 
   trustedProxies: number;
   /** Per-IP fixed window for the public merchant sign-in routes. */
   authRateLimit: RateLimitConfig;
+  /** Fixed window per integrator or merchant, shared by the routes that build and submit order transactions. */
+  transactionRateLimit: RateLimitConfig;
   /**
    * Mid-market reference rates. The default adapter serves each corridor's configured `midRate` from `pricing`;
    * the public demo routes read their mid rate from the same source.
@@ -194,6 +206,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     now: Date.now,
     demoRateLimit: { limit: 30, windowMs: 60_000 },
     authRateLimit: { limit: 60, windowMs: 60_000 },
+    transactionRateLimit: { limit: 60, windowMs: 60_000 },
     ...overrides,
   };
   const persistence = config.persistence ?? createMemoryPersistence(seedOf(config));
@@ -201,6 +214,13 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   const rates = config.rates ?? createStaticRates(pricingTable, config.now);
   const auth = createAuth(persistence, config);
   const { requireIntegrator, requireMerchant, requireActor } = auth;
+  // Runs after `requireActor`: these routes read the network and spend the balance of the fee sponsor.
+  const limitTransactions = rateLimitBy<AppEnv>(config.transactionRateLimit, config.now, (c) => {
+    const actor = c.get('actor');
+    return actor.kind === 'integrator'
+      ? `integrator:${actor.integrator.id}`
+      : `merchant:${actor.merchant.id}`;
+  });
 
   const integratorOf = (actor: Actor): Integrator => {
     if (actor.kind !== 'integrator') throw new ApiError(401, 'invalid_api_key', 'Invalid API key');
@@ -266,16 +286,41 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
 
   /**
    * Lookup and transition share one unit of work, so concurrent events cannot both apply. A rejection is recorded in
-   * it and thrown after it commits.
+   * it and thrown after it commits. Only the simulation sets a status by request: an order that settles on-chain
+   * follows its escrow once it can have one.
    */
   async function transition(id: string, to: Parameters<typeof applyEvent>[2], actor: Actor) {
+    const listed = await findOrder(persistence, id, actor);
+    // Never for a party that may not cancel: its request is rejected without reading the network.
+    const hasEscrow =
+      to === 'cancelled' &&
+      listed.status === 'created' &&
+      settlesOnChain(config.chainRegistry, listed) &&
+      mayRequest(listed, to, actor) &&
+      (await transactions.holdsEscrow(listed));
     const result = await persistence.transaction(async (repos) => {
       const order = await findOrder(repos, id, actor);
       const now = config.now();
+      // An order without an escrow has nothing on-chain to follow, so it can be cancelled here.
+      const hasNoEscrow = to === 'cancelled' && ['created', 'cancelled'].includes(order.status);
+      const settles = settlesOnChain(config.chainRegistry, order);
       try {
+        if (settles && !hasNoEscrow)
+          throw new ApiError(
+            409,
+            'settled_on_chain',
+            'This order changes only through its escrow: request a transaction instead',
+          );
+        if (
+          settles &&
+          order.status === 'created' &&
+          mayRequest(order, to, actor) &&
+          (hasEscrow || (await hasLockInFlight(repos, order.id, now)))
+        )
+          throw lockInFlight();
         return { order: await applyEvent(repos, order, to, actor, now) };
       } catch (error) {
-        // `applyEvent` rejects before it writes anything.
+        // Every rejection comes before anything is written.
         if (!(error instanceof ApiError)) throw error;
         await repos.history.recordRejection({
           orderId: order.id,
@@ -294,6 +339,17 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     if ('error' in result) throw result.error;
     return result.order;
   }
+
+  const viewForMerchant = (order: Order) =>
+    merchantView(order, settlesOnChain(config.chainRegistry, order));
+
+  const transactions = createOrderTransactions({
+    persistence,
+    chainRegistry: config.chainRegistry,
+    lockTimeoutSecs: config.lockTimeoutSecs,
+    now: config.now,
+    findOrder,
+  });
 
   async function saveQuote(quote: StoredQuote) {
     await persistence.quotes.deleteExpired(
@@ -548,13 +604,34 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       return c.json(await persistence.snapshot((repos) => balanceOf(repos, id)));
     })
 
+    // ---- Order transactions (integrator key or merchant JWT) -------------
+    .post('/orders/:id/transactions', requireActor, limitTransactions, async (c) => {
+      const request = await parseBody(c, buildSchema);
+      const transaction = await transactions.build(c.req.param('id'), c.get('actor'), request);
+      return c.json({ transaction }, 201);
+    })
+    .post(
+      '/orders/:id/transactions/:transactionId/submit',
+      requireActor,
+      limitTransactions,
+      async (c) => {
+        const { signedPayload } = await parseBody(c, submitSchema);
+        const { id, transactionId } = c.req.param();
+        // 202: the order changes when its event arrives.
+        return c.json(
+          await transactions.submit(id, transactionId, c.get('actor'), signedPayload),
+          202,
+        );
+      },
+    )
+
     // ---- Lifecycle simulation (integrator key or merchant JWT) -----------
     .post('/orders/:id/events', requireActor, async (c) => {
       const actor = c.get('actor');
       const { type } = await parseBody(c, eventSchema);
       const order = await transition(c.req.param('id'), type, actor);
       return c.json({
-        order: actor.kind === 'integrator' ? integratorView(order) : merchantView(order),
+        order: actor.kind === 'integrator' ? integratorView(order) : viewForMerchant(order),
       });
     })
 
@@ -563,7 +640,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const actor = c.get('actor');
       const id = actor.kind === 'merchant' ? actor.merchant.id : '';
       const orders = await persistence.orders.byMerchant(id);
-      return c.json({ orders: orders.map(merchantView) });
+      return c.json({ orders: orders.map(viewForMerchant) });
     })
     .get('/merchants/me/rewards', requireMerchant, async (c) => {
       const actor = c.get('actor');
