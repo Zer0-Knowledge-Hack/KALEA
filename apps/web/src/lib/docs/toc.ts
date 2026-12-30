@@ -63,6 +63,7 @@ export function docsToc(locale: Locale): TocGroup[] {
         'limits',
         'endpoints',
         'explorer',
+        'webhooks',
         'sdk',
       ]),
     },
