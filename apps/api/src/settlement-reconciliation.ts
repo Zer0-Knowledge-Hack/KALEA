@@ -2,12 +2,13 @@
  * Brings the open orders of a network up to date with their escrows, without events (ADR 0001 decision 7). It
  * recovers what the watcher missed: events older than the history the network keeps, or an event it could not apply.
  */
-import type { EscrowState, SettlementPort } from '@kalea/settlement';
+import type { DeferredPayment, EscrowState, SettlementPort } from '@kalea/settlement';
 import { ORDER_TRANSITIONS, isTerminalStatus, type Order, type OrderStatus } from '@kalea/shared';
+import { creditDeferredPayment, recordDeferredPayments } from './deferred-payouts.js';
 import { escrowTermsOf } from './escrow-terms.js';
 import { SIMULATED_ESCROW, applyTransition } from './lifecycle.js';
 import type { OrderChange } from './persistence/history.js';
-import type { Persistence, Repositories } from './persistence/port.js';
+import type { Persistence, Repositories, StoredDeferredPayout } from './persistence/port.js';
 import { hasReached, mismatches, rejectEscrow } from './settlement-events.js';
 
 /** An open order that could not be brought up to date. */
@@ -21,7 +22,7 @@ export type ReconciliationProblem = { orderId: string } & (
 
 export interface ReconciliationConfig {
   persistence: Persistence;
-  settlement: Pick<SettlementPort, 'chain' | 'getEscrow' | 'findEscrow'>;
+  settlement: Pick<SettlementPort, 'chain' | 'getEscrow' | 'getDeferredPayments' | 'findEscrow'>;
   /** Most orders to check in one pass. Each pass starts at a random order, so that all get their turn. */
   limit?: number;
   /** Stops the pass between two orders. */
@@ -50,6 +51,7 @@ async function catchUp(
   order: Order,
   escrow: EscrowState,
   now: number,
+  deferred: readonly DeferredPayment[],
 ): Promise<ReconciliationProblem | undefined> {
   const { escrowId } = escrow.ref;
   const orderId = order.id;
@@ -96,8 +98,11 @@ async function catchUp(
       status: current.status,
       onChain: escrow.status,
     };
-  for (const status of path)
+  for (const status of path) {
+    if (status === 'released' && deferred.length > 0)
+      await recordDeferredPayments(repos, current, deferred, new Date(now).toISOString());
     current = await applyTransition(repos, current, status, now, RECOVERED);
+  }
   return undefined;
 }
 
@@ -137,32 +142,94 @@ export async function reconcileOpenOrders({
   const open = (await persistence.orders.open(settlement.chain)).filter(
     ({ escrowId }) => !escrowId?.startsWith(SIMULATED_ESCROW),
   );
-  const start = open.length > limit ? Math.floor(Math.random() * open.length) : 0;
-  for (const order of [...open.slice(start), ...open.slice(0, start)].slice(0, limit)) {
+
+  // Deferred payouts outlive their released order. Pending ones share the pass limit with open orders, so a
+  // large backlog cannot exceed the request budget and both kinds get their turn across passes.
+  const pendingByOrder = new Map<string, StoredDeferredPayout[]>();
+  for (const record of await persistence.ledger.pendingDeferredPayouts()) {
+    const list = pendingByOrder.get(record.orderId) ?? [];
+    list.push(record);
+    pendingByOrder.set(record.orderId, list);
+  }
+  const pending: { order: Order; records: StoredDeferredPayout[] }[] = [];
+  for (const [orderId, records] of pendingByOrder) {
+    const order = await persistence.orders.get(orderId);
+    if (
+      order &&
+      order.chain === settlement.chain &&
+      order.escrowId !== null &&
+      !order.escrowId.startsWith(SIMULATED_ESCROW)
+    )
+      pending.push({ order, records });
+  }
+
+  type Task =
+    | { kind: 'open'; order: Order }
+    | { kind: 'pending'; order: Order; records: StoredDeferredPayout[] };
+  const tasks: Task[] = [
+    ...open.map((order): Task => ({ kind: 'open', order })),
+    ...pending.map(({ order, records }): Task => ({ kind: 'pending', order, records })),
+  ];
+  const start = tasks.length > limit ? Math.floor(Math.random() * tasks.length) : 0;
+  for (const task of [...tasks.slice(start), ...tasks.slice(0, start)].slice(0, limit)) {
     if (signal?.aborted) return;
-    const orderId = order.id;
-    let escrow: EscrowState | null | undefined;
+    const orderId = task.order.id;
+    if (task.kind === 'open') {
+      const order = task.order;
+      let escrow: EscrowState | null | undefined;
+      let deferred: DeferredPayment[] = [];
+      try {
+        // Read before the unit of work, which blocks every other writer.
+        escrow = await read(order);
+        if (escrow?.status === 'released')
+          deferred = await settlement.getDeferredPayments(escrow.ref);
+      } catch (error) {
+        report({ reason: 'unreadable', orderId, error });
+        continue;
+      }
+      if (!escrow) {
+        if (order.escrowId !== null)
+          report({ reason: 'escrow_missing', orderId, escrowId: order.escrowId });
+        continue;
+      }
+      const { escrowId } = escrow.ref;
+      const found = escrow;
+      const foundDeferred = deferred;
+      const problem = await persistence.transaction(async (repos) => {
+        const current = await repos.orders.get(orderId);
+        if (!current || isTerminalStatus(current.status)) return undefined;
+        if (current.rejectedEscrowId === escrowId) return undefined;
+        if (current.escrowId !== null && current.escrowId !== escrowId) return undefined;
+        return catchUp(repos, current, found, now(), foundDeferred);
+      });
+      if (problem) report(problem);
+      continue;
+    }
+
+    const escrowId = task.order.escrowId!;
+    let escrow: EscrowState | null;
+    let outstanding: DeferredPayment[];
     try {
-      // Read before the unit of work, which blocks every other writer.
-      escrow = await read(order);
+      escrow = await settlement.getEscrow({ chain: task.order.chain, escrowId });
+      if (!escrow) {
+        report({ reason: 'escrow_missing', orderId, escrowId });
+        continue;
+      }
+      // A node that has not seen the release yet also answers with no deferred payments; do not credit on that.
+      if (escrow.status !== 'released') continue;
+      outstanding = await settlement.getDeferredPayments(escrow.ref);
     } catch (error) {
       report({ reason: 'unreadable', orderId, error });
       continue;
     }
-    if (!escrow) {
-      if (order.escrowId !== null)
-        report({ reason: 'escrow_missing', orderId, escrowId: order.escrowId });
-      continue;
+    const stillOwed = new Set(outstanding.map((payment) => payment.kind));
+    for (const record of task.records) {
+      if (stillOwed.has(record.kind)) continue;
+      await persistence.transaction(async (repos) => {
+        const current = await repos.orders.get(orderId);
+        if (current?.status === 'released')
+          await creditDeferredPayment(repos, current, record.kind, new Date(now()).toISOString());
+      });
     }
-    const { escrowId } = escrow.ref;
-    const found = escrow;
-    const problem = await persistence.transaction(async (repos) => {
-      const current = await repos.orders.get(orderId);
-      if (!current || isTerminalStatus(current.status)) return undefined;
-      if (current.rejectedEscrowId === escrowId) return undefined;
-      if (current.escrowId !== null && current.escrowId !== escrowId) return undefined;
-      return catchUp(repos, current, found, now());
-    });
-    if (problem) report(problem);
   }
 }

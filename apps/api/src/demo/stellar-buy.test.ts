@@ -60,6 +60,7 @@ function fakeNetwork() {
   const connect = (cursor: CursorStore) => ({
     chain: CHAIN as typeof CHAIN,
     getEscrow: async () => state,
+    getDeferredPayments: async () => [],
     findEscrow: async () => null,
     async poll(handler: (event: SettlementEvent) => Promise<void>) {
       for (const [i, event] of events.entries()) {

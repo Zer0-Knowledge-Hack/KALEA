@@ -1,8 +1,8 @@
 import type { Persistence } from './persistence/port.js';
 import { createStellarKeypair, createStellarSettlementReader } from '@kalea/chain-stellar';
 import { recordedTestnetRpc } from '@kalea/chain-stellar/testing';
-import type { EscrowState, SettlementEvent } from '@kalea/settlement';
-import { fromBaseUnits, type Order } from '@kalea/shared';
+import type { DeferredPayment, EscrowState, SettlementEvent } from '@kalea/settlement';
+import { fromBaseUnits, toBaseUnits, type Order } from '@kalea/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { seedOf } from './app.js';
 import { hashApiKey } from './auth.js';
@@ -43,14 +43,21 @@ async function placed() {
   });
   const { id } = (await (await placeOrder(buyBo)).json()).order;
   const order = async () => (await persistence.orders.get(id))!;
-  const { paymentTimeoutSecs, ...terms } = escrowTermsOf(await order());
-  const chain: { escrow: EscrowState | null; error?: Error; onRead?: () => unknown } = {
+  const stored = await order();
+  const { paymentTimeoutSecs, ...terms } = escrowTermsOf(stored);
+  const chain: {
+    escrow: EscrowState | null;
+    deferred: DeferredPayment[];
+    error?: Error;
+    onRead?: () => unknown;
+  } = {
     escrow: {
       ...terms,
       ref: { chain: CHAIN, escrowId: 'C1:7' },
       status: 'escrow_locked',
       paymentDeadline: iso(LOCKED_AT + paymentTimeoutSecs * 1000),
     },
+    deferred: [],
   };
   const problems: EventProblem[] = [];
   const process = createEscrowEventProcessor({
@@ -59,6 +66,10 @@ async function placed() {
       getEscrow: async () => {
         if (chain.error) throw chain.error;
         return chain.escrow;
+      },
+      getDeferredPayments: async () => {
+        if (chain.error) throw chain.error;
+        return chain.deferred;
       },
     },
     now: () => PROCESSED_AT,
@@ -83,6 +94,47 @@ async function placed() {
     await process(event);
     return event;
   };
+  const payoutOf = (kind: DeferredPayment['kind']): DeferredPayment => ({
+    kind,
+    recipient:
+      kind === 'reward'
+        ? ('stellar:testnet:GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ' as const)
+        : ('stellar:testnet:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' as const),
+    amount: {
+      units: toBaseUnits(
+        kind === 'reward' ? stored.breakdown.merchantRewardUsdc : stored.breakdown.insuranceUsdc,
+        7,
+        'floor',
+      ),
+      decimals: 7,
+    },
+  });
+  /** A payout event from the escrow; `deferred` lists what it still owes after the event. */
+  const emitPayout = async (
+    outcome: 'deferred' | 'paid',
+    kind: DeferredPayment['kind'],
+    {
+      escrowId = 'C1:7',
+      at = LOCKED_AT,
+      deferred = outcome === 'deferred'
+        ? [...chain.deferred, payoutOf(kind)]
+        : chain.deferred.filter((p) => p.kind !== kind),
+    } = {},
+  ) => {
+    chain.deferred = deferred;
+    if (chain.escrow) chain.escrow = { ...chain.escrow, status: 'released' };
+    const event: SettlementEvent = {
+      txHash: 'tx',
+      eventIndex: index++,
+      escrow: { chain: CHAIN, escrowId },
+      externalRef: terms.externalRef,
+      status: 'released',
+      payout: { outcome, ...payoutOf(kind) },
+      at: iso(at),
+    };
+    await process(event);
+    return event;
+  };
   const reconciled: ReconciliationProblem[] = [];
   const reads: string[] = [];
   /** Checks the open orders against the chain, one hour after the lock unless told otherwise. */
@@ -95,6 +147,10 @@ async function placed() {
           reads.push(ref.escrowId);
           if (chain.error) throw chain.error;
           return chain.escrow?.ref.escrowId === ref.escrowId ? chain.escrow : null;
+        },
+        getDeferredPayments: async (ref) => {
+          if (chain.error) throw chain.error;
+          return chain.escrow?.ref.escrowId === ref.escrowId ? chain.deferred : [];
         },
         findEscrow: async (depositor, externalRef) => {
           reads.push(externalRef);
@@ -118,6 +174,8 @@ async function placed() {
     problems,
     process,
     emit,
+    emitPayout,
+    payoutOf,
     reconcile,
     reconciled,
     reads,
@@ -159,6 +217,186 @@ describe('escrow events', () => {
       }),
     ]);
     expect(problems).toEqual([]);
+  });
+
+  it('keeps a deferred reward pending until its retry pays it, then locks it for 7 days', async () => {
+    const { persistence, order, id, emit, emitPayout, process } = await placed();
+    await emit('escrow_locked');
+    await emit('fiat_sent');
+    const releasedAt = LOCKED_AT + 90_000;
+    await emitPayout('deferred', 'reward', { at: releasedAt });
+    await emit('released', { at: releasedAt });
+    const final = await order();
+    const reward = final.breakdown.merchantRewardUsdc;
+    expect(final.status).toBe('released');
+    expect(await persistence.ledger.rewards('mer_andes')).toEqual([]);
+    expect(await persistence.ledger.pendingRewardUsdc('mer_andes')).toBeCloseTo(reward, 7);
+    expect(await persistence.ledger.insuranceUsdc()).toBeCloseTo(final.breakdown.insuranceUsdc, 7);
+    expect(await persistence.ledger.deferredPayouts(id)).toEqual([
+      expect.objectContaining({
+        orderId: id,
+        kind: 'reward',
+        amountUsdc: reward,
+        deferredAt: iso(releasedAt),
+        paidAt: null,
+      }),
+    ]);
+
+    const paidAt = releasedAt + 60_000;
+    const retried = await emitPayout('paid', 'reward', { at: paidAt });
+    await process(retried);
+    expect(await persistence.ledger.pendingRewardUsdc('mer_andes')).toBe(0);
+    expect(await persistence.ledger.rewards('mer_andes')).toEqual([
+      expect.objectContaining({
+        orderId: id,
+        amountUsdc: reward,
+        releasedAt: iso(releasedAt),
+        unlockAt: iso(paidAt + 7 * 24 * 60 * 60_000),
+      }),
+    ]);
+    expect(await persistence.ledger.deferredPayouts(id)).toEqual([
+      expect.objectContaining({ kind: 'reward', paidAt: iso(paidAt) }),
+    ]);
+  });
+
+  it('keeps a deferred insurance contribution pending until its retry credits it once', async () => {
+    const { persistence, order, id, emit, emitPayout, process } = await placed();
+    await emit('escrow_locked');
+    await emit('fiat_sent');
+    const releasedAt = LOCKED_AT + 90_000;
+    await emitPayout('deferred', 'insurance', { at: releasedAt });
+    await emit('released', { at: releasedAt });
+    const final = await order();
+    const insurance = final.breakdown.insuranceUsdc;
+    expect(await persistence.ledger.pendingDeferredPayouts()).toEqual([
+      expect.objectContaining({ orderId: id, kind: 'insurance', paidAt: null }),
+    ]);
+    expect(await persistence.ledger.insuranceUsdc()).toBe(0);
+    expect(await persistence.ledger.rewards('mer_andes')).toEqual([
+      expect.objectContaining({ amountUsdc: final.breakdown.merchantRewardUsdc }),
+    ]);
+
+    const paidAt = releasedAt + 60_000;
+    const retried = await emitPayout('paid', 'insurance', { at: paidAt });
+    await process(retried);
+    expect(await persistence.ledger.pendingDeferredPayouts()).toEqual([]);
+    expect(await persistence.ledger.insuranceUsdc()).toBeCloseTo(insurance, 7);
+    expect(await persistence.ledger.deferredPayouts(id)).toEqual([
+      expect.objectContaining({ kind: 'insurance', paidAt: iso(paidAt) }),
+    ]);
+  });
+
+  it('learns a deferral from the release event when the payout event was missed', async () => {
+    const { persistence, order, id, chain, emit, payoutOf } = await placed();
+    await emit('escrow_locked');
+    await emit('fiat_sent');
+    chain.escrow = { ...chain.escrow!, status: 'released' };
+    chain.deferred = [payoutOf('reward')];
+    const releasedAt = LOCKED_AT + 120_000;
+    await emit('released', { at: releasedAt });
+    const final = await order();
+    expect(final.status).toBe('released');
+    expect(await persistence.ledger.rewards('mer_andes')).toEqual([]);
+    expect(await persistence.ledger.pendingRewardUsdc('mer_andes')).toBeCloseTo(
+      final.breakdown.merchantRewardUsdc,
+      7,
+    );
+    expect(await persistence.ledger.deferredPayouts(id)).toEqual([
+      expect.objectContaining({ kind: 'reward', deferredAt: iso(releasedAt), paidAt: null }),
+    ]);
+  });
+
+  it('reconciles a missed deferred release and a missed retry, crediting each part once', async () => {
+    const { persistence, order, id, chain, emit, payoutOf, reconcile } = await placed();
+    await emit('escrow_locked');
+    await emit('fiat_sent');
+    chain.escrow = { ...chain.escrow!, status: 'released' };
+    chain.deferred = [payoutOf('reward'), payoutOf('insurance')];
+    const checkedAt = LOCKED_AT + 4_000_000;
+    await reconcile(checkedAt);
+    const final = await order();
+    expect(final.status).toBe('released');
+    expect(await persistence.ledger.rewards('mer_andes')).toEqual([]);
+    expect(await persistence.ledger.pendingRewardUsdc('mer_andes')).toBeCloseTo(
+      final.breakdown.merchantRewardUsdc,
+      7,
+    );
+    expect(await persistence.ledger.insuranceUsdc()).toBe(0);
+    expect(
+      (await persistence.ledger.deferredPayouts(id)).map(({ kind, paidAt }) => ({ kind, paidAt })),
+    ).toEqual([
+      { kind: 'reward', paidAt: null },
+      { kind: 'insurance', paidAt: null },
+    ]);
+
+    // A node that has not seen the release yet reports nothing deferred too; do not credit from that answer.
+    chain.escrow = { ...chain.escrow!, status: 'fiat_sent' };
+    chain.deferred = [];
+    await reconcile(checkedAt + 30_000);
+    expect(await persistence.ledger.rewards('mer_andes')).toEqual([]);
+    expect(await persistence.ledger.pendingRewardUsdc('mer_andes')).toBeCloseTo(
+      final.breakdown.merchantRewardUsdc,
+      7,
+    );
+    expect(await persistence.ledger.insuranceUsdc()).toBe(0);
+
+    chain.escrow = { ...chain.escrow!, status: 'released' };
+    const paidAt = checkedAt + 60_000;
+    await reconcile(paidAt);
+    await reconcile(paidAt + 1_000);
+    expect(await persistence.ledger.pendingRewardUsdc('mer_andes')).toBe(0);
+    expect(await persistence.ledger.insuranceUsdc()).toBeCloseTo(final.breakdown.insuranceUsdc, 7);
+    expect(await persistence.ledger.rewards('mer_andes')).toEqual([
+      expect.objectContaining({
+        amountUsdc: final.breakdown.merchantRewardUsdc,
+        releasedAt: iso(checkedAt),
+        unlockAt: iso(paidAt + 7 * 24 * 60 * 60_000),
+      }),
+    ]);
+  });
+
+  it('shares the reconciliation limit with pending deferred payouts and reaches each over passes', async () => {
+    const { persistence, order, chain, payoutOf } = await placed();
+    const template = await order();
+    const ids = ['ord_p0', 'ord_p1', 'ord_p2', 'ord_p3'];
+    for (const [i, id] of ids.entries()) {
+      await persistence.orders.save(
+        { ...template, id, quoteId: `qte_p${i}`, status: 'released', escrowId: `C1:${100 + i}` },
+        SEEDED,
+      );
+      await persistence.ledger.addDeferredPayout({
+        orderId: id,
+        merchantId: 'mer_andes',
+        kind: 'reward',
+        amountUsdc: 1.5,
+        deferredAt: iso(LOCKED_AT),
+      });
+    }
+    await persistence.orders.save({ ...template, status: 'released' }, SEEDED);
+    const terms = chain.escrow!;
+    const checked: string[] = [];
+    let deferredCalls = 0;
+    const run = () =>
+      reconcileOpenOrders({
+        persistence,
+        settlement: {
+          chain: CHAIN,
+          getEscrow: async (ref) => {
+            checked.push(ref.escrowId);
+            return { ...terms, status: 'released', ref };
+          },
+          getDeferredPayments: async () => {
+            deferredCalls++;
+            return [payoutOf('reward')];
+          },
+          findEscrow: async () => null,
+        },
+        now: () => LOCKED_AT + 5_000_000,
+        limit: 1,
+      });
+    for (let i = 0; i < 80; i++) await run();
+    expect(new Set(checked)).toEqual(new Set(ids.map((_, i) => `C1:${100 + i}`)));
+    expect(deferredCalls).toBe(80);
   });
 
   it('applies the resolution of a dispute, which no API actor can do', async () => {
@@ -559,6 +797,7 @@ describe('reconciliation of open orders', () => {
         settlement: {
           chain: CHAIN,
           getEscrow: async () => null,
+          getDeferredPayments: async () => [],
           findEscrow: async (_, externalRef) => {
             reads.push(externalRef);
             return null;
@@ -590,7 +829,12 @@ describe('reconciliation of open orders', () => {
     const fail = () => Promise.reject(new Error('RPC down'));
     await reconcileOpenOrders({
       persistence,
-      settlement: { chain: chain.escrow!.ref.chain, getEscrow: fail, findEscrow: fail },
+      settlement: {
+        chain: chain.escrow!.ref.chain,
+        getEscrow: fail,
+        getDeferredPayments: fail,
+        findEscrow: fail,
+      },
       report,
     });
     expect(report).toHaveBeenCalledTimes(2);
@@ -689,6 +933,7 @@ describe('recorded testnet run', () => {
           const escrow = await reader.getEscrow(ref);
           return escrow && translate(escrow);
         },
+        getDeferredPayments: async () => [],
       },
       report: (problem) => problems.push(problem),
     });
@@ -724,6 +969,7 @@ describe('recorded testnet run', () => {
       settlement: {
         chain: CHAIN,
         getEscrow: reader.getEscrow,
+        getDeferredPayments: reader.getDeferredPayments,
         findEscrow: async (depositor, externalRef) => {
           const escrow = await reader.findEscrow(depositor, original(externalRef));
           return escrow && translate(escrow);

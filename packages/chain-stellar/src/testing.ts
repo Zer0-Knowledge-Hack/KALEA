@@ -36,6 +36,10 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
     requests: {} as Record<string, number>,
     /** The answers to `getLedgerEntries`: entry by key, both as base64 XDR. */
     ledgerEntries: {} as Record<string, string>,
+    /** Base64 ScVal of `get_deferred_payment(id, kind)` answers, keyed by `<id>:<Reward|Insurance>`. */
+    deferredPayments: {} as Record<string, string>,
+    /** When set, `get_deferred_payment` fails with this simulation error instead of answering. */
+    deferredError: null as string | null,
   };
   const answer = (method: string, params: any) => {
     const history = { latestLedger: LATEST, oldestLedger: state.oldestLedger };
@@ -83,8 +87,17 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
         })?.[0];
         return id && nativeToScVal(BigInt(id), { type: 'u64' }).toXDR('base64');
       };
+      const method = String(read('functionName'));
+      if (method === 'get_deferred_payment' && state.deferredError)
+        return { result: { error: state.deferredError, events: [], ...history } };
       const result =
-        String(read('functionName')) === 'order_by_ref' ? byRef() : state.orders[String(args[0])];
+        method === 'order_by_ref'
+          ? byRef()
+          : method === 'get_deferred_payment'
+            ? (state.deferredPayments[
+                `${String(args[0])}:${Array.isArray(args[1]) ? String(args[1][0]) : String(args[1])}`
+              ] ?? xdr.ScVal.scvVoid().toXDR('base64'))
+            : state.orders[String(args[0])];
       if (!result)
         return { result: { error: 'HostError: Error(Contract, #5)', events: [], ...history } };
       return {

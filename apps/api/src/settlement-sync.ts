@@ -30,7 +30,7 @@ export function createSettlementSync(
   chain: ChainId,
   connect: (
     cursor: CursorStore,
-  ) => Pick<SettlementPort, 'chain' | 'poll' | 'getEscrow' | 'findEscrow'>,
+  ) => Pick<SettlementPort, 'chain' | 'poll' | 'getEscrow' | 'getDeferredPayments' | 'findEscrow'>,
   report?: EventProcessorConfig['report'],
 ): SettlementSync {
   const settlement = connect(cursorStoreOf(persistence, chain));

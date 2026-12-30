@@ -4,6 +4,7 @@
  */
 import type {
   CursorStore,
+  DeferredPayment,
   EscrowState,
   LockEscrowInput,
   SettlementEvent,
@@ -18,6 +19,7 @@ import {
   type Order,
   type OrderStatus,
 } from '@kalea/shared';
+import { creditDeferredPayment, recordDeferredPayments } from './deferred-payouts.js';
 import { escrowTermsOf } from './escrow-terms.js';
 import { applyTransition } from './lifecycle.js';
 import type { OrderChange } from './persistence/history.js';
@@ -39,7 +41,7 @@ export type EventProblem = { event: SettlementEvent } & (
 
 export interface EventProcessorConfig {
   persistence: Persistence;
-  settlement: Pick<SettlementPort, 'getEscrow'>;
+  settlement: Pick<SettlementPort, 'getEscrow' | 'getDeferredPayments'>;
   /** Epoch milliseconds, when an event is processed. */
   now?: () => number;
   report?: (problem: EventProblem) => void;
@@ -94,6 +96,7 @@ async function apply(
   event: SettlementEvent,
   escrow: EscrowState,
   now: number,
+  deferred: readonly DeferredPayment[],
 ): Promise<EventProblem | undefined> {
   const { status } = event;
   const { escrowId } = event.escrow;
@@ -138,6 +141,8 @@ async function apply(
   }
   if (!canTransition(order.status, status))
     return { reason: 'invalid_transition', orderId, status: order.status, event };
+  if (status === 'released' && deferred.length > 0)
+    await recordDeferredPayments(repos, order, deferred, event.at);
   const change: OrderChange = { actor: 'chain', reason: 'escrow_event', txHash: event.txHash };
   await applyTransition(repos, order, status, Date.parse(event.at), change, lock);
   return undefined;
@@ -172,14 +177,27 @@ export function createEscrowEventProcessor({
     // Events are final and an escrow only moves forward, so an earlier status comes from a node that is behind.
     if (escrow && escrow.status !== event.status && hasReached(event.status, escrow.status))
       throw new Error(`The state of escrow ${event.escrow.escrowId} is behind its event`);
+    const deferred =
+      known && escrow && !event.payout && event.status === 'released'
+        ? await settlement.getDeferredPayments(event.escrow)
+        : [];
 
     const problem = await persistence.transaction<EventProblem | undefined>(async (repos) => {
       if (!(await repos.chainEvents.markApplied(key))) return undefined;
       const order = await repos.orders.byExternalRef(externalRef);
+      if (event.payout) {
+        if (!order || !escrow) return { reason: 'unknown_order', event };
+        if (order.escrowId !== event.escrow.escrowId)
+          return { reason: 'other_escrow', orderId: order.id, event };
+        if (event.payout.outcome === 'deferred')
+          await recordDeferredPayments(repos, order, [event.payout], event.at);
+        else await creditDeferredPayment(repos, order, event.payout.kind, event.at);
+        return undefined;
+      }
       const found: EventProblem | undefined =
         !order || !escrow
           ? { reason: 'unknown_order', event }
-          : await apply(repos, order, event, escrow, now());
+          : await apply(repos, order, event, escrow, now(), deferred);
       // The escrow is public, so an event of no stored order is only reported: anyone could grow the history. An
       // escrow that was already rejected has its entry.
       if (

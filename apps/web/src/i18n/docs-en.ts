@@ -180,7 +180,7 @@ export const docsEn = {
     merchantRewards: {
       summary: 'List the merchant’s rewards',
       purpose:
-        'Reward entries created when orders are released, each locked for 7 days, with the locked and unlocked totals. There is no withdrawal endpoint yet.',
+        'Reward entries credited at release or, for a deferred payment, when its retry pays it; each lock lasts 7 days and starts at that credit. Returns the entries and the locked, unlocked and pending totals. Pending rewards are deferred payments the escrow still owes. There is no withdrawal endpoint yet.',
     },
   },
   errors: {
@@ -391,7 +391,7 @@ export const docsEn = {
         ],
         after: [
           'On release the escrow splits the funds atomically: the recipient, the merchant reward vault and the insurance fund. Your fee is never taken from the escrow.',
-          'Today the API reproduces that bookkeeping in memory when an order is released: it debits your fee, adds a reward entry that unlocks seven days later, and adds the insurance amount to a counter.',
+          'Today the API reproduces that bookkeeping in memory when an order is released: it debits your fee, adds a reward entry that unlocks seven days later, and adds the insurance amount to a counter. If the escrow could not pay the reward vault or insurance fund, that part stays pending in the ledger; when its retry pays it, the reward is credited with a seven-day lock starting at that payment, or the insurance counter is credited once.',
         ],
       },
       rails: {

@@ -569,6 +569,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const actor = c.get('actor');
       const id = actor.kind === 'merchant' ? actor.merchant.id : '';
       const rewards = await persistence.ledger.rewards(id);
+      const pendingUsdc = roundTo(await persistence.ledger.pendingRewardUsdc(id), USDC_DECIMALS);
       const now = config.now();
       const total = (locked: boolean) =>
         roundTo(
@@ -577,7 +578,12 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
             .reduce((a, r) => a + r.amountUsdc, 0),
           USDC_DECIMALS,
         );
-      return c.json({ rewards, lockedUsdc: total(true), unlockedUsdc: total(false) });
+      return c.json({
+        rewards,
+        lockedUsdc: total(true),
+        unlockedUsdc: total(false),
+        pendingUsdc,
+      });
     });
 
   return new Hono()
