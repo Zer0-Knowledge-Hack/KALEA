@@ -38,6 +38,8 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
     ledgerEntries: {} as Record<string, string>,
     /** Base64 ScVal of `get_deferred_payment(id, kind)` answers, keyed by `<id>:<Reward|Insurance>`. */
     deferredPayments: {} as Record<string, string>,
+    /** When set, `get_deferred_payment` fails with this simulation error instead of answering. */
+    deferredError: null as string | null,
   };
   const answer = (method: string, params: any) => {
     const history = { latestLedger: LATEST, oldestLedger: state.oldestLedger };
@@ -86,6 +88,8 @@ export async function recordedTestnetRpc(overrides: { oldestLedger?: number } = 
         return id && nativeToScVal(BigInt(id), { type: 'u64' }).toXDR('base64');
       };
       const method = String(read('functionName'));
+      if (method === 'get_deferred_payment' && state.deferredError)
+        return { result: { error: state.deferredError, events: [], ...history } };
       const result =
         method === 'order_by_ref'
           ? byRef()

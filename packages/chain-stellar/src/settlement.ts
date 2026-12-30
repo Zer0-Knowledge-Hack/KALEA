@@ -143,6 +143,8 @@ const MAX_U64 = 2n ** 64n - 1n;
 const MAX_REFERENCES = 10_000;
 /** `OrderNotFound` in the escrow contract. */
 const ORDER_NOT_FOUND = /^HostError: Error\(Contract, #5\)/;
+/** An escrow deployed before deferred payouts has no `get_deferred_payment`, so nothing is owed yet. */
+const MISSING_VALUE = /Error\(WasmVm, MissingValue\)/;
 
 export const createServer = (config: { rpcUrl: string; timeoutMs?: number }) =>
   new rpc.Server(config.rpcUrl, {
@@ -299,11 +301,17 @@ export function openEscrow(config: StellarSettlementReaderConfig) {
         ['Reward', 'reward'],
         ['Insurance', 'insurance'],
       ] as const) {
-        const value = await query(
-          'get_deferred_payment',
-          nativeToScVal(id, { type: 'u64' }),
-          xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(variant)]),
-        );
+        let value: any;
+        try {
+          value = await query(
+            'get_deferred_payment',
+            nativeToScVal(id, { type: 'u64' }),
+            xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(variant)]),
+          );
+        } catch (error) {
+          if (error instanceof Error && MISSING_VALUE.test(error.message)) continue;
+          throw error;
+        }
         if (value === null || value === undefined) continue;
         found.push({
           kind,

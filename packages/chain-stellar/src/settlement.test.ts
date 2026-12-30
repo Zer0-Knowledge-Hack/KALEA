@@ -210,6 +210,13 @@ describe('getEscrow', () => {
     await expect(port.getDeferredPayments({ chain: CHAIN, escrowId: 'bad:0' })).rejects.toThrow(
       TypeError,
     );
+    // A deployed escrow from before deferred payouts has no get_deferred_payment: nothing is owed.
+    state.deferredError = 'HostError: Error(WasmVm, MissingValue)';
+    expect(await port.getDeferredPayments(ref(0))).toEqual([]);
+    // Any other contract error is not hidden.
+    state.deferredError = 'HostError: Error(Contract, #7)';
+    await expect(port.getDeferredPayments(ref(0))).rejects.toThrow('Error(Contract, #7)');
+    state.deferredError = null;
     state.failNext = 1;
     await expect(port.getDeferredPayments(ref(0))).rejects.toThrow();
   });

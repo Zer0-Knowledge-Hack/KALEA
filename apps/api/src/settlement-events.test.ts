@@ -329,7 +329,18 @@ describe('escrow events', () => {
       { kind: 'insurance', paidAt: null },
     ]);
 
+    // A node that has not seen the release yet reports nothing deferred too; do not credit from that answer.
+    chain.escrow = { ...chain.escrow!, status: 'fiat_sent' };
     chain.deferred = [];
+    await reconcile(checkedAt + 30_000);
+    expect(await persistence.ledger.rewards('mer_andes')).toEqual([]);
+    expect(await persistence.ledger.pendingRewardUsdc('mer_andes')).toBeCloseTo(
+      final.breakdown.merchantRewardUsdc,
+      7,
+    );
+    expect(await persistence.ledger.insuranceUsdc()).toBe(0);
+
+    chain.escrow = { ...chain.escrow!, status: 'released' };
     const paidAt = checkedAt + 60_000;
     await reconcile(paidAt);
     await reconcile(paidAt + 1_000);
@@ -342,6 +353,50 @@ describe('escrow events', () => {
         unlockAt: iso(paidAt + 7 * 24 * 60 * 60_000),
       }),
     ]);
+  });
+
+  it('shares the reconciliation limit with pending deferred payouts and reaches each over passes', async () => {
+    const { persistence, order, chain, payoutOf } = await placed();
+    const template = await order();
+    const ids = ['ord_p0', 'ord_p1', 'ord_p2', 'ord_p3'];
+    for (const [i, id] of ids.entries()) {
+      await persistence.orders.save(
+        { ...template, id, quoteId: `qte_p${i}`, status: 'released', escrowId: `C1:${100 + i}` },
+        SEEDED,
+      );
+      await persistence.ledger.addDeferredPayout({
+        orderId: id,
+        merchantId: 'mer_andes',
+        kind: 'reward',
+        amountUsdc: 1.5,
+        deferredAt: iso(LOCKED_AT),
+      });
+    }
+    await persistence.orders.save({ ...template, status: 'released' }, SEEDED);
+    const terms = chain.escrow!;
+    const checked: string[] = [];
+    let deferredCalls = 0;
+    const run = () =>
+      reconcileOpenOrders({
+        persistence,
+        settlement: {
+          chain: CHAIN,
+          getEscrow: async (ref) => {
+            checked.push(ref.escrowId);
+            return { ...terms, status: 'released', ref };
+          },
+          getDeferredPayments: async () => {
+            deferredCalls++;
+            return [payoutOf('reward')];
+          },
+          findEscrow: async () => null,
+        },
+        now: () => LOCKED_AT + 5_000_000,
+        limit: 1,
+      });
+    for (let i = 0; i < 80; i++) await run();
+    expect(new Set(checked)).toEqual(new Set(ids.map((_, i) => `C1:${100 + i}`)));
+    expect(deferredCalls).toBe(80);
   });
 
   it('applies the resolution of a dispute, which no API actor can do', async () => {

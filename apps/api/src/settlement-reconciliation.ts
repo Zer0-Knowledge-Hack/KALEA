@@ -142,73 +142,92 @@ export async function reconcileOpenOrders({
   const open = (await persistence.orders.open(settlement.chain)).filter(
     ({ escrowId }) => !escrowId?.startsWith(SIMULATED_ESCROW),
   );
-  const start = open.length > limit ? Math.floor(Math.random() * open.length) : 0;
-  for (const order of [...open.slice(start), ...open.slice(0, start)].slice(0, limit)) {
-    if (signal?.aborted) return;
-    const orderId = order.id;
-    let escrow: EscrowState | null | undefined;
-    let deferred: DeferredPayment[] = [];
-    try {
-      // Read before the unit of work, which blocks every other writer.
-      escrow = await read(order);
-      if (escrow?.status === 'released')
-        deferred = await settlement.getDeferredPayments(escrow.ref);
-    } catch (error) {
-      report({ reason: 'unreadable', orderId, error });
-      continue;
-    }
-    if (!escrow) {
-      if (order.escrowId !== null)
-        report({ reason: 'escrow_missing', orderId, escrowId: order.escrowId });
-      continue;
-    }
-    const { escrowId } = escrow.ref;
-    const found = escrow;
-    const foundDeferred = deferred;
-    const problem = await persistence.transaction(async (repos) => {
-      const current = await repos.orders.get(orderId);
-      if (!current || isTerminalStatus(current.status)) return undefined;
-      if (current.rejectedEscrowId === escrowId) return undefined;
-      if (current.escrowId !== null && current.escrowId !== escrowId) return undefined;
-      return catchUp(repos, current, found, now(), foundDeferred);
-    });
-    if (problem) report(problem);
-  }
 
-  // Deferred payouts outlive their released order. Reconcile the ones still pending against the escrow, which
-  // also recovers a retry event that was lost.
-  const pending = new Map<string, StoredDeferredPayout[]>();
+  // Deferred payouts outlive their released order. Pending ones share the pass limit with open orders, so a
+  // large backlog cannot exceed the request budget and both kinds get their turn across passes.
+  const pendingByOrder = new Map<string, StoredDeferredPayout[]>();
   for (const record of await persistence.ledger.pendingDeferredPayouts()) {
-    const list = pending.get(record.orderId) ?? [];
+    const list = pendingByOrder.get(record.orderId) ?? [];
     list.push(record);
-    pending.set(record.orderId, list);
+    pendingByOrder.set(record.orderId, list);
   }
-  for (const [orderId, records] of pending) {
-    if (signal?.aborted) return;
+  const pending: { order: Order; records: StoredDeferredPayout[] }[] = [];
+  for (const [orderId, records] of pendingByOrder) {
     const order = await persistence.orders.get(orderId);
     if (
-      !order ||
-      order.chain !== settlement.chain ||
-      order.escrowId === null ||
-      order.escrowId.startsWith(SIMULATED_ESCROW)
+      order &&
+      order.chain === settlement.chain &&
+      order.escrowId !== null &&
+      !order.escrowId.startsWith(SIMULATED_ESCROW)
     )
+      pending.push({ order, records });
+  }
+
+  type Task =
+    | { kind: 'open'; order: Order }
+    | { kind: 'pending'; order: Order; records: StoredDeferredPayout[] };
+  const tasks: Task[] = [
+    ...open.map((order): Task => ({ kind: 'open', order })),
+    ...pending.map(({ order, records }): Task => ({ kind: 'pending', order, records })),
+  ];
+  const start = tasks.length > limit ? Math.floor(Math.random() * tasks.length) : 0;
+  for (const task of [...tasks.slice(start), ...tasks.slice(0, start)].slice(0, limit)) {
+    if (signal?.aborted) return;
+    const orderId = task.order.id;
+    if (task.kind === 'open') {
+      const order = task.order;
+      let escrow: EscrowState | null | undefined;
+      let deferred: DeferredPayment[] = [];
+      try {
+        // Read before the unit of work, which blocks every other writer.
+        escrow = await read(order);
+        if (escrow?.status === 'released')
+          deferred = await settlement.getDeferredPayments(escrow.ref);
+      } catch (error) {
+        report({ reason: 'unreadable', orderId, error });
+        continue;
+      }
+      if (!escrow) {
+        if (order.escrowId !== null)
+          report({ reason: 'escrow_missing', orderId, escrowId: order.escrowId });
+        continue;
+      }
+      const { escrowId } = escrow.ref;
+      const found = escrow;
+      const foundDeferred = deferred;
+      const problem = await persistence.transaction(async (repos) => {
+        const current = await repos.orders.get(orderId);
+        if (!current || isTerminalStatus(current.status)) return undefined;
+        if (current.rejectedEscrowId === escrowId) return undefined;
+        if (current.escrowId !== null && current.escrowId !== escrowId) return undefined;
+        return catchUp(repos, current, found, now(), foundDeferred);
+      });
+      if (problem) report(problem);
       continue;
+    }
+
+    const escrowId = task.order.escrowId!;
+    let escrow: EscrowState | null;
     let outstanding: DeferredPayment[];
     try {
-      outstanding = await settlement.getDeferredPayments({
-        chain: order.chain,
-        escrowId: order.escrowId,
-      });
+      escrow = await settlement.getEscrow({ chain: task.order.chain, escrowId });
+      if (!escrow) {
+        report({ reason: 'escrow_missing', orderId, escrowId });
+        continue;
+      }
+      // A node that has not seen the release yet also answers with no deferred payments; do not credit on that.
+      if (escrow.status !== 'released') continue;
+      outstanding = await settlement.getDeferredPayments(escrow.ref);
     } catch (error) {
       report({ reason: 'unreadable', orderId, error });
       continue;
     }
     const stillOwed = new Set(outstanding.map((payment) => payment.kind));
-    for (const record of records) {
+    for (const record of task.records) {
       if (stillOwed.has(record.kind)) continue;
       await persistence.transaction(async (repos) => {
         const current = await repos.orders.get(orderId);
-        if (current)
+        if (current?.status === 'released')
           await creditDeferredPayment(repos, current, record.kind, new Date(now()).toISOString());
       });
     }
