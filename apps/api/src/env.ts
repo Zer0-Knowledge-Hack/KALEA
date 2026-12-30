@@ -78,7 +78,7 @@ const privy =
     ? { appId: privyAppId, verificationKey: await importSPKI(privyKeyPem, 'ES256') }
     : undefined;
 
-/** Live USDC reference rates from CoinGecko; null (demo rates only) when no key is set. */
+/** CoinGecko credentials for the devnet:quote and escrow:quote scripts; the API no longer calls it. */
 function coingeckoConfig() {
   const apiKey = process.env.COINGECKO_API_KEY?.trim();
   if (!apiKey) return null;
@@ -88,7 +88,7 @@ function coingeckoConfig() {
   return { apiKey, plan } as const;
 }
 
-/** Reflector cross-check of live reference rates; null (no cross-check) unless REFLECTOR_NETWORK is set. */
+/** Reflector BRL and MXN reference rates on Stellar; null (demo rates) unless REFLECTOR_NETWORK is set. */
 function reflectorConfig() {
   const network = (process.env.REFLECTOR_NETWORK ?? '').trim().toLowerCase();
   if (!network) return null;
@@ -226,7 +226,7 @@ export const env = {
   databaseUrl,
   demoData: demoData(),
   coingecko: coingeckoConfig(),
-  /** Live free-market rates from Yadio, which needs no key. Off unless YADIO_RATES is true. */
+  /** Live free-market rates from Yadio and the cross-check for BRL and MXN. Off unless YADIO_RATES is true. */
   yadio: flag('YADIO_RATES') ?? false,
   reflector: reflectorConfig(),
   escrow: escrowConfig(),

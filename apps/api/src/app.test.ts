@@ -3,6 +3,9 @@ import type { RateSource } from './rates/port';
 import { createStellarAdapter, createStellarKeypair } from '@kalea/chain-stellar';
 import { createChainRegistry, type SettlementPort, type WalletAuthPort } from '@kalea/settlement';
 import { DEMO_MERCHANTS, formatAccountRef, type ChainId } from '@kalea/shared';
+import { seedOf } from './app';
+import { hashApiKey } from './auth.js';
+import { createMemoryPersistence } from './persistence/memory.js';
 import { END_USER, KEYS, buyBo, sellBo, setup } from './test-helpers';
 
 const SOLANA_DEVNET: ChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
@@ -614,7 +617,7 @@ describe('reference rates', () => {
 });
 
 describe('reference rate cross-check', () => {
-  const rate = (checkedBy?: 'reflector'): RateSource => ({
+  const rate = (checkedBy?: 'reflector' | 'yadio'): RateSource => ({
     get: async () => ({
       midRate: 10,
       source: 'coingecko',
@@ -635,5 +638,61 @@ describe('reference rate cross-check', () => {
       body: buyBo,
     });
     expect((await plain.json()).quote.rateCheckedBy).toBeNull();
+  });
+
+  it('stores Reflector as source and Yadio as check on quotes and orders', async () => {
+    const rates: RateSource = {
+      get: async () => ({
+        midRate: 10,
+        source: 'reflector',
+        asOf: '2026-11-08T12:00:00.000Z',
+        degraded: false,
+        checkedBy: 'yadio',
+      }),
+    };
+    const { call, placeOrder } = setup({ rates });
+    const { quote } = await (await call('/v1/quotes', { key: KEYS.wallet, body: buyBo })).json();
+    expect(quote).toMatchObject({
+      rateSource: 'reflector',
+      rateCheckedBy: 'yadio',
+      rateAsOf: '2026-11-08T12:00:00.000Z',
+    });
+    const { order } = await (await placeOrder(buyBo)).json();
+    expect(order).toMatchObject({ rateSource: 'reflector', rateCheckedBy: 'yadio' });
+    const fetched = await (await call(`/v1/orders/${order.id}`, { key: KEYS.wallet })).json();
+    expect(fetched.order).toMatchObject({ rateSource: 'reflector', rateCheckedBy: 'yadio' });
+  });
+
+  it('still reads orders stored with rateSource coingecko', async () => {
+    const persistence = createMemoryPersistence(
+      seedOf({ integratorKeys: [], merchantAccounts: [] }),
+    );
+    const ctx = setup({
+      persistence,
+      rates: {
+        get: async () => ({
+          midRate: 10,
+          source: 'coingecko',
+          asOf: '2026-11-08T12:00:00.000Z',
+          degraded: false,
+        }),
+      },
+    });
+    await persistence.seed(
+      seedOf({
+        integratorKeys: [{ integratorId: 'int_wallet', keyHash: hashApiKey(KEYS.wallet) }],
+        merchantAccounts: [{ merchantId: 'mer_andes', account: ctx.merchantKp.publicKey }],
+      }),
+    );
+    const { order } = await (await ctx.placeOrder(buyBo)).json();
+    const stored = (await persistence.orders.get(order.id))!;
+    delete stored.rateCheckedBy;
+    await persistence.orders.save({ ...stored, rateSource: 'coingecko' });
+    const res = await ctx.call(`/v1/orders/${order.id}`, { key: KEYS.wallet });
+    expect(res.status).toBe(200);
+    expect((await res.json()).order).toMatchObject({
+      id: order.id,
+      rateSource: 'coingecko',
+    });
   });
 });

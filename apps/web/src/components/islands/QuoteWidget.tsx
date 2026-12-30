@@ -60,6 +60,11 @@ async function fetchQuote(
 
 /** The credit each live source asks for next to its rates. */
 const RATE_CREDITS = {
+  reflector: {
+    text: 'rateRefReflector',
+    link: 'reflector.network',
+    href: 'https://reflector.network',
+  },
   coingecko: {
     text: 'rateRefLive',
     link: 'Powered by CoinGecko',

@@ -294,7 +294,10 @@ export const isOrderKindAllowed = (side: Side, kind: OrderKind): boolean =>
   kind === 'transfer' || side === 'sell';
 
 /** Where a reference rate came from: a live source, or the demo values. */
-export type RateSourceName = 'coingecko' | 'yadio' | 'demo';
+export type RateSourceName = 'reflector' | 'coingecko' | 'yadio' | 'demo';
+
+/** The second, independent source that agreed with a rate within the configured bound. */
+export type RateCheckedBy = 'reflector' | 'yadio';
 
 /** Amounts and chain are fixed at creation and never change afterwards. */
 export interface Order {
@@ -328,6 +331,8 @@ export interface Order {
   rateSource?: RateSourceName;
   /** ISO 8601 time of that reference rate. */
   rateAsOf?: string;
+  /** The second source that agreed with the reference rate, or null when unchecked. */
+  rateCheckedBy?: RateCheckedBy | null;
   breakdown: QuoteBreakdown;
   /** Seconds the fiat payer has to pay and mark the payment, counted from the escrow lock. Fixed at creation. */
   readonly paymentTimeoutSecs: number;

@@ -1,4 +1,4 @@
-import type { Country, RateSourceName } from '@kalea/shared';
+import type { Country, RateCheckedBy, RateSourceName } from '@kalea/shared';
 
 /** The mid-market reference rate a corridor is priced from: local currency units per 1 USDC. */
 export interface ReferenceRate {
@@ -9,7 +9,7 @@ export interface ReferenceRate {
   /** A currency that should be live is being served from the demo value. */
   degraded: boolean;
   /** Set when a second, independent source agreed with this rate within the configured bound. */
-  checkedBy?: 'reflector';
+  checkedBy?: RateCheckedBy;
 }
 
 /** Port for market reference rates (`docs/architecture.md`). Adapters live next to this file. */

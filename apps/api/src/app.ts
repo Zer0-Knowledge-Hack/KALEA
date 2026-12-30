@@ -503,6 +503,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           rate: q.rate,
           rateSource: q.rateSource,
           rateAsOf: q.rateAsOf,
+          rateCheckedBy: q.rateCheckedBy ?? null,
           breakdown: q.breakdown,
           paymentTimeoutSecs: config.paymentTimeoutSecs,
           confirmationTimeoutSecs: config.confirmationTimeoutSecs,
