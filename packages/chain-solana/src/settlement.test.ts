@@ -130,14 +130,14 @@ describe('buildLock', () => {
   it('refuses whatever the program refuses in simulation', async () => {
     const { rpc, state } = rpcWith(f);
     state.simulationError = { InstructionError: [0, { Custom: 6005 }] };
-    await expect(adapter(rpc).buildLock(lockInput())).rejects.toThrow(/refuses/);
-    await expect(adapter(rpc).buildExpire(escrow())).rejects.toThrow(/refuses/);
+    await expect(adapter(rpc).buildLock(lockInput())).rejects.toThrow(/refused/);
+    await expect(adapter(rpc).buildExpire(escrow())).rejects.toThrow(/refused/);
   });
 
   it('includes the simulation error in the refusal', async () => {
     const { rpc, state } = rpcWith(f);
     state.simulationError = { InstructionError: [0, { Custom: 6005n }] };
-    await expect(adapter(rpc).buildLock(lockInput())).rejects.toThrow(/refuses.*"Custom":6005/);
+    await expect(adapter(rpc).buildLock(lockInput())).rejects.toThrow(/refused.*"Custom":6005/);
   });
 
   it('does not take a simulation that could not run for a refusal', async () => {
@@ -269,6 +269,39 @@ describe('settlement transactions', () => {
     await expect(
       adapter().buildRelease(escrow(), toAccountRef(f.depositor.address)),
     ).rejects.toThrow(/not marked/);
+  });
+
+  it('tells a refusal of the network from a wrong signer and from an outage', async () => {
+    const depositor = toAccountRef(f.depositor.address);
+    const recipient = toAccountRef(f.recipient.address);
+    const paused = rpcWith(f, [[f.config, configAccount(f, { paused: true })]]);
+    const failing = rpcWith(f);
+    failing.state.simulationError = { InstructionError: [0, { Custom: 6005 }] };
+    const behind = rpcWith(f);
+    behind.state.simulationError = 'BlockhashNotFound';
+    const sent = adapter(inStatus(Status.FiatSent));
+
+    await expect(adapter(paused.rpc).buildLock(lockInput())).rejects.toMatchObject({
+      name: 'ActionRefusedError',
+      action: 'lock',
+    });
+    await expect(adapter(failing.rpc).buildLock(lockInput())).rejects.toMatchObject({
+      name: 'ActionRefusedError',
+      reason: expect.stringContaining('6005'),
+    });
+    for (const [action, refused] of [
+      ['release', () => adapter().buildRelease(escrow(), depositor)],
+      ['dispute', () => adapter().buildDispute(escrow(), recipient)],
+      ['mark_paid', () => sent.buildMarkFiatSent(escrow(), recipient, EXTERNAL_REF)],
+      ['cancel', () => sent.buildCancel(escrow(), recipient)],
+    ] as const)
+      await expect(refused()).rejects.toMatchObject({ name: 'ActionRefusedError', action });
+
+    for (const other of [
+      () => sent.buildRelease(escrow(), recipient),
+      () => adapter(behind.rpc).buildLock(lockInput()),
+    ])
+      await expect(other()).rejects.toMatchObject({ name: 'Error' });
   });
 
   it('fails clearly when the escrow does not exist', async () => {
