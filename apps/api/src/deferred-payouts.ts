@@ -35,7 +35,8 @@ export async function creditDeferredPayment(
   const pending = (await repos.ledger.deferredPayouts(order.id)).find(
     (d) => d.kind === kind && d.paidAt === null,
   );
-  if (!pending || !(await repos.ledger.markDeferredPayoutPaid(order.id, kind, paidAt))) return false;
+  if (!pending || !(await repos.ledger.markDeferredPayoutPaid(order.id, kind, paidAt)))
+    return false;
   if (kind === 'reward') {
     await repos.ledger.addReward({
       merchantId: pending.merchantId,
