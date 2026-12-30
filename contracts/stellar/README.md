@@ -123,3 +123,4 @@ The detailed lifecycle these contracts enforce is documented in [docs/order-life
 3. The contract builds with `soroban-sdk` 30 and needs `stellar-cli` 30 or later and a network running protocol 30 or later.
 4. Static analyzers (Scout, OpenZeppelin detectors), GitHub build attestation and an external audit are not done yet.
 5. The vault keeps its own arbiter, so rotate it together with the escrow arbiter.
+6. The vault's insurance fund is fixed at deployment, so after `set_insurance_fund` on the escrow, slashed rewards still go to the old fund.

@@ -26,7 +26,7 @@ use soroban_sdk::{
 pub const VESTING_PERIOD_SECS: u64 = 7 * 24 * 60 * 60;
 /// Vesting buckets and rotation delay use UTC days.
 pub const DAY_SECS: u64 = 24 * 60 * 60;
-/// Delay between proposing and applying an escrow or arbiter rotation.
+/// Delay between proposing and applying an arbiter rotation.
 pub const ROTATION_DELAY_SECS: u64 = 3 * DAY_SECS;
 
 const DAY_LEDGERS: u32 = 17_280; // ~5 s per ledger
@@ -61,7 +61,7 @@ pub enum Error {
     NoPendingAdmin = 13,
 }
 
-/// A proposed escrow or arbiter rotation that becomes applicable after `ready_at`.
+/// A proposed arbiter rotation that becomes applicable after `ready_at`.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PendingChange {
