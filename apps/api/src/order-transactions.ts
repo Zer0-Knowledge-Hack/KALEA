@@ -76,9 +76,17 @@ export const lockInFlight = () =>
     'The lock of this order was already sent; read the order to see its result',
   );
 
-/** Whether the orders of this network change only through its events. */
-export const settlesOnChain = (registry: ChainRegistry, chain: ChainId): boolean =>
-  registry.chains().includes(chain) && registry.get(chain).settlement !== undefined;
+/**
+ * Whether this order changes only through the events of its network. An order locked in the simulation stays there
+ * until it ends, even if its network started to settle afterwards: no event would ever move it.
+ */
+export const settlesOnChain = (
+  registry: ChainRegistry,
+  { chain, escrowId }: Pick<Order, 'chain' | 'escrowId'>,
+): boolean =>
+  !escrowId?.startsWith(SIMULATED_ESCROW) &&
+  registry.chains().includes(chain) &&
+  registry.get(chain).settlement !== undefined;
 
 export interface OrderTransactionsConfig {
   persistence: Persistence;

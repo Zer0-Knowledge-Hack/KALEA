@@ -1,7 +1,6 @@
 import type { MerchantOrder, OrderAction } from './api';
 import { isStellarChain } from './wallet-stellar';
 
-const SIMULATED_ESCROW_PREFIX = 'sim_escrow_';
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /**
@@ -12,10 +11,10 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
  * Simulated orders and non-Stellar orders return an empty list.
  */
 export function allowedMerchantActions(
-  order: Pick<MerchantOrder, 'side' | 'status' | 'chain' | 'escrowId'>,
+  order: Pick<MerchantOrder, 'side' | 'status' | 'chain' | 'settlesOnChain'>,
 ): OrderAction[] {
   if (!isStellarChain(order.chain)) return [];
-  if (order.escrowId?.startsWith(SIMULATED_ESCROW_PREFIX)) return [];
+  if (!order.settlesOnChain) return [];
 
   if (order.side === 'buy') {
     if (order.status === 'created') return ['lock'];
@@ -26,10 +25,6 @@ export function allowedMerchantActions(
   if (order.status === 'escrow_locked') return ['mark_paid', 'cancel'];
   if (order.status === 'fiat_sent') return ['dispute'];
   return [];
-}
-
-export function isSimulatedOrder(order: Pick<MerchantOrder, 'escrowId'>): boolean {
-  return Boolean(order.escrowId?.startsWith(SIMULATED_ESCROW_PREFIX));
 }
 
 /** Accepts a raw 64-char lowercase SHA-256 hex digest or hashes a receipt reference string with SHA-256. */

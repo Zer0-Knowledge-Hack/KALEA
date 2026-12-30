@@ -12,7 +12,7 @@ export const dashboardEn = {
   pilotBanner: {
     badge: 'Testnet pilot',
     message:
-      'This is a testnet pilot. Do not send real fiat. All orders settle on Stellar Testnet with test USDC.',
+      'This is a testnet pilot. Do not send real fiat. Orders use test USDC only, and those marked as simulated have no on-chain escrow.',
   },
   signIn: {
     title: 'Merchant sign-in',

@@ -95,6 +95,7 @@ async function onChain(side: 'buy' | 'sell' = 'buy') {
     feeSponsor,
     persistence,
     post,
+    merchantAuth: as.merchant,
     build: (who: keyof typeof as, action: string, more = {}) =>
       post('/transactions', who, { action, ...more }),
     submit: (who: keyof typeof as, transactionId: string, signedPayload = 'signed') =>
@@ -411,6 +412,54 @@ describe('where the network settles', () => {
       error: { code: 'settled_on_chain' },
     });
     expect((await t.order()).status).toBe('escrow_locked');
+  });
+
+  describe('an order locked in the simulation before the network settled', () => {
+    async function simulated() {
+      const t = await onChain();
+      await t.persistence.orders.save({
+        ...(await t.order()),
+        status: 'escrow_locked',
+        escrowId: 'sim_escrow_1',
+        paymentDeadline: new Date(T0 + 300_000).toISOString(),
+      });
+      return t;
+    }
+
+    it('still reaches its end by request, and has no transactions', async () => {
+      const t = await simulated();
+      expect(await t.build('integrator', 'mark_paid', { evidence: EVIDENCE })).toMatchObject({
+        status: 409,
+        error: { code: 'settlement_unavailable' },
+      });
+      expect(await t.post('/events', 'integrator', { type: 'fiat_sent' })).toMatchObject({
+        status: 200,
+        order: { status: 'fiat_sent' },
+      });
+      expect(await t.post('/events', 'merchant', { type: 'released' })).toMatchObject({
+        status: 200,
+        order: { status: 'released', settlesOnChain: false },
+      });
+      expect((await t.order()).status).toBe('released');
+    });
+
+    it('can still be cancelled by request', async () => {
+      const t = await simulated();
+      expect(await t.post('/cancel', 'integrator', {})).toMatchObject({
+        status: 200,
+        order: { status: 'cancelled' },
+      });
+      expect((await t.order()).status).toBe('cancelled');
+    });
+  });
+
+  it('tells the merchant which orders settle on-chain', async () => {
+    const t = await onChain();
+    const listed = async () =>
+      (await (await t.call('/v1/merchants/me/orders', t.merchantAuth)).json()).orders[0];
+    expect(await listed()).toMatchObject({ id: t.id, settlesOnChain: true });
+    await t.persistence.orders.save({ ...(await t.order()), escrowId: 'sim_escrow_1' });
+    expect(await listed()).toMatchObject({ id: t.id, settlesOnChain: false });
   });
 
   it('an order without an escrow can be cancelled, and its lock is not sent after it', async () => {

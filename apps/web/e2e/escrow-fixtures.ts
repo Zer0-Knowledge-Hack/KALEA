@@ -32,6 +32,7 @@ export function makeOrder(overrides: Partial<MerchantOrder> = {}): MerchantOrder
     usdcAmount: 100,
     escrowUsdc: 101.6,
     merchantRewardUsdc: 1.5,
+    settlesOnChain: true,
     paymentTimeoutSecs: 1800,
     confirmationTimeoutSecs: 3600,
     paymentDeadline: null,

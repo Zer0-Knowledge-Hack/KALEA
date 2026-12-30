@@ -97,6 +97,8 @@ Where the API settles on-chain, the owner of each action signs it:
 
 Submitting changes no status: the order moves when the event of its escrow arrives. No request sets a status there, with one exception: an order that is still `created` can be cancelled, as long as no `lock` was just sent and the network shows no escrow that holds its USDC.
 
+An order that was locked in the simulation (its escrow id starts with `sim_escrow_`) before the network settled on-chain stays in the simulation until it ends: requests still move it, and it has no transactions. `GET /v1/merchants/me/orders` marks each order with `settlesOnChain`.
+
 ## Disputes
 
 - A dispute resolves to `released` (fiat was paid) or `cancelled` (fiat was not paid; USDC refunded to the depositor).

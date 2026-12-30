@@ -71,6 +71,8 @@ export type MerchantOrder = Omit<Order, 'breakdown' | 'quoteId' | 'integratorId'
   kind: OrderKind;
   merchantRewardUsdc: number;
   escrowUsdc: number;
+  /** False for a simulated order: the API builds no transactions for it. */
+  settlesOnChain: boolean;
 };
 
 export interface RewardEntry {

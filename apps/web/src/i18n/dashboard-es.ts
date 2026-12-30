@@ -10,7 +10,7 @@ export const dashboardEs: DashboardDictionary = {
   pilotBanner: {
     badge: 'Piloto en testnet',
     message:
-      'Este es un piloto en testnet. No envíes dinero real. Todas las órdenes se liquidan en Stellar Testnet con USDC de prueba.',
+      'Este es un piloto en testnet. No envíes dinero real. Las órdenes usan solo USDC de prueba, y las marcadas como simuladas no tienen escrow en cadena.',
   },
   signIn: {
     title: 'Inicio de sesión de comerciante',

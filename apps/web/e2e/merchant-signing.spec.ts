@@ -159,8 +159,16 @@ test.describe('Merchant dashboard testnet pilot and Stellar signing', () => {
       makeOrder({
         id: 'ord_sim',
         side: 'buy',
-        status: 'created',
+        status: 'fiat_sent',
         escrowId: 'sim_escrow_123',
+        settlesOnChain: false,
+      }),
+      makeOrder({
+        id: 'ord_not_enabled',
+        side: 'buy',
+        status: 'created',
+        escrowId: null,
+        settlesOnChain: false,
       }),
     ];
     await seedSession(page);
@@ -200,11 +208,15 @@ test.describe('Merchant dashboard testnet pilot and Stellar signing', () => {
     await expect(page.getByTestId('order-action-ord_sell_fiat_sent-dispute')).toBeVisible();
     await expect(page.getByTestId('order-action-ord_sell_fiat_sent-release')).toHaveCount(0);
 
-    // simulated order -> no actions, shows simulated note
-    await expect(
-      page.getByTestId('order-row-ord_sim').locator('button[data-testid^="order-action-"]'),
-    ).toHaveCount(0);
-    await expect(page.getByTestId('order-row-ord_sim')).toContainText(/simulated order/i);
+    // order that does not settle on-chain, locked in the simulation or not yet -> no actions, simulated note
+    for (const id of ['ord_sim', 'ord_not_enabled']) {
+      const row = page.getByTestId(`order-row-${id}`);
+      await expect(row).toContainText(/simulated order/i);
+      await expect(row.locator('button[data-testid^="order-action-"]')).toHaveCount(0);
+    }
+    await expect(page.getByTestId('order-row-ord_buy_created')).not.toContainText(
+      /simulated order/i,
+    );
   });
 
   test('signs and submits a lock action after displaying exact amounts', async ({ page }) => {

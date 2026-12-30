@@ -154,7 +154,7 @@ export function integratorView(order: Order) {
 }
 
 /** Merchants see exact amounts plus their reward; never the Kalea fee or the integrator's identity. */
-export function merchantView(order: Order) {
+export function merchantView(order: Order, settlesOnChain: boolean) {
   const {
     breakdown,
     quoteId: _quoteId,
@@ -168,5 +168,7 @@ export function merchantView(order: Order) {
     kind: order.kind ?? 'transfer',
     merchantRewardUsdc: breakdown.merchantRewardUsdc,
     escrowUsdc: breakdown.escrowUsdc,
+    /** False for a simulated order: it has no transactions to sign. */
+    settlesOnChain,
   };
 }

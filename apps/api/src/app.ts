@@ -257,21 +257,21 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
 
   /**
    * Lookup and transition share one unit of work, so concurrent events cannot both apply. Only the simulation sets a
-   * status by request: where the network settles, the order follows its escrow once it can have one.
+   * status by request: an order that settles on-chain follows its escrow once it can have one.
    */
   async function transition(id: string, to: Parameters<typeof applyEvent>[2], actor: Actor) {
     const listed = await findOrder(persistence, id, actor);
     if (
       to === 'cancelled' &&
       listed.status === 'created' &&
-      settlesOnChain(config.chainRegistry, listed.chain)
+      settlesOnChain(config.chainRegistry, listed)
     )
       await transactions.assertNoEscrow(listed);
     return persistence.transaction(async (repos) => {
       const order = await findOrder(repos, id, actor);
       // An order without an escrow has nothing on-chain to follow, so it can be cancelled here.
       const hasNoEscrow = to === 'cancelled' && ['created', 'cancelled'].includes(order.status);
-      const settles = settlesOnChain(config.chainRegistry, order.chain);
+      const settles = settlesOnChain(config.chainRegistry, order);
       if (
         settles &&
         hasNoEscrow &&
@@ -288,6 +288,9 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       return applyEvent(repos, order, to, actor, config.now());
     });
   }
+
+  const viewForMerchant = (order: Order) =>
+    merchantView(order, settlesOnChain(config.chainRegistry, order));
 
   const transactions = createOrderTransactions({
     persistence,
@@ -562,7 +565,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const { type } = await parseBody(c, eventSchema);
       const order = await transition(c.req.param('id'), type, actor);
       return c.json({
-        order: actor.kind === 'integrator' ? integratorView(order) : merchantView(order),
+        order: actor.kind === 'integrator' ? integratorView(order) : viewForMerchant(order),
       });
     })
 
@@ -571,7 +574,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const actor = c.get('actor');
       const id = actor.kind === 'merchant' ? actor.merchant.id : '';
       const orders = await persistence.orders.byMerchant(id);
-      return c.json({ orders: orders.map(merchantView) });
+      return c.json({ orders: orders.map(viewForMerchant) });
     })
     .get('/merchants/me/rewards', requireMerchant, async (c) => {
       const actor = c.get('actor');

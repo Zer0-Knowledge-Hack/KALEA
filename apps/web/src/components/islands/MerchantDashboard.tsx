@@ -10,7 +10,7 @@ import {
   type OrderAction,
 } from '../../lib/api';
 import { COUNTRY_NAMES, RAIL_NAMES, formatDate, formatFiat, formatNumber } from '../../lib/catalog';
-import { allowedMerchantActions, isSimulatedOrder, toEvidenceHash } from '../../lib/escrow-actions';
+import { allowedMerchantActions, toEvidenceHash } from '../../lib/escrow-actions';
 import { assertTransactionMatches, TransactionMismatchError } from '../../lib/verify-transaction';
 import { useWallet } from '../../lib/wallet';
 
@@ -254,7 +254,6 @@ export default function MerchantDashboard({
                 {orders?.map((o) => {
                   const state = actionStates[o.id];
                   const actions = state?.sentStatus === o.status ? [] : allowedMerchantActions(o);
-                  const simulated = isSimulatedOrder(o);
                   const isBusy =
                     state?.phase === 'building' ||
                     state?.phase === 'signing' ||
@@ -286,7 +285,9 @@ export default function MerchantDashboard({
                         </span>
                       </div>
 
-                      {simulated && <p class="text-xs text-deep-muted">{t.orders.simulatedNote}</p>}
+                      {!o.settlesOnChain && (
+                        <p class="text-xs text-deep-muted">{t.orders.simulatedNote}</p>
+                      )}
 
                       {actions.length > 0 && !isConfirming && (
                         <div class="flex flex-wrap gap-2">
