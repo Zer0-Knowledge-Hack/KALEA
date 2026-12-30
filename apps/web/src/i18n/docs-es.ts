@@ -167,7 +167,7 @@ export const docsEs: DocsDictionary = {
     orderEvent: {
       summary: 'Avanzar el ciclo de vida de la orden (simulación)',
       purpose:
-        'Mueve una orden por su ciclo de vida, solo donde nada se liquida on-chain. Es una simulación de lo que hará el escrow on-chain: no se mueven fondos y el id del escrow es sintético. Cada transición se valida con `canTransition()` y según quién puede realizarla. Repetir la transición que produjo el estado actual devuelve la orden sin cambios.',
+        'Mueve una orden por su ciclo de vida, solo si la orden no se liquida on-chain. Es una simulación de lo que hace el escrow on-chain: no se mueven fondos y el id del escrow es sintético. Cada transición se valida con `canTransition()` y según quién puede realizarla. Repetir la transición que produjo el estado actual devuelve la orden sin cambios.',
     },
     challenge: {
       summary: 'Iniciar el acceso de un merchant (SEP-10)',
@@ -336,7 +336,7 @@ export const docsEs: DocsDictionary = {
       {
         title: 'Bloqueo en escrow',
         detail:
-          'Quien aporta el USDC bloquea el total fijo en un escrow por orden. Los contratos existen en redes de prueba; la API simula este paso.',
+          'Quien aporta el USDC bloquea el total fijo en un escrow por orden. La API puede armar y enviar esta transacción en la testnet de Stellar; el piloto alojado todavía no lo tiene habilitado y simula este paso.',
         owner: 'chain',
         status: 'simulated',
       },
@@ -439,8 +439,8 @@ export const docsEs: DocsDictionary = {
         title: 'Cómo funciona la liquidación',
         p: [
           'Kalea liquida solo USDC, con un escrow por orden. Existen dos implementaciones de escrow con el mismo ciclo de vida, roles y reparto al liberar: un contrato Soroban desplegado en la testnet de Stellar y un programa Anchor desplegado en la devnet de Solana.',
-          'La API todavía no llama a ninguno. El ciclo de vida que manejas con `POST /v1/orders/{id}/events` es una simulación con ids de escrow sintéticos. La decisión de arquitectura para conectar la liquidación real está aceptada y sus primeras piezas están en revisión; mira la página de arquitectura.',
-          'Una vez conectado, el escrow, y no la API, será la autoridad sobre plazos, firmantes y el reparto al liberar.',
+          'En Stellar, la API puede armar cada transacción de una orden para que la firme su dueño, enviarla y seguir los eventos del escrow. El piloto alojado todavía no lo tiene habilitado: allí, el ciclo de vida que manejas con `POST /v1/orders/{id}/events` es una simulación con ids de escrow sintéticos. El programa de Solana no está conectado a la API.',
+          'Donde la liquidación está habilitada, el escrow, y no la API, es la autoridad sobre plazos, firmantes y el reparto al liberar.',
         ],
       },
       states: {
@@ -624,7 +624,7 @@ export const docsEs: DocsDictionary = {
         title: 'Crear y gestionar una orden',
         p: [
           'Crea la orden con el `quoteId`, tu propio `endUserRef` y la `endUserAccount` que recibe o aporta los USDC. La orden tiene exactamente los montos de la cotización. Kalea asigna un merchant y devuelve la orden en `created`. Luego síguela leyendo `GET /v1/orders/{id}`.',
-          'Los estados son `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` y `disputed`. Hoy los manejas con `POST /v1/orders/{id}/events`, como simulación. En una orden de compra el merchant bloquea el escrow, tú marcas el fiat como enviado por tu usuario final y el merchant libera; en una orden de venta tú bloqueas, el merchant marca el fiat como enviado y tú liberas.',
+          'Los estados son `created`, `escrow_locked`, `fiat_sent`, `released`, `cancelled`, `expired` y `disputed`. En el piloto alojado los manejas con `POST /v1/orders/{id}/events`, como simulación. Donde la liquidación está habilitada, cada parte firma su transacción y la orden sigue a su escrow. En una orden de compra el merchant bloquea el escrow, tú marcas el fiat como enviado por tu usuario final y el merchant libera; en una orden de venta tú bloqueas, el merchant marca el fiat como enviado y tú liberas.',
         ],
       },
       {
@@ -668,7 +668,7 @@ export const docsEs: DocsDictionary = {
           'Al reintentar una orden repites el mismo `quoteId` en lugar de pedir una cotización nueva.',
           'Consultas el estado de la orden y manejas cada estado terminal: released, cancelled y expired.',
           'Muestras a tus usuarios finales solo el precio all-in y los montos exactos.',
-          'Sabes que la API simula la liquidación y que los contratos son despliegues de prueba sin auditar.',
+          'Sabes que el piloto alojado simula la liquidación y que los contratos son despliegues de prueba sin auditar.',
           'Antes de usar fondos reales siguen pendientes: almacenamiento persistente, conexión real al escrow, webhooks, una auditoría externa y licencias por país.',
         ],
       },
@@ -743,7 +743,7 @@ export const docsEs: DocsDictionary = {
           ],
           [
             'Ciclo de vida de la orden',
-            'Simulación en memoria con ids de escrow sintéticos.',
+            'Simulación con ids de escrow sintéticos en el piloto alojado; con la liquidación habilitada, las órdenes siguen al escrow de Stellar.',
             'simulated',
           ],
           [
@@ -797,7 +797,7 @@ export const docsEs: DocsDictionary = {
         title: 'Persistencia',
         p: [
           'No hay base de datos. Integradores, merchants, órdenes, el libro de comisiones y la bóveda de recompensas simulada viven en memoria y desaparecen al reiniciar el proceso. El limitador de tasa y los nonces de acceso usados también son por proceso.',
-          'El estado on-chain, una vez conectado, vivirá en las cuentas de escrow de cada red.',
+          'El estado on-chain vive en las cuentas de escrow de cada red.',
         ],
       },
       security: {
@@ -887,19 +887,19 @@ export const docsEs: DocsDictionary = {
       settlementFlow: {
         title: 'Flujo de liquidación',
         p: [
-          'Hoy la API simula los primeros cuatro pasos. En el diseño objetivo, Kalea no tiene ninguna clave que pueda firmar por un depositante o un destinatario: arma las transacciones, los usuarios las firman y la cadena, no la API, mueve el estado.',
+          'La API puede ejecutar estos pasos en la testnet de Stellar, pero el piloto alojado todavía no los tiene habilitados y simula el ciclo de vida. Kalea no tiene ninguna clave que pueda firmar por un depositante o un destinatario: arma las transacciones, los usuarios las firman y la cadena, no la API, mueve el estado.',
         ],
         steps: [
           {
             title: 'Armar la transacción',
-            detail: 'La API arma la transacción de bloqueo para el depositante. Planificado.',
-            status: 'planned',
+            detail: 'La API arma la transacción de bloqueo para el depositante.',
+            status: 'implemented',
           },
           {
             title: 'Firma de la wallet',
             detail:
-              'Firma la propia wallet del depositante. Kalea no tiene ninguna clave que pueda firmar por un depositante o destinatario. Planificado.',
-            status: 'planned',
+              'Firma la propia wallet del depositante. Kalea no tiene ninguna clave que pueda firmar por un depositante o destinatario.',
+            status: 'implemented',
           },
           {
             title: 'Escrow on-chain',
@@ -910,13 +910,13 @@ export const docsEs: DocsDictionary = {
           {
             title: 'Evento finalizado',
             detail:
-              'El adaptador reporta eventos finalizados, sin duplicados y reconciliados con el estado on-chain. Planificado.',
-            status: 'planned',
+              'El adaptador reporta eventos finalizados, sin duplicados y reconciliados con el estado on-chain.',
+            status: 'implemented',
           },
           {
             title: 'Actualización del ciclo de vida',
             detail:
-              'La API aplica el evento mediante `canTransition()`. Hoy ese mismo paso es una simulación.',
+              'La API aplica el evento mediante `canTransition()`. En el piloto alojado ese mismo paso es una simulación.',
             status: 'simulated',
           },
         ],
@@ -1026,7 +1026,7 @@ export const docsEs: DocsDictionary = {
         'Kalea es un prototipo en testnet. No lo uses con fondos reales. Estas son las brechas conocidas hoy.',
       ],
       list: [
-        'El ciclo de vida de la orden es una simulación: la API todavía no llama a los contratos de escrow y los ids de escrow son sintéticos.',
+        'En el piloto alojado, el ciclo de vida de la orden es una simulación con ids de escrow sintéticos: la API puede armar y enviar las transacciones del escrow en Stellar, pero el piloto todavía no lo tiene habilitado.',
         'El estado vive en memoria. Reiniciar la API pierde órdenes, saldos y recompensas.',
         'No hay endpoint para recargar saldo; los saldos salen de la configuración demo.',
         'No hay webhooks, SDK ni paginación.',
