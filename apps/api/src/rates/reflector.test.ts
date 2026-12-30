@@ -59,7 +59,9 @@ describe('createReflectorRates', () => {
   it('degrades a covered currency when Reflector is missing, stale or fails', async () => {
     for (const reader of [
       { get: async () => null },
-      { get: async () => ({ ...RECORDED.BRL!, asOf: new Date(T0 - 15 * 60_000 - 1).toISOString() }) },
+      {
+        get: async () => ({ ...RECORDED.BRL!, asOf: new Date(T0 - 15 * 60_000 - 1).toISOString() }),
+      },
       {
         get: async () => {
           throw new Error('rpc down');
@@ -79,9 +81,7 @@ describe('createReflectorRates', () => {
   it('rejects a rate more than 30% from the demo value and a future feed', async () => {
     const high = harness({ get: async () => ({ midRate: 5.4 * 1.31, asOf: AS_OF }) });
     expect(await high.rates.get('BR')).toMatchObject({ source: 'demo', degraded: true });
-    expect(high.errors).toContain(
-      'Reflector BRL rate rejected: more than 30% from the demo rate',
-    );
+    expect(high.errors).toContain('Reflector BRL rate rejected: more than 30% from the demo rate');
     const future = harness({
       get: async () => ({ midRate: 5.649, asOf: new Date(T0 + 120_000).toISOString() }),
     });
