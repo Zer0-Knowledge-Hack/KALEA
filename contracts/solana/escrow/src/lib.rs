@@ -24,17 +24,19 @@
 //! - `Order` PDA `["order", depositor, external_ref]`: one per order. The seeds make the external reference
 //!   unique per depositor, so nobody can squat another party's reference.
 //! - Vault token account PDA `["vault", order]`, owned by the order PDA: holds the locked USDC. It is closed
-//!   (rent back to the depositor) when the order settles.
+//!   (rent back to the depositor) when the order settles, or once every deferred payout is paid.
 //!
 //! Amounts are fixed at lock: `recipient_amount + reward + insurance`. On release they go to the recipient, the
-//! merchant reward vault and the insurance fund in one instruction. Kalea's fee is never taken from the escrow:
-//! it is debited from the integrator's prefunded balance.
+//! merchant reward vault and the insurance fund in one instruction. A vault or fund that cannot receive USDC does
+//! not block the recipient: its part stays in the order's vault and anyone can pay it later with `retry_payout`.
+//! Kalea's fee is never taken from the escrow: it is debited from the integrator's prefunded balance.
 //!
 //! Security properties:
 //! - Every transition requires the signature of the role allowed to make it.
 //! - Strict state machine; `Released`, `Cancelled` and `Expired` are terminal, so an order settles exactly once.
 //! - Once fiat is marked sent, the escrow is never refunded automatically: it can only be released or disputed.
 //! - State is written before token transfers.
+//! - The reward vault and the insurance fund are fixed in the order at lock, so nobody can redirect its payouts.
 //! - Reward and insurance are capped relative to the recipient amount, so a bad quote cannot drain a lock.
 //! - Pausing only blocks new locks; every exit path keeps working, so funds are never stuck.
 //! - Only the program's upgrade authority can initialize the config (no front-runnable `initialize`); single
@@ -136,6 +138,10 @@ pub mod kalea_escrow {
         o.external_ref = p.external_ref;
         o.bump = ctx.bumps.order;
         o.vault_bump = ctx.bumps.vault;
+        o.reward_vault = ctx.accounts.config.reward_vault;
+        o.insurance_fund = ctx.accounts.config.insurance_fund;
+        o.reward_owed = 0;
+        o.insurance_owed = 0;
 
         token::transfer_checked(
             CpiContext::new(
@@ -258,6 +264,42 @@ pub mod kalea_escrow {
         settle_refund(ctx, Status::Cancelled)
     }
 
+    /// Pays a deferred part of a release to the account fixed at lock. Anyone can call it. It fails, and the part
+    /// stays owed, while that account still cannot receive. The last payment closes the vault.
+    pub fn retry_payout(ctx: Context<RetryPayout>, kind: PayoutKind) -> Result<()> {
+        let a = ctx.accounts;
+        let (pinned, owed) = match kind {
+            PayoutKind::Reward => (a.order.reward_vault, a.order.reward_owed),
+            PayoutKind::Insurance => (a.order.insurance_fund, a.order.insurance_owed),
+        };
+        require!(owed > 0, EscrowError::NoDeferredPayout);
+        require_keys_eq!(a.destination.key(), pinned, EscrowError::NotAllowed);
+        match kind {
+            PayoutKind::Reward => a.order.reward_owed = 0,
+            PayoutKind::Insurance => a.order.insurance_owed = 0,
+        }
+        let is_last = a.order.reward_owed == 0 && a.order.insurance_owed == 0;
+        // The last payment empties the vault, so tokens sent to it from outside cannot keep it from closing.
+        let amount = if is_last { a.vault.amount } else { owed };
+        let payer = VaultPayer {
+            order: &a.order,
+            vault: &a.vault,
+            mint: &a.mint,
+            token_program: &a.token_program,
+        };
+        payer.pay(&a.destination.to_account_info(), amount)?;
+        if is_last {
+            payer.close(&a.depositor.to_account_info())?;
+        }
+        emit!(PayoutRetried {
+            order: a.order.key(),
+            kind,
+            destination: pinned,
+            amount,
+        });
+        Ok(())
+    }
+
     // ----- administration (never moves order funds) -----
 
     pub fn set_paused(ctx: Context<AdminOnly>, paused: bool) -> Result<()> {
@@ -308,10 +350,64 @@ pub mod kalea_escrow {
 
 // ---------- settlement helpers ----------
 
-/// Pays the release split from the vault, then closes the vault (rent back to the depositor).
+/// Signs for the vault of an order.
+struct VaultPayer<'a, 'info> {
+    order: &'a Account<'info, Order>,
+    vault: &'a InterfaceAccount<'info, TokenAccount>,
+    mint: &'a InterfaceAccount<'info, Mint>,
+    token_program: &'a Interface<'info, TokenInterface>,
+}
+
+impl<'info> VaultPayer<'_, 'info> {
+    fn pay(&self, to: &AccountInfo<'info>, amount: u64) -> Result<()> {
+        let o = self.order;
+        token::transfer_checked(
+            CpiContext::new_with_signer(
+                self.token_program.key(),
+                TransferChecked {
+                    from: self.vault.to_account_info(),
+                    mint: self.mint.to_account_info(),
+                    to: to.clone(),
+                    authority: o.to_account_info(),
+                },
+                &[&[ORDER_SEED, o.depositor.as_ref(), o.external_ref.as_ref(), &[o.bump]]],
+            ),
+            amount,
+            self.mint.decimals,
+        )
+    }
+
+    /// Closes the empty vault; its rent goes back to the depositor.
+    fn close(&self, depositor: &AccountInfo<'info>) -> Result<()> {
+        let o = self.order;
+        token::close_account(CpiContext::new_with_signer(
+            self.token_program.key(),
+            CloseAccount {
+                account: self.vault.to_account_info(),
+                destination: depositor.clone(),
+                authority: o.to_account_info(),
+            },
+            &[&[ORDER_SEED, o.depositor.as_ref(), o.external_ref.as_ref(), &[o.bump]]],
+        ))
+    }
+}
+
+/// Whether a transfer of `mint` to `account` can work. A failed transfer aborts the whole transaction on Solana, so
+/// this has to be known before trying: the account may have been closed or frozen since the order was locked.
+fn can_receive(account: &AccountInfo, mint: &Pubkey, token_program: &Pubkey) -> bool {
+    if account.owner != token_program {
+        return false;
+    }
+    let Ok(data) = account.try_borrow_data() else {
+        return false;
+    };
+    TokenAccount::try_deserialize(&mut &data[..]).is_ok_and(|t| t.mint == *mint && !t.is_frozen())
+}
+
+/// Pays the recipient, then the reward vault and the insurance fund. A vault or fund that cannot receive leaves its
+/// part owed in the order. Without anything owed the vault is closed.
 fn settle_release(ctx: Context<Release>) -> Result<()> {
     let a = ctx.accounts;
-    a.order.status = Status::Released;
     let (recipient_amount, reward, insurance) =
         (a.order.recipient_amount, a.order.reward, a.order.insurance);
     // Anyone can send tokens to the vault. Any excess over the locked total goes to the insurance fund, so a
@@ -327,45 +423,48 @@ fn settle_release(ctx: Context<Release>) -> Result<()> {
         .ok_or(EscrowError::Overflow)?;
     let insurance_payout = insurance.checked_add(excess).ok_or(EscrowError::Overflow)?;
 
-    let depositor = a.order.depositor;
-    let external_ref = a.order.external_ref;
-    let bump = [a.order.bump];
-    let seeds: &[&[u8]] = &[ORDER_SEED, depositor.as_ref(), external_ref.as_ref(), &bump];
-    let signer = &[seeds];
-
-    for (to, amount) in [
-        (a.recipient_token.to_account_info(), recipient_amount),
-        (a.reward_vault.to_account_info(), reward),
-        (a.insurance_fund.to_account_info(), insurance_payout),
-    ] {
-        if amount == 0 {
-            continue;
+    let (mint, token_program) = (a.mint.key(), a.token_program.key());
+    let owed = |to: &AccountInfo, amount: u64| {
+        if can_receive(to, &mint, &token_program) {
+            0
+        } else {
+            amount
         }
-        token::transfer_checked(
-            CpiContext::new_with_signer(
-                a.token_program.key(),
-                TransferChecked {
-                    from: a.vault.to_account_info(),
-                    mint: a.mint.to_account_info(),
-                    to,
-                    authority: a.order.to_account_info(),
-                },
-                signer,
-            ),
-            amount,
-            a.mint.decimals,
-        )?;
-    }
+    };
+    a.order.status = Status::Released;
+    a.order.reward_owed = owed(&a.reward_vault, reward);
+    a.order.insurance_owed = owed(&a.insurance_fund, insurance_payout);
 
-    token::close_account(CpiContext::new_with_signer(
-        a.token_program.key(),
-        CloseAccount {
-            account: a.vault.to_account_info(),
-            destination: a.depositor.to_account_info(),
-            authority: a.order.to_account_info(),
-        },
-        signer,
-    ))?;
+    let payer = VaultPayer {
+        order: &a.order,
+        vault: &a.vault,
+        mint: &a.mint,
+        token_program: &a.token_program,
+    };
+    payer.pay(&a.recipient_token.to_account_info(), recipient_amount)?;
+    for (kind, to, amount, owed) in [
+        (PayoutKind::Reward, &a.reward_vault, reward, a.order.reward_owed),
+        (
+            PayoutKind::Insurance,
+            &a.insurance_fund,
+            insurance_payout,
+            a.order.insurance_owed,
+        ),
+    ] {
+        if owed > 0 {
+            emit!(PayoutDeferred {
+                order: a.order.key(),
+                kind,
+                destination: to.key(),
+                amount: owed,
+            });
+        } else if amount > 0 {
+            payer.pay(to, amount)?;
+        }
+    }
+    if a.order.reward_owed == 0 && a.order.insurance_owed == 0 {
+        payer.close(&a.depositor)?;
+    }
 
     emit!(OrderReleased {
         order: a.order.key(),
@@ -382,37 +481,14 @@ fn settle_refund(ctx: Context<Refund>, status: Status) -> Result<()> {
     let a = ctx.accounts;
     a.order.status = status;
     let total = a.vault.amount;
-
-    let depositor = a.order.depositor;
-    let external_ref = a.order.external_ref;
-    let bump = [a.order.bump];
-    let seeds: &[&[u8]] = &[ORDER_SEED, depositor.as_ref(), external_ref.as_ref(), &bump];
-    let signer = &[seeds];
-
-    token::transfer_checked(
-        CpiContext::new_with_signer(
-            a.token_program.key(),
-            TransferChecked {
-                from: a.vault.to_account_info(),
-                mint: a.mint.to_account_info(),
-                to: a.depositor_token.to_account_info(),
-                authority: a.order.to_account_info(),
-            },
-            signer,
-        ),
-        total,
-        a.mint.decimals,
-    )?;
-
-    token::close_account(CpiContext::new_with_signer(
-        a.token_program.key(),
-        CloseAccount {
-            account: a.vault.to_account_info(),
-            destination: a.depositor.to_account_info(),
-            authority: a.order.to_account_info(),
-        },
-        signer,
-    ))?;
+    let payer = VaultPayer {
+        order: &a.order,
+        vault: &a.vault,
+        mint: &a.mint,
+        token_program: &a.token_program,
+    };
+    payer.pay(&a.depositor_token.to_account_info(), total)?;
+    payer.close(&a.depositor)?;
 
     emit!(OrderRefunded {
         order: a.order.key(),
@@ -481,6 +557,19 @@ pub struct Order {
     pub external_ref: [u8; 32],
     pub bump: u8,
     pub vault_bump: u8,
+    /// Token accounts of the config at lock. The payouts of this order go only to them.
+    pub reward_vault: Pubkey,
+    pub insurance_fund: Pubkey,
+    /// Parts of the release still in the vault because their account could not receive; 0 when nothing is owed.
+    pub reward_owed: u64,
+    pub insurance_owed: u64,
+}
+
+/// A part of the release that can be deferred.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PayoutKind {
+    Reward,
+    Insurance,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq, InitSpace)]
@@ -601,10 +690,33 @@ pub struct Release<'info> {
     pub depositor: UncheckedAccount<'info>,
     #[account(mut, token::mint = mint, token::authority = order.recipient)]
     pub recipient_token: Box<InterfaceAccount<'info, TokenAccount>>,
-    #[account(mut, address = config.reward_vault @ EscrowError::NotAllowed)]
-    pub reward_vault: Box<InterfaceAccount<'info, TokenAccount>>,
-    #[account(mut, address = config.insurance_fund @ EscrowError::NotAllowed)]
-    pub insurance_fund: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// CHECK: fixed at lock. It may no longer be a usable token account, which `can_receive` checks.
+    #[account(mut, address = order.reward_vault @ EscrowError::NotAllowed)]
+    pub reward_vault: UncheckedAccount<'info>,
+    /// CHECK: fixed at lock. It may no longer be a usable token account, which `can_receive` checks.
+    #[account(mut, address = order.insurance_fund @ EscrowError::NotAllowed)]
+    pub insurance_fund: UncheckedAccount<'info>,
+    pub token_program: Interface<'info, TokenInterface>,
+}
+
+/// No role signs: the only possible destination is the account fixed at lock.
+#[derive(Accounts)]
+pub struct RetryPayout<'info> {
+    pub mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        mut,
+        seeds = [ORDER_SEED, order.depositor.as_ref(), order.external_ref.as_ref()],
+        bump = order.bump
+    )]
+    pub order: Box<Account<'info, Order>>,
+    #[account(mut, seeds = [VAULT_SEED, order.key().as_ref()], bump = order.vault_bump)]
+    pub vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// CHECK: receives the vault rent; must be the order's depositor.
+    #[account(mut, address = order.depositor @ EscrowError::NotAllowed)]
+    pub depositor: UncheckedAccount<'info>,
+    /// CHECK: the handler requires the account fixed at lock for this kind of payout.
+    #[account(mut)]
+    pub destination: UncheckedAccount<'info>,
     pub token_program: Interface<'info, TokenInterface>,
 }
 
@@ -692,6 +804,23 @@ pub struct OrderReleased {
     pub insurance: u64,
 }
 
+/// A release could not pay this part, which stays in the order's vault until `retry_payout`.
+#[event]
+pub struct PayoutDeferred {
+    pub order: Pubkey,
+    pub kind: PayoutKind,
+    pub destination: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct PayoutRetried {
+    pub order: Pubkey,
+    pub kind: PayoutKind,
+    pub destination: Pubkey,
+    pub amount: u64,
+}
+
 #[event]
 pub struct OrderRefunded {
     pub order: Pubkey,
@@ -747,4 +876,6 @@ pub enum EscrowError {
     NotAllowed,
     #[msg("Reward vault and insurance fund must be different accounts")]
     SameVaults,
+    #[msg("This payout of the order is not deferred")]
+    NoDeferredPayout,
 }

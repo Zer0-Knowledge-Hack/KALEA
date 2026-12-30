@@ -126,7 +126,7 @@ Every transition and configuration change emits an event. Events carry enough fo
 | ID | Subject | Stellar (Soroban) | Solana (Anchor) | Outcome |
 | --- | --- | --- | --- | --- |
 | D1 | Cancel authority | Recipient | Recipient | None (resolved in [#139](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/139); `no_operator` enabled) |
-| D2 | Arbiter, vault and fund of an open order | Fixed at lock | Read at settlement | **Change Solana** |
+| D2 | Arbiter, vault and fund of an open order | Fixed at lock | Vault and fund fixed at lock; arbiter read at settlement | **Change Solana** (arbiter) |
 | D3 | Arbiter as a party | Rejected | Allowed | **Change Solana** |
 | D4 | 7-day reward lock and slashing | Plain account; [#42](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/42) adds a vault contract | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
 | D5 | Insurance fund payouts | Plain account; #42 adds a fund contract, to be aligned with section 7 | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
@@ -145,7 +145,7 @@ Every transition and configuration change emits an event. Events carry enough fo
 | D18 | USDC decimals | 7 | 6 | Network |
 | D19 | Token program | One token contract, set at initialization | Token interface, so Token-2022 mints are accepted; only classic SPL Token is tested | Network |
 | D20 | Vault and fund at configuration | Any address | Token accounts of the USDC mint | Network |
-| D21 | Vault or fund cannot receive USDC on release | Recipient paid; unpaid part deferred to the pinned address and retryable by anyone | Release reverts | **Change Solana** ([#191](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/191)) |
+| D21 | Vault or fund cannot receive USDC on release | Recipient paid; unpaid part deferred to the pinned address and retryable by anyone | Same. The accounts are checked before paying, because a failed transfer cannot be caught | None (resolved in [#191](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/191)) |
 
 Before any non-devnet deployment, the admin, arbiter and upgrade roles are held by separate keys.
 
