@@ -1,4 +1,13 @@
-import type { Order, OrderKind, Quote, Rail, RateSourceName, Side, Country } from '@kalea/shared';
+import type {
+  Order,
+  OrderKind,
+  Quote,
+  Rail,
+  RateCheckedBy,
+  RateSourceName,
+  Side,
+  Country,
+} from '@kalea/shared';
 import type { Corridor } from './catalog';
 
 /** Kalea API base URL, inlined at build time from `PUBLIC_API_URL`. */
@@ -93,6 +102,8 @@ export type DemoQuote = Pick<
   rateSource?: RateSourceName;
   /** When the reference rate was read (ISO 8601). */
   rateAsOf?: string;
+  /** The second source that agreed with the reference rate within the bound, or null when unchecked. */
+  rateCheckedBy?: RateCheckedBy | null;
 };
 
 export const api = {

@@ -5,6 +5,7 @@ import type {
   Order,
   OrderKind,
   Quote,
+  RateCheckedBy,
   RateSourceName,
 } from '@kalea/shared';
 import type { HistoryEntry, OrderChange } from './history.js';
@@ -50,6 +51,8 @@ export interface StoredQuote extends Quote {
   kind: OrderKind;
   rateSource: RateSourceName;
   rateAsOf: string;
+  /** Absent on quotes stored before the field existed. */
+  rateCheckedBy?: RateCheckedBy | null;
 }
 
 /** The order created for an integrator's idempotency key, and a fingerprint of the request. */

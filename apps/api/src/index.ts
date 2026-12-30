@@ -10,8 +10,8 @@ import { runSettlementLoop } from './settlement-sync.js';
 
 if (env.integratorKeys.length === 0)
   console.warn('INTEGRATOR_API_KEYS is not set: no integrator can authenticate.');
-if (!env.coingecko)
-  console.warn('COINGECKO_API_KEY is not set: BRL and MXN are priced from their demo rates.');
+if (!env.reflector)
+  console.warn('REFLECTOR_NETWORK is not set: BRL and MXN are priced from their demo rates.');
 if (!env.yadio)
   console.warn('YADIO_RATES is not true: BOB and PEN are priced from their demo rates.');
 

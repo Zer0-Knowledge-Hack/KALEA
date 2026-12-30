@@ -76,6 +76,56 @@ describe('createCrossCheckedRates', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  it('checks Reflector rates against Yadio and reports checkedBy: yadio', async () => {
+    const reflectorPrimary: RateSource = {
+      get: async () => ({
+        midRate: 5.649,
+        source: 'reflector',
+        asOf: AS_OF,
+        degraded: false,
+      }),
+    };
+    const rates = createCrossCheckedRates(
+      reflectorPrimary,
+      { get: async (currency) => (currency === 'BRL' ? { midRate: 5.693, asOf: AS_OF } : null) },
+      { maxDivergence: 0.02, pricing: DEMO_CORRIDOR_PRICING, checkedBy: 'yadio' },
+    );
+    expect(await rates.get('BR')).toEqual({
+      midRate: 5.649,
+      source: 'reflector',
+      asOf: AS_OF,
+      degraded: false,
+      checkedBy: 'yadio',
+    });
+    const unchecked = await rates.get('MX');
+    expect(unchecked).toMatchObject({ source: 'reflector', midRate: 5.649, degraded: false });
+    expect(unchecked.checkedBy).toBeUndefined();
+  });
+
+  it('degrades when Reflector and Yadio differ beyond the bound', async () => {
+    const onDivergence = vi.fn();
+    const rates = createCrossCheckedRates(
+      {
+        get: async () => ({
+          midRate: 5.649,
+          source: 'reflector',
+          asOf: AS_OF,
+          degraded: false,
+        }),
+      },
+      { get: async () => ({ midRate: 5.9, asOf: AS_OF }) },
+      {
+        maxDivergence: 0.02,
+        pricing: DEMO_CORRIDOR_PRICING,
+        checkedBy: 'yadio',
+        now: () => Date.parse(AS_OF),
+        onDivergence,
+      },
+    );
+    expect(await rates.get('BR')).toMatchObject({ source: 'demo', degraded: true });
+    expect(onDivergence).toHaveBeenCalledWith('BRL', 5.649, 5.9);
+  });
+
   it('rejects a bound outside (0, 1)', () => {
     expect(() =>
       createCrossCheckedRates(live(1), reflector({}), {

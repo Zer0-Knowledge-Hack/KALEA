@@ -218,6 +218,8 @@ export const es: Dictionary = {
     rateLimited: 'Demasiadas cotizaciones en poco tiempo; mostrando precios demo locales.',
     sourceLive: 'Cotización en vivo · API demo en testnet',
     sourceDemo: 'Precios demo · valores ilustrativos',
+    rateRefReflector: 'Referencia de los oráculos de Reflector en Stellar',
+    rateCheckedBy: 'verificada por',
     rateRefLive: 'Referencia de precio medio de mercado de CoinGecko',
     rateRefYadio: 'Referencia de mercado libre de Yadio',
     rateUpdated: ', actualizada a las {time}',

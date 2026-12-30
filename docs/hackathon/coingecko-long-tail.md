@@ -1,5 +1,7 @@
 # CoinGecko × Superteam "Long Tail" hackathon submission
 
+> **Update (29 December 2026):** This document describes the API before [#179](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/179). The API now prices BRL and MXN from Reflector on Stellar, cross-checked against Yadio, and no longer calls CoinGecko; the CoinGecko adapter remains only for the `devnet:quote` and `escrow:quote` scripts.
+
 Track: Trading & Financial Markets with CoinGecko data. Issue: [#72](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/72).
 
 ## What Kalea is

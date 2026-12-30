@@ -1,36 +1,96 @@
-import { DEMO_CORRIDOR_PRICING } from '@kalea/shared';
-import { REFLECTOR_TESTNET, createReflectorReader, sorobanLastPrice } from '@kalea/rates-reflector';
+import {
+  DEMO_CORRIDOR_PRICING,
+  COUNTRY_CATALOG,
+  type CorridorPricing,
+  type Country,
+} from '@kalea/shared';
+import {
+  REFLECTOR_TESTNET,
+  createReflectorReader,
+  sorobanLastPrice,
+  type ReflectorReader,
+} from '@kalea/rates-reflector';
 import { env } from '../env.js';
 import { createRatesByCurrency } from './by-currency.js';
-import { createCoinGeckoRates } from './coingecko.js';
-import { createCrossCheckedRates } from './cross-check.js';
+import { createCrossCheckedRates, type CrossCheckReader } from './cross-check.js';
 import type { RateSource } from './port.js';
+import { createReflectorRates } from './reflector.js';
 import { createStaticRates } from './static.js';
 import { createYadioRates } from './yadio.js';
 
-// The composition root: only here does the API pick its live sources, CoinGecko when a key is set and Yadio when
-// YADIO_RATES is true. Reflector, when configured, cross-checks the CoinGecko rates; it applies to every quote,
-// whatever network the order settles on.
-export function liveRates(): RateSource | undefined {
-  if (!env.coingecko && !env.yadio) return undefined;
-  const pricing = DEMO_CORRIDOR_PRICING;
+export interface LiveRatesConfig {
+  pricing: readonly CorridorPricing[];
+  /** Reads BRL and MXN from Reflector, with the maximum accepted divergence against Yadio. */
+  reflector?: { reader: ReflectorReader; maxDivergence: number } | undefined;
+  yadio?: RateSource | undefined;
+  now?: () => number;
+  onError?: (message: string) => void;
+}
+
+/** Serves the Yadio rate for a currency when it is fresh and accepted, as a cross-check source. */
+function yadioCrossCheck(yadio: RateSource): CrossCheckReader {
+  return {
+    async get(currency) {
+      const country = (Object.keys(COUNTRY_CATALOG) as Country[]).find(
+        (candidate) => COUNTRY_CATALOG[candidate].currency === currency,
+      );
+      if (!country) return null;
+      const rate = await yadio.get(country);
+      if (rate.source !== 'yadio' || rate.degraded) return null;
+      return { midRate: rate.midRate, asOf: rate.asOf };
+    },
+  };
+}
+
+/**
+ * Composes the live sources: BRL and MXN from Reflector, cross-checked against Yadio within the bound; every other
+ * currency, including BOB and PEN, from Yadio. A source that is off falls back to the demo value for its
+ * currencies only. Pricing is the same on every settlement network (ADR 0001).
+ */
+export function createLiveRates({
+  pricing,
+  reflector,
+  yadio,
+  now,
+  onError,
+}: LiveRatesConfig): RateSource | undefined {
+  if (!reflector && !yadio) return undefined;
+  const reflectorBase = reflector
+    ? createReflectorRates({
+        reader: reflector.reader,
+        pricing,
+        ...(now ? { now } : {}),
+        ...(onError ? { onError } : {}),
+      })
+    : undefined;
+  const reflectorSource =
+    reflectorBase && yadio
+      ? createCrossCheckedRates(reflectorBase, yadioCrossCheck(yadio), {
+          maxDivergence: reflector!.maxDivergence,
+          pricing,
+          checkedBy: 'yadio',
+          ...(now ? { now } : {}),
+        })
+      : reflectorBase;
   return createRatesByCurrency({
-    coingecko: checkedCoinGecko(),
-    yadio: env.yadio ? createYadioRates({ pricing }) : undefined,
-    demo: createStaticRates(pricing),
+    reflector: reflectorSource,
+    yadio,
+    demo: createStaticRates(pricing, now),
   });
 }
 
-function checkedCoinGecko(): RateSource | undefined {
-  if (!env.coingecko) return undefined;
-  const coingecko = createCoinGeckoRates({ ...env.coingecko, pricing: DEMO_CORRIDOR_PRICING });
-  if (!env.reflector) return coingecko;
-  const reader = createReflectorReader({
-    ...REFLECTOR_TESTNET,
-    lastPrice: sorobanLastPrice({ ...REFLECTOR_TESTNET, rpcUrl: env.reflector.rpcUrl }),
-  });
-  return createCrossCheckedRates(coingecko, reader, {
-    maxDivergence: env.reflector.maxDivergence,
-    pricing: DEMO_CORRIDOR_PRICING,
-  });
+/** The composition root: only here does the API pick its live sources. */
+export function liveRates(): RateSource | undefined {
+  const pricing = DEMO_CORRIDOR_PRICING;
+  const reflector = env.reflector
+    ? {
+        maxDivergence: env.reflector.maxDivergence,
+        reader: createReflectorReader({
+          ...REFLECTOR_TESTNET,
+          lastPrice: sorobanLastPrice({ ...REFLECTOR_TESTNET, rpcUrl: env.reflector.rpcUrl }),
+        }),
+      }
+    : undefined;
+  const yadio = env.yadio ? createYadioRates({ pricing }) : undefined;
+  return createLiveRates({ pricing, reflector, yadio });
 }

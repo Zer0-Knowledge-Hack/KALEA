@@ -11,7 +11,7 @@ Kalea is not a consumer exchange, a wallet, or a P2P marketplace. Its customers 
 **What is different:**
 
 - **One API for businesses.** A wallet or a payment company integrates once for pricing, merchant matching and settlement ([integrator docs](https://getkalea.pages.dev/docs/), [business model](docs/business-model.md)). *Today:* the API submits only `expire` and `dispute`, and Solana is not wired into it.
-- **Prices are checked on Stellar.** Live CoinGecko rates are compared with the Reflector oracles. If they differ by more than 2%, integrators get no quote ([details](#reflector-cross-check), [code](apps/api/src/rates/cross-check.ts)). *Today:* it covers BRL and MXN only, and without a fresh Reflector reading the rate is served unchecked.
+- **Prices come from Stellar oracles.** BRL and MXN use the Reflector price oracles on Stellar, cross-checked against Yadio; if Yadio has no fresh rate, the Reflector rate is still served unchecked (`rateCheckedBy: null`). If they differ by more than 2%, integrators get no quote ([details](#reflector-cross-check), [code](apps/api/src/rates/cross-check.ts)).
 - **Merchants and users pay no network fee.** They sign only a Soroban authorization, and a sponsor account sends the transaction ([example on testnet](https://stellar.expert/explorer/testnet/tx/1102bcb285403911c27a0b0d3c45d85e9239d11907758922e645a95c52202fa0), [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)). *Today:* `pnpm demo:stellar` does this for a whole order, and the API only for `expire` and `dispute`.
 
 > **Status:** early stage, testnet only and not audited. The Soroban escrow v1 is deployed on Stellar testnet and its buy, sell, cancel, expire and dispute flows are verified on-chain ([Stellar (testnet)](#stellar-testnet)). The API is hosted for the pilot. It follows the events of the contract and can submit `expire` and `dispute`, but not the other actions yet, so the rest of its lifecycle is still a simulation. The reward vault and insurance fund contracts are pending. See [Current status](#current-status).
@@ -45,9 +45,9 @@ To enable more of the API, copy `apps/api/.env.example` to `apps/api/.env` and s
 | `MERCHANT_ACCOUNTS` | Merchants can sign in with their Stellar account | No merchant can sign in with Stellar, except those added to the database with the same commands |
 | `JWT_SECRET` | Merchant sessions that survive a restart | Random at every start |
 | `SERVER_SIGNING_SECRET` | A fixed account that signs the SEP-10 challenges | Random at every start |
-| `COINGECKO_API_KEY` | Live reference rates for BRL and MXN | Demo rates, labelled as such |
-| `YADIO_RATES=true` | Live free-market reference rates for BOB and PEN from Yadio, no key | Demo rates, labelled as such |
-| `REFLECTOR_NETWORK=testnet` | Cross-check of the CoinGecko rates against Reflector on Stellar; needs `COINGECKO_API_KEY` | No cross-check |
+| `REFLECTOR_NETWORK=testnet` | Live reference rates for BRL and MXN from Reflector on Stellar, no key | Demo rates, labelled as such |
+| `YADIO_RATES=true` | Live free-market reference rates for BOB and PEN from Yadio, and the cross-check for BRL and MXN; no key | Demo rates for BOB and PEN; Reflector rates unchecked |
+| `COINGECKO_API_KEY` | Only the `devnet:quote` and `escrow:quote` scripts; the API no longer calls CoinGecko | Scripts need the key |
 | `ESCROW_CONTRACT_ID` | The API follows the events of that Stellar escrow. `STELLAR_RPC_URL` sets the RPC server: optional on testnet, required on `stellar:pubnet` | No escrow watcher; orders move only through the simulated lifecycle |
 | `FEE_SPONSOR_SECRET` | The scheduled pass of the Worker submits `expire` and `dispute` when they are due, paid by that account; needs `ESCROW_CONTRACT_ID` | Nothing is submitted |
 | `DATABASE_URL` | State in PostgreSQL. The demo integrators and merchants are then created only with `SEED_DEMO_DATA=true` | State in memory, lost on restart |
@@ -225,36 +225,38 @@ Buy, sell, cancel, expiry and both dispute outcomes are verified on devnet with 
 
 ## Reference rates
 
-Kalea prices every order the same way on every settlement network: one all-in price over a mid-market reference rate. Each currency has its own source: CoinGecko, which can be cross-checked against Reflector, or [Yadio](https://yadio.io). The network only changes the decimals of the settled USDC amounts.
+Kalea prices every order the same way on every settlement network: one all-in price over a mid-market reference rate. Each currency has its own source: BRL and MXN from the [Reflector](https://reflector.network) price oracles on Stellar, cross-checked against [Yadio](https://yadio.io), and BOB and PEN from Yadio. The network only changes the decimals of the settled USDC amounts.
 
-### How CoinGecko API is used
+### Reflector and Yadio
 
-Quotes are priced over a mid-market reference rate. For BRL and MXN the API takes it live from the [CoinGecko API](https://www.coingecko.com/en/api) (`simple/price` for USDC); BOB and PEN, which CoinGecko does not quote, come from [Yadio](#free-market-rates-from-yadio). Every priced response carries `rateSource` (`coingecko`, `yadio` or `demo`) and `rateAsOf`. If a live rate is unavailable or older than 10 minutes, `/v1/quotes` for that corridor answers `503 reference_rate_unavailable` instead of pricing on a demo value. Set `COINGECKO_API_KEY` and `COINGECKO_API_PLAN` in `apps/api/.env` (git-ignored, never committed; see `apps/api/.env.example`) to turn it on; without a key BRL and MXN use their demo rates.
+For BRL and MXN the API reads the Reflector foreign-exchange and USDC feeds on Stellar testnet (`REFLECTOR_NETWORK=testnet`, no key). Every priced response carries `rateSource` (`reflector`, `yadio` or `demo`), `rateAsOf` and `rateCheckedBy`: `yadio` when Yadio agrees within `REFLECTOR_MAX_DIVERGENCE` (default 2%), or `null` when Yadio is unavailable or unchecked. Orders store the same fields. If Reflector has no fresh price (missing, failed, or older than 15 minutes), or the two sources differ beyond the bound, `/v1/quotes` for that corridor answers `503 reference_rate_unavailable`; no order is priced on a demo value. Without `REFLECTOR_NETWORK`, BRL and MXN use their demo rates.
 
-The quote widget on the landing page shows where each reference rate came from: "Powered by CoinGecko", linked to the CoinGecko API page, next to a CoinGecko rate, a link to yadio.io next to a Yadio rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. The public site uses the hosted API, which prices Brazil and Mexico from live rates cross-checked with Reflector, and Bolivia and Peru from Yadio. If the API cannot be reached, the widget falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
+The API no longer calls CoinGecko. Its adapter remains for the `devnet:quote` and `escrow:quote` scripts, which still use `COINGECKO_API_KEY` and `COINGECKO_API_PLAN`.
 
-| Brazil, CoinGecko rate | Mexico, CoinGecko rate (Spanish) | Bolivia without a live source |
+The quote widget on the landing page shows where each reference rate came from: a link to reflector.network next to a Reflector rate, a link to yadio.io next to a Yadio rate, and "Demo reference rate, not live market data" when the API prices a corridor on a demo rate. The public site uses the hosted API, which prices Brazil and Mexico from Reflector cross-checked with Yadio, and Bolivia and Peru from Yadio. If the API cannot be reached, the widget falls back to local demo pricing, labelled "Demo pricing · illustrative values" ([#80](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/80)).
+
+| Brazil, earlier CoinGecko rate | Mexico, earlier CoinGecko rate (Spanish) | Bolivia without a live source |
 | --- | --- | --- |
 | ![Quote widget for Brazil with the CoinGecko reference rate](docs/screenshots/coingecko-rate/br-coingecko-en.png) | ![Quote widget for Mexico in Spanish with the CoinGecko reference rate](docs/screenshots/coingecko-rate/mx-coingecko-es.png) | ![Quote widget for Bolivia labelled with a demo reference rate](docs/screenshots/coingecko-rate/bo-demo-en.png) |
 
 ### Free-market rates from Yadio
 
-With `YADIO_RATES=true`, BOB and PEN are priced from [Yadio](https://yadio.io), a public API without a key that follows the free market of each country. It quotes 17 Latin American currencies in one request, so a new corridor does not need a new source: every currency except BRL, MXN and USD is read from it.
+With `YADIO_RATES=true`, BOB and PEN are priced from [Yadio](https://yadio.io), a public API without a key that follows the free market of each country. It quotes 17 Latin American currencies in one request, so a new corridor does not need a new source: every currency except BRL and MXN is read from it. It also cross-checks BRL and MXN when Reflector is enabled.
 
 - Yadio quotes the US dollar, and Kalea takes 1 USDC as 1 USD for these rates. They do not follow USDC if it loses its peg.
-- It updates every 5 minutes. A rate older than 15 minutes, or more than 30% away from the demo value, is not used: `/v1/quotes` answers `503 reference_rate_unavailable`.
-- No second source checks these rates yet.
+- It updates every 5 minutes. A rate older than 15 minutes, or more than 30% away from the demo value, is not used: `/v1/quotes` answers `503 reference_rate_unavailable` for a Yadio-priced corridor.
+- For BRL and MXN, Yadio is only a cross-check; its own failure leaves the Reflector rate priced unchecked (`rateCheckedBy: null`).
 - [Its terms](https://yadio.io/terms.html) require naming and linking yadio.io wherever a rate is used or shown, and access can end without notice.
 
 ### Reflector cross-check
 
-With `REFLECTOR_NETWORK=testnet`, each CoinGecko rate is also cross-checked against the [Reflector](https://reflector.network) price oracles on Stellar, whichever network the order settles on. Quotes carry `rateCheckedBy`: `reflector`, or `null` when no fresh oracle price was available. A difference above `REFLECTOR_MAX_DIVERGENCE` (default 2%) degrades the corridor, which answers the same `503 reference_rate_unavailable`.
+With both `REFLECTOR_NETWORK=testnet` and `YADIO_RATES=true`, each Reflector rate for BRL and MXN is checked against Yadio, whichever network the order settles on. Quotes carry `rateCheckedBy`: `yadio`, or `null` when no fresh Yadio rate was available. A difference above `REFLECTOR_MAX_DIVERGENCE` (default 2%) degrades the corridor, which answers the same `503 reference_rate_unavailable`. If Yadio fails, BRL and MXN are still priced from Reflector with `rateCheckedBy: null`.
 
 ## CoinGecko hackathon submission
 
-Live reference rates are Kalea's submission to the CoinGecko × Superteam "Long Tail" hackathon. The full write-up, with the example response and the limits, is in [docs/hackathon/coingecko-long-tail.md](docs/hackathon/coingecko-long-tail.md).
+Live reference rates were originally Kalea's submission to the CoinGecko × Superteam "Long Tail" hackathon. The full write-up, with the example response and the limits, is in [docs/hackathon/coingecko-long-tail.md](docs/hackathon/coingecko-long-tail.md); it describes the API before the switch to Reflector and Yadio.
 
-It also covers how a live quote settles through the Solana escrow on devnet, and what was built since 1 December 2026.
+It also covers how a live quote settled through the Solana escrow on devnet, and what was built since 1 December 2026.
 
 Powered by [CoinGecko](https://www.coingecko.com/en/api).
 
@@ -316,7 +318,7 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |
 | Regulation | Out of MVP scope | Licensing requirements will be assessed per country |
 
-Integrators, merchants and offers in the current code are demo data on testnet. Prices use demo rates unless a live source is configured: CoinGecko for BRL and MXN, Yadio for BOB and PEN.
+Integrators, merchants and offers in the current code are demo data on testnet. Prices use demo rates unless a live source is configured: Reflector for BRL and MXN (cross-checked against Yadio), Yadio for BOB and PEN.
 
 ## Documentation
 

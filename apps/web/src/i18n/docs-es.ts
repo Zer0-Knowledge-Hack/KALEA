@@ -240,7 +240,7 @@ export const docsEs: DocsDictionary = {
           items: [
             'Cotizaciones y asignación de órdenes',
             'Ciclo de vida de la orden y comisiones',
-            'Tasas de referencia de CoinGecko y Yadio',
+            'Tasas de referencia de Reflector y Yadio',
           ],
         },
         {
@@ -370,7 +370,7 @@ export const docsEs: DocsDictionary = {
           'Una cotización parte de una tasa de referencia de mercado en moneda local por USDC. En una compra la tasa all-in es la de referencia más un margen; en una venta es la de referencia menos un descuento. Los precios demo usan 200 y 150 puntos básicos.',
           'El spread financia dos cosas dentro de la orden: la recompensa del merchant (150 puntos básicos del monto USDC del usuario final) y el aporte al fondo de seguro (10 puntos básicos). Tu comisión es aparte y sale de tu saldo prefondeado.',
           'El redondeo nunca deja el escrow corto: el lado variable de la conversión se redondea en contra del usuario final por a lo sumo una unidad, y la comisión, la recompensa y el seguro se redondean hacia abajo. USDC usa 7 decimales.',
-          'La tasa de referencia viene de un puerto. Cada moneda tiene su propia fuente: CoinGecko para Brasil y México, y Yadio, que sigue el mercado libre, para Bolivia y Perú. Sin su fuente configurada, un país usa la tasa demo. Si una tasa en vivo está vencida, rechazada o no disponible, las cotizaciones de integradores responden 503 en lugar de usar un valor desactualizado.',
+          'La tasa de referencia viene de un puerto. Cada moneda tiene su propia fuente: Reflector, los oráculos de precios de Stellar, para Brasil y México, con verificación cruzada contra Yadio dentro de un 2%, y Yadio, que sigue el mercado libre, para Bolivia y Perú. Sin su fuente configurada, un país usa la tasa demo. Si una tasa en vivo está vencida, rechazada o no disponible, las cotizaciones de integradores responden 503 en lugar de usar un valor desactualizado. Si Yadio falla, BRL y MXN se siguen cotizando desde Reflector y `rateCheckedBy` queda en `null`.',
           'Una cotización incluye `expiresAt`, cinco minutos hacia adelante. La cotización se guarda con su `id` y, hasta que vence, permite crear una orden exactamente a ese precio, aunque la tasa de referencia cambie mientras tanto.',
         ],
       },
@@ -770,7 +770,7 @@ export const docsEs: DocsDictionary = {
         title: 'Capa de API y lógica de dominio',
         p: [
           'La API es una aplicación Hono creada con `createApp`, lo que vuelve deterministas las pruebas al inyectar el reloj, los límites y la fuente de tasas. Las rutas validan con Zod y delegan en el paquete de dominio compartido. El único lugar donde una orden cambia de estado es `applyEvent`, y siempre consulta antes a `canTransition()`.',
-          'La tasa de referencia es un puerto: un adaptador estático sirve las tasas demo, y los adaptadores de CoinGecko y Yadio sirven las tasas en vivo, elegidos una sola vez en la raíz de composición.',
+          'La tasa de referencia es un puerto: un adaptador estático sirve las tasas demo, y los adaptadores de Reflector y Yadio sirven las tasas en vivo, elegidos una sola vez en la raíz de composición.',
         ],
       },
       persistence: {
@@ -906,8 +906,8 @@ export const docsEs: DocsDictionary = {
         columns: ['Servicio', 'Rol', 'Estado'],
         rows: [
           [
-            'CoinGecko y Yadio',
-            'Tasas de referencia en vivo para BRL, MXN, ARS, CLP y USD cuando hay una clave configurada. Opcional.',
+            'Reflector y Yadio',
+            'Tasas de referencia en vivo para BRL y MXN desde Reflector en Stellar, verificadas contra Yadio, y para BOB y PEN desde Yadio. Opcional.',
             'implemented',
           ],
           [
@@ -993,7 +993,7 @@ export const docsEs: DocsDictionary = {
     coverage: {
       title: 'Cobertura y redes',
       p: [
-        'Hay precios demo para cuatro corredores. Los otros cuatro países están en el catálogo y todavía no tienen precios. Las tasas en vivo vienen de CoinGecko para BRL y MXN y de Yadio para BOB y PEN, cuando la API los tiene configurados.',
+        'Hay precios demo para cuatro corredores. Los otros cuatro países están en el catálogo y todavía no tienen precios. Las tasas en vivo vienen de Reflector para BRL y MXN, verificadas contra Yadio, y de Yadio para BOB y PEN, cuando la API los tiene configurados.',
         'Redes de liquidación: un escrow Soroban en la testnet de Stellar y un escrow Anchor en la devnet de Solana. USDT y las redes EVM (Ethereum, Base, Polygon, Arbitrum, BNB Chain) y Tron están planificadas.',
       ],
       columns: ['País', 'Moneda', 'Rieles', 'Estado'],

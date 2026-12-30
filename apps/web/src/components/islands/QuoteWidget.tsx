@@ -60,6 +60,11 @@ async function fetchQuote(
 
 /** The credit each live source asks for next to its rates. */
 const RATE_CREDITS = {
+  reflector: {
+    text: 'rateRefReflector',
+    link: 'reflector.network',
+    href: 'https://reflector.network',
+  },
   coingecko: {
     text: 'rateRefLive',
     link: 'Powered by CoinGecko',
@@ -212,6 +217,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
   const asOfTime = shown ? rateTime(shown.rateAsOf, intl) : null;
   const rateSource = shown?.rateSource ?? 'demo';
   const credit = rateSource === 'demo' ? undefined : RATE_CREDITS[rateSource];
+  const checkedByYadio = shown?.rateCheckedBy === 'yadio';
 
   // White-label look: neutral surfaces, soft rounded fields and an Ocean result card, so integrators can re-theme it.
   // Kalea's only mark inside the widget is the "Powered by Kalea" footer in the muted text color.
@@ -347,6 +353,7 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
                       ({ text, link }) =>
                         `${t[text]}${fill(t.rateUpdated, { time: '12:00 PM GMT-4' })} · ${link}`,
                     ),
+                    `${t.rateRefReflector}${fill(t.rateUpdated, { time: '12:00 PM GMT-4' })} · reflector.network · ${t.rateCheckedBy} yadio.io`,
                     t.rateRefDemo,
                   ]}
                   shownProps={
@@ -366,6 +373,20 @@ export default function QuoteWidget({ t, intl, countries, rails }: Props) {
                         >
                           {credit.link}
                         </a>
+                        {checkedByYadio && (
+                          <>
+                            {' · '}
+                            {t.rateCheckedBy}{' '}
+                            <a
+                              href={RATE_CREDITS.yadio.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="underline underline-offset-2 hover:text-white"
+                            >
+                              {RATE_CREDITS.yadio.link}
+                            </a>
+                          </>
+                        )}
                       </>
                     ) : (
                       t.rateRefDemo
