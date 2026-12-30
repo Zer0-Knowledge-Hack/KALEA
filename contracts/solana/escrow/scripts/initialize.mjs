@@ -36,9 +36,8 @@ const keyBytes = new Uint8Array(
   JSON.parse(readFileSync(`${homedir()}/.config/solana/deployer.json`, 'utf8')),
 );
 const admin = await createKeyPairSignerFromBytes(keyBytes);
-// Demo roles: arbiter and operator are the admin; rotate later with `set_roles`.
+// Demo role: arbiter is the admin; rotate later with `set_roles`.
 const arbiter = admin.address;
-const operator = admin.address;
 
 const [config] = await findConfigPda();
 // The upgradeable loader's ProgramData account, which proves `admin` is the upgrade authority.
@@ -54,10 +53,9 @@ const ix = await getInitializeInstructionAsync({
   insuranceFund: INSURANCE_FUND,
   programData,
   arbiter,
-  operator,
 });
 
-console.log({ admin: admin.address, config, programData, arbiter, operator });
+console.log({ admin: admin.address, config, programData, arbiter });
 
 const { value: blockhash } = await rpc.getLatestBlockhash().send();
 const msg = pipe(

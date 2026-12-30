@@ -6,7 +6,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 
 ## Design
 
-- **Config PDA** `["config"]`: admin (two-step transfer), arbiter, operator, USDC mint, reward vault and insurance fund token accounts, pause flag. Only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy.
+- **Config PDA** `["config"]`: admin (two-step transfer), arbiter, USDC mint, reward vault and insurance fund token accounts, pause flag. Only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy.
 - **Order PDA** `["order", depositor, external_ref]`: fixed amounts, deadlines, status and the fiat receipt hash. `external_ref` is the off-chain order id (32 bytes), so a depositor cannot reuse a reference.
 - **Vault PDA** `["vault", order]`: a token account owned by the order PDA. It holds exactly the locked total and is closed on settlement, with the rent going back to the depositor.
 - **Token programs:** `token_interface` accounts. Only classic SPL Token USDC is supported and tested (devnet uses Circle's devnet USDC). Token-2022 mints are untested and unsupported; known risks include transfer fees and transfer hooks (settlement would not add up or would miss accounts), a permanent delegate (it could move vault funds) and frozen accounts. USDC itself has a freeze authority: if it freezes an order's vault or a payout account, that order cannot settle or refund until it is thawed.
@@ -18,7 +18,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 | `lock` | `created -> escrow_locked` | Depositor (the USDC provider: the merchant on a buy, the end user on a sell) |
 | `mark_paid` | `escrow_locked -> fiat_sent` | Recipient (the fiat payer), before the payment deadline |
 | `release` | `fiat_sent` or `disputed -> released` | Depositor (the fiat recipient confirms) |
-| `cancel` | `escrow_locked -> cancelled` | Recipient or operator |
+| `cancel` | `escrow_locked -> cancelled` | Recipient |
 | `expire` | `escrow_locked -> expired` | Anyone, after the payment deadline |
 | `dispute` | `fiat_sent -> disputed` | Either party; anyone after the confirmation timeout |
 | `resolve_release` / `resolve_refund` | `disputed -> released` / `cancelled` | Arbiter |

@@ -125,7 +125,7 @@ const [RECIPIENT_AMOUNT, REWARD, INSURANCE] = amountsArg
   ? parseAmounts(amountsArg)
   : [1_000_000n, 15_000n, 1_000n];
 // Keypairs are read only after every argument is valid.
-// The deployer plays the merchant and also holds the admin / arbiter / operator roles on devnet.
+// The deployer plays the merchant and also holds the admin / arbiter roles on devnet.
 const merchant = await loadSigner(`${homedir()}/.config/solana/deployer.json`);
 const user =
   process.argv[2] === '-' ? await generateKeyPairSigner() : await loadSigner(process.argv[2]);

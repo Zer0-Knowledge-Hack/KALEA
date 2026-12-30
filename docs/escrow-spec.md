@@ -125,7 +125,7 @@ Every transition and configuration change emits an event. Events carry enough fo
 
 | ID | Subject | Stellar (Soroban) | Solana (Anchor) | Outcome |
 | --- | --- | --- | --- | --- |
-| D1 | Cancel authority | Recipient | Recipient or `operator` | **Change Solana** ([#139](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/139)): remove `operator` |
+| D1 | Cancel authority | Recipient | Recipient | None (resolved in [#139](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/139); `no_operator` enabled) |
 | D2 | Arbiter, vault and fund of an open order | Fixed at lock | Read at settlement | **Change Solana** |
 | D3 | Arbiter as a party | Rejected | Allowed | **Change Solana** |
 | D4 | 7-day reward lock and slashing | Plain account; [#42](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/42) adds a vault contract | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |

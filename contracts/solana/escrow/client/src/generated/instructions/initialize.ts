@@ -91,23 +91,15 @@ export type InitializeInstruction<
     ]
   >;
 
-export type InitializeInstructionData = {
-  discriminator: ReadonlyUint8Array;
-  arbiter: Address;
-  operator: Address;
-};
+export type InitializeInstructionData = { discriminator: ReadonlyUint8Array; arbiter: Address };
 
-export type InitializeInstructionDataArgs = {
-  arbiter: Address | HasAddress;
-  operator: Address | HasAddress;
-};
+export type InitializeInstructionDataArgs = { arbiter: Address | HasAddress };
 
 export function getInitializeInstructionDataEncoder(): FixedSizeEncoder<InitializeInstructionDataArgs> {
   return transformEncoder(
     getStructEncoder([
       ['discriminator', fixEncoderSize(getBytesEncoder(), 8)],
       ['arbiter', getAddressEncoder()],
-      ['operator', getAddressEncoder()],
     ]),
     (value) => ({ ...value, discriminator: INITIALIZE_DISCRIMINATOR }),
   );
@@ -117,7 +109,6 @@ export function getInitializeInstructionDataDecoder(): FixedSizeDecoder<Initiali
   return getStructDecoder([
     ['discriminator', fixDecoderSize(getBytesDecoder(), 8)],
     ['arbiter', getAddressDecoder()],
-    ['operator', getAddressDecoder()],
   ]);
 }
 
@@ -147,7 +138,6 @@ export type InitializeAsyncInput<
   programData: TAccountProgramData;
   systemProgram?: TAccountSystemProgram;
   arbiter: InitializeInstructionDataArgs['arbiter'];
-  operator: InitializeInstructionDataArgs['operator'];
 };
 
 export async function getInitializeInstructionAsync<
@@ -300,7 +290,6 @@ export type InitializeInput<
   programData: TAccountProgramData;
   systemProgram?: TAccountSystemProgram;
   arbiter: InitializeInstructionDataArgs['arbiter'];
-  operator: InitializeInstructionDataArgs['operator'];
 };
 
 export function getInitializeInstruction<
