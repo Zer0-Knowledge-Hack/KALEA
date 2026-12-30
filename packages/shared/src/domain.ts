@@ -293,7 +293,6 @@ export type OrderKind = 'transfer' | 'qr_payment';
 export const isOrderKindAllowed = (side: Side, kind: OrderKind): boolean =>
   kind === 'transfer' || side === 'sell';
 
-/** Amounts and chain are fixed at creation and never change afterwards. */
 /** An open request from either party to cancel a locked order; the fiat payer has to answer it. */
 export interface CancellationRequest {
   /** The party that asked to cancel. */
@@ -302,6 +301,7 @@ export interface CancellationRequest {
   requestedAt: string;
 }
 
+/** Amounts and chain are fixed at creation and never change afterwards. */
 export interface Order {
   id: string;
   /** Quote the order was created from: its price and amounts are the order's. A quote creates one order. */
