@@ -16,8 +16,8 @@ The new feature takes the reference rate from CoinGecko for the currencies CoinG
 | --- | --- | --- |
 | Brazil | BRL | live from CoinGecko |
 | Mexico | MXN | live from CoinGecko |
-| Bolivia | BOB | demo rate (CoinGecko does not quote BOB) |
-| Peru | PEN | demo rate (CoinGecko does not quote PEN) |
+| Bolivia | BOB | demo rate at the time of this feature (CoinGecko does not quote BOB); live from Yadio since [#174](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/174) |
+| Peru | PEN | demo rate at the time of this feature (CoinGecko does not quote PEN); live from Yadio since [#174](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/174) |
 
 ### How the CoinGecko API is used
 
@@ -128,7 +128,7 @@ pnpm test
 
 ## Limits
 
-- CoinGecko does not quote BOB or PEN, so Bolivia and Peru keep their demo rates. A second source would be its own issue.
+- CoinGecko does not quote BOB or PEN, so Bolivia and Peru keep their demo rates. A second source would be its own issue. (Update, 29 December 2026: that second source is now [Yadio](../../README.md#free-market-rates-from-yadio), which prices both from live free-market rates.)
 - No API is hosted today, so the public website shows demo rates. The live rates run locally. (Update, 27 December 2026: an API is hosted now, and the public website shows its live rates for Brazil and Mexico.)
 - Testnet and devnet only. Neither escrow is audited.
 

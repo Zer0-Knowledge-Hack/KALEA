@@ -39,7 +39,7 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
 
   // Answers the public demo quote as the API does, with the given reference rate source.
   // fiatCurrency is BOB because Bolivia is the widget's default corridor.
-  const mockDemoQuote = (rateSource: 'coingecko' | 'demo') => async (route: Route) => {
+  const mockDemoQuote = (rateSource: 'coingecko' | 'yadio' | 'demo') => async (route: Route) => {
     const input = route.request().postDataJSON();
     await route.fulfill({
       json: {
@@ -69,6 +69,19 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
     await expect(source).toContainText('Mid-market reference from CoinGecko, updated');
     const link = source.getByRole('link', { name: 'Powered by CoinGecko' });
     await expect(link).toHaveAttribute('href', 'https://www.coingecko.com/en/api');
+  });
+
+  test('credits Yadio, with a link, next to its rate', async ({ page }) => {
+    await page.route('**/v1/demo/quote', mockDemoQuote('yadio'));
+    await page.goto('/');
+    await page.locator('#quote').scrollIntoViewIfNeeded();
+
+    const source = page.getByTestId('quote-rate-source');
+    await expect(source).toContainText('Free-market reference from Yadio, updated');
+    await expect(source.getByRole('link', { name: 'yadio.io' })).toHaveAttribute(
+      'href',
+      'https://yadio.io',
+    );
   });
 
   test('labels a demo reference rate as demo', async ({ page }) => {
