@@ -17,7 +17,6 @@
 //! - **recipient**: receives the USDC and pays the fiat (the end user on a buy, the merchant on a sell).
 //!   Marks the fiat as sent.
 //! - **merchant**: whichever of the two is the liquidity provider; earns the reward.
-//! - **operator**: Kalea's API key, acting for integrators (it can cancel before fiat is sent).
 //! - **arbiter**: resolves disputes. **admin**: configuration only, never moves order funds.
 //!
 //! Accounts:
@@ -69,7 +68,7 @@ pub mod kalea_escrow {
     use super::*;
 
     /// One-time setup. Only the program's upgrade authority can call it, and it becomes the admin.
-    pub fn initialize(ctx: Context<Initialize>, arbiter: Pubkey, operator: Pubkey) -> Result<()> {
+    pub fn initialize(ctx: Context<Initialize>, arbiter: Pubkey) -> Result<()> {
         require_keys_neq!(
             ctx.accounts.reward_vault.key(),
             ctx.accounts.insurance_fund.key(),
@@ -79,7 +78,6 @@ pub mod kalea_escrow {
         c.admin = ctx.accounts.admin.key();
         c.pending_admin = None;
         c.arbiter = arbiter;
-        c.operator = operator;
         c.mint = ctx.accounts.mint.key();
         c.reward_vault = ctx.accounts.reward_vault.key();
         c.insurance_fund = ctx.accounts.insurance_fund.key();
@@ -224,16 +222,18 @@ pub mod kalea_escrow {
         settle_release(ctx)
     }
 
-    /// `escrow_locked -> cancelled`: the counterparty (the recipient) or the operator acting for the integrator
-    /// cancels before fiat is sent. The full total goes back to the depositor.
+    /// `escrow_locked -> cancelled`: the counterparty (the recipient) cancels before fiat is sent.
+    /// The full total goes back to the depositor.
     pub fn cancel(ctx: Context<Refund>) -> Result<()> {
-        let caller = ctx.accounts.caller.key();
-        let o = &ctx.accounts.order;
-        require!(
-            caller == o.recipient || caller == ctx.accounts.config.operator,
+        require_keys_eq!(
+            ctx.accounts.caller.key(),
+            ctx.accounts.order.recipient,
             EscrowError::NotAllowed
         );
-        require!(o.status == Status::EscrowLocked, EscrowError::InvalidState);
+        require!(
+            ctx.accounts.order.status == Status::EscrowLocked,
+            EscrowError::InvalidState
+        );
         settle_refund(ctx, Status::Cancelled)
     }
 
@@ -267,10 +267,9 @@ pub mod kalea_escrow {
         Ok(())
     }
 
-    pub fn set_roles(ctx: Context<AdminOnly>, arbiter: Pubkey, operator: Pubkey) -> Result<()> {
+    pub fn set_roles(ctx: Context<AdminOnly>, arbiter: Pubkey) -> Result<()> {
         let c = &mut ctx.accounts.config;
         c.arbiter = arbiter;
-        c.operator = operator;
         emit_config(c);
         Ok(())
     }
@@ -440,7 +439,6 @@ fn emit_config(c: &Config) {
     emit!(ConfigChanged {
         admin: c.admin,
         arbiter: c.arbiter,
-        operator: c.operator,
         reward_vault: c.reward_vault,
         insurance_fund: c.insurance_fund,
         paused: c.paused,
@@ -455,7 +453,6 @@ pub struct Config {
     pub admin: Pubkey,
     pub pending_admin: Option<Pubkey>,
     pub arbiter: Pubkey,
-    pub operator: Pubkey,
     pub mint: Pubkey,
     /// Token account (of `mint`) that receives merchant rewards.
     pub reward_vault: Pubkey,
@@ -712,7 +709,6 @@ pub struct OrderDisputed {
 pub struct ConfigChanged {
     pub admin: Pubkey,
     pub arbiter: Pubkey,
-    pub operator: Pubkey,
     pub reward_vault: Pubkey,
     pub insurance_fund: Pubkey,
     pub paused: bool,

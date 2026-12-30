@@ -6,7 +6,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 
 ## Design
 
-- **Config PDA** `["config"]`: admin (two-step transfer), arbiter, operator, USDC mint, reward vault and insurance fund token accounts, pause flag. Only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy.
+- **Config PDA** `["config"]`: admin (two-step transfer), arbiter, USDC mint, reward vault and insurance fund token accounts, pause flag. Only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy.
 - **Order PDA** `["order", depositor, external_ref]`: fixed amounts, deadlines, status and the fiat receipt hash. `external_ref` is the off-chain order id (32 bytes), so a depositor cannot reuse a reference.
 - **Vault PDA** `["vault", order]`: a token account owned by the order PDA. It holds exactly the locked total and is closed on settlement, with the rent going back to the depositor.
 - **Token programs:** `token_interface` accounts. Only classic SPL Token USDC is supported and tested (devnet uses Circle's devnet USDC). Token-2022 mints are untested and unsupported; known risks include transfer fees and transfer hooks (settlement would not add up or would miss accounts), a permanent delegate (it could move vault funds) and frozen accounts. USDC itself has a freeze authority: if it freezes an order's vault or a payout account, that order cannot settle or refund until it is thawed.
@@ -18,7 +18,7 @@ Deployed on devnet: [`EENC3ZjZmVkcCFAXPAaiByTsW5bTeeq1MtTji6E85Zvu`](https://exp
 | `lock` | `created -> escrow_locked` | Depositor (the USDC provider: the merchant on a buy, the end user on a sell) |
 | `mark_paid` | `escrow_locked -> fiat_sent` | Recipient (the fiat payer), before the payment deadline |
 | `release` | `fiat_sent` or `disputed -> released` | Depositor (the fiat recipient confirms) |
-| `cancel` | `escrow_locked -> cancelled` | Recipient or operator |
+| `cancel` | `escrow_locked -> cancelled` | Recipient |
 | `expire` | `escrow_locked -> expired` | Anyone, after the payment deadline |
 | `dispute` | `fiat_sent -> disputed` | Either party; anyone after the confirmation timeout |
 | `resolve_release` / `resolve_refund` | `disputed -> released` / `cancelled` | Arbiter |
@@ -50,14 +50,13 @@ Keypair files stay outside the repo. The root `.gitignore` ignores common keypai
 `idl/kalea_escrow.json` is the Anchor IDL of the deployed program, and `client/` is a typed [`@solana/kit`](https://github.com/anza-xyz/kit) client generated from it with [Codama](https://github.com/codama-idl/codama): instruction builders that derive the config, order and vault PDAs, account fetchers and decoders, `findOrderPda` / `findVaultPda` / `findConfigPda`, event parsers and the program's error codes. Both are generated, so never edit them by hand. `Anchor.toml` exists only so `anchor idl build` can run; the program is still built with `cargo build-sbf`, and the IDL build does not change its hash.
 
 ```sh
-pnpm install         # at the repo root: the IDL is formatted with the repo's Prettier config
+pnpm install         # at the repo root; client/ and scripts/ are pnpm workspace packages
 cd contracts/solana/escrow
-npm ci
-npm run regen        # `npm run idl` (needs anchor-cli 1.2.2) then `npm run generate`
-npm run typecheck
+pnpm run regen       # `pnpm run idl` (needs anchor-cli 1.2.2) then `pnpm run generate`
+pnpm run typecheck
 ```
 
-`anchor-cli` 1.2.2 installs with `cargo install anchor-cli --version 1.2.2 --locked`. After a program change, run `npm run regen` and commit the result. On an unchanged program it produces no diff. The client is TypeScript that runs under Node's type stripping (Node 24), so the scripts import it without a build step:
+`anchor-cli` 1.2.2 installs with `cargo install anchor-cli --version 1.2.2 --locked`. After a program change, run `pnpm run regen` and commit the result. On an unchanged program it produces no diff. The client is TypeScript that runs under Node's type stripping (Node 24), so the scripts and `packages/chain-solana` import it without a build step:
 
 ```js
 import { getLockInstructionAsync, fetchOrder } from '@kalea/escrow-solana-client';
@@ -89,9 +88,8 @@ cd tests-litesvm && cargo test
 `scripts/` uses the generated client and `@solana/kit`. Each script that writes simulates its transaction before sending it, and signs with `~/.config/solana/deployer.json`. The addresses at the top of each script are the devnet ones above.
 
 ```sh
-cd contracts/solana/escrow
-npm ci                         # one install for client/ and scripts/
-cd scripts
+pnpm install                   # at the repo root
+cd contracts/solana/escrow/scripts
 node read.mjs [order...]       # read-only: decodes the config and the given orders
 node initialize.mjs            # simulate only; add --send to submit
 node set-vaults.mjs <reward_vault> <insurance_fund>
