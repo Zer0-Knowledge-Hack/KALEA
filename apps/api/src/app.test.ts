@@ -86,8 +86,8 @@ describe('POST /v1/quotes', () => {
       fiatCurrency: 'BOB',
       rail: 'qr_simple',
       kind: 'transfer',
-      rate: 9.792,
-      fiatAmount: 979.2,
+      rate: 12.1074,
+      fiatAmount: 1210.74,
       usdcAmount: 100,
       integratorFeeUsdc: 0.3,
       expiresAt: '2026-11-08T12:05:00.000Z',
@@ -164,7 +164,7 @@ describe('POST /v1/quotes', () => {
     expect(solRes.status).toBe(200);
     const { quote } = await solRes.json();
     expect(quote.chain).toBe(SOLANA_DEVNET);
-    expect(quote.usdcAmount).toBe(102.124183);
+    expect(quote.usdcAmount).toBe(82.594115);
 
     const bad = await call('/v1/quotes', {
       key: KEYS.wallet,
@@ -265,7 +265,7 @@ describe('POST /v1/orders', () => {
       merchantId: 'mer_sol',
       endUserAccount,
       fiatAmount: 1000,
-      usdcAmount: 102.124183,
+      usdcAmount: 82.594115,
     });
     const retry = await call('/v1/orders', order);
     expect(retry.status).toBe(200);

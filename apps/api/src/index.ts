@@ -11,7 +11,9 @@ import { runSettlementLoop } from './settlement-sync.js';
 if (env.integratorKeys.length === 0)
   console.warn('INTEGRATOR_API_KEYS is not set: no integrator can authenticate.');
 if (!env.coingecko)
-  console.warn('COINGECKO_API_KEY is not set: every corridor is priced from its demo rate.');
+  console.warn('COINGECKO_API_KEY is not set: BRL and MXN are priced from their demo rates.');
+if (!env.yadio)
+  console.warn('YADIO_RATES is not true: BOB and PEN are priced from their demo rates.');
 
 const rates = liveRates();
 /** PostgreSQL when DATABASE_URL is set (migrated), otherwise in memory; seeded either way. */
