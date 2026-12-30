@@ -19,6 +19,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'pnpm dev',
+    env: { E2E: '1' },
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
