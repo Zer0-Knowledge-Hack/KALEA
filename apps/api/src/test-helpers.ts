@@ -1,6 +1,7 @@
 import { createStellarKeypair, signStellarChallenge } from '@kalea/chain-stellar';
 import { createApp, type AppConfig } from './app.js';
 import { hashApiKey } from './auth.js';
+import type { OrderChange } from './persistence/history.js';
 
 /** Test-only API keys. Production keys come from INTEGRATOR_API_KEYS (see .env.example). */
 export const KEYS = {
@@ -10,6 +11,9 @@ export const KEYS = {
 
 /** The end user's account on the default chain in test orders. */
 export const END_USER = 'stellar:testnet:GBDQ3IJVB5IS5TNGFC4Q3KNRMVLHHLZMBEVD35SSX4EIZY5WP5I2FCR4';
+
+/** The history entry of an order a test stores directly. */
+export const SEEDED: OrderChange = { actor: 'system', reason: 'order_created' };
 
 export const T0 = Date.parse('2026-11-08T12:00:00.000Z');
 

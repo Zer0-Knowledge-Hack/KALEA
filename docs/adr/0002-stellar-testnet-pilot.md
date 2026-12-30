@@ -1,6 +1,6 @@
 # ADR 0002: Stellar testnet pilot on the ADR 0001 ports
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-29, #185). Proposed in #119 for #109.
 - **Date:** 2026-12-24
 - **Scope:** `apps/api`, `apps/web`, `packages/settlement`, `packages/chain-stellar`
 - **Extends and amends:** [ADR 0001](0001-multichain-settlement.md). It keeps who signs each transition and replaces how the fee is sponsored on Stellar (section 6).

@@ -14,7 +14,7 @@ import { seedPersistence } from './app.js';
 import { hashApiKey } from './auth.js';
 import { applyTransition } from './lifecycle.js';
 import { createMemoryPersistence } from './persistence/memory.js';
-import { END_USER, KEYS, T0, buyBo, sellBo, setup } from './test-helpers.js';
+import { END_USER, KEYS, SEEDED, T0, buyBo, sellBo, setup } from './test-helpers.js';
 import { runOrderTimeouts } from './timeouts.js';
 
 const CHAIN = 'stellar:testnet';
@@ -110,6 +110,7 @@ async function onChain(side: 'buy' | 'sell' = 'buy') {
             (await repos.orders.get(id))!,
             to,
             T0,
+            SEEDED,
             to === 'escrow_locked'
               ? { escrowId: 'CC:7', paymentDeadline: new Date(T0 + 300_000).toISOString() }
               : undefined,
@@ -417,12 +418,15 @@ describe('where the network settles', () => {
   describe('an order locked in the simulation before the network settled', () => {
     async function simulated() {
       const t = await onChain();
-      await t.persistence.orders.save({
-        ...(await t.order()),
-        status: 'escrow_locked',
-        escrowId: 'sim_escrow_1',
-        paymentDeadline: new Date(T0 + 300_000).toISOString(),
-      });
+      await t.persistence.orders.save(
+        {
+          ...(await t.order()),
+          status: 'escrow_locked',
+          escrowId: 'sim_escrow_1',
+          paymentDeadline: new Date(T0 + 300_000).toISOString(),
+        },
+        SEEDED,
+      );
       return t;
     }
 

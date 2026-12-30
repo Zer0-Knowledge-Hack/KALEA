@@ -1,4 +1,5 @@
 import { TransactionUnknownError } from '@kalea/settlement';
+import { SEEDED } from './test-helpers.js';
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order, type OrderStatus } from '@kalea/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -118,7 +119,7 @@ describe('runOrderTimeouts', () => {
 
   it('expires a created order past lock_timeout and releases its capacity and fee', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_c', 'created'));
+    await persistence.orders.save(makeOrder('ord_c', 'created'), SEEDED);
 
     expect((await run(persistence, T0 + 299_999)).expiredCreated).toEqual([]);
     expect((await run(persistence, T0 + 300_000)).expiredCreated).toEqual(['ord_c']);
@@ -126,6 +127,12 @@ describe('runOrderTimeouts', () => {
     expect(await persistence.orders.get('ord_c')).toMatchObject({
       status: 'expired',
       updatedAt: iso(T0 + 300_000),
+    });
+    expect((await persistence.history.ofOrder('ord_c'))[1]).toMatchObject({
+      from: 'created',
+      to: 'expired',
+      actor: 'system',
+      reason: 'lock_timeout',
     });
     expect(await persistence.orders.committedUsdc('mer_andes')).toBe(0);
     expect(await persistence.orders.reservedFeesUsdc('int_wallet')).toBe(0);
@@ -135,6 +142,7 @@ describe('runOrderTimeouts', () => {
     const persistence = memory();
     await persistence.orders.save(
       makeOrder('ord_e', 'escrow_locked', { paymentDeadline: iso(T0 + 100_000) }),
+      SEEDED,
     );
     const port = actions();
     const settlement = { actions: port, claims: claimStore() };
@@ -148,7 +156,10 @@ describe('runOrderTimeouts', () => {
 
   it('submits dispute after the confirmation timeout of the order', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_f', 'fiat_sent', { confirmationTimeoutSecs: 60 }));
+    await persistence.orders.save(
+      makeOrder('ord_f', 'fiat_sent', { confirmationTimeoutSecs: 60 }),
+      SEEDED,
+    );
     const port = actions();
     const settlement = { actions: port, claims: claimStore() };
 
@@ -159,8 +170,8 @@ describe('runOrderTimeouts', () => {
 
   it('claims nothing while there is nothing to submit with', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
-    await persistence.orders.save(makeOrder('ord_f', 'fiat_sent'));
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'), SEEDED);
+    await persistence.orders.save(makeOrder('ord_f', 'fiat_sent'), SEEDED);
 
     expect(await run(persistence, T0 + 3_600_000)).toEqual({
       expiredCreated: [],
@@ -177,8 +188,8 @@ describe('runOrderTimeouts', () => {
 
   it('continues after an order that fails, reports it and retries it', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_bad', 'escrow_locked'));
-    await persistence.orders.save(makeOrder('ord_good', 'escrow_locked'));
+    await persistence.orders.save(makeOrder('ord_bad', 'escrow_locked'), SEEDED);
+    await persistence.orders.save(makeOrder('ord_good', 'escrow_locked'), SEEDED);
     const port = actions();
     port.submitExpire.mockRejectedValueOnce(new Error('rpc down'));
     const report = vi.fn();
@@ -195,7 +206,7 @@ describe('runOrderTimeouts', () => {
 
   it('keeps the claim of a submission that may have run', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'), SEEDED);
     const port = actions();
     port.submitExpire.mockRejectedValueOnce(new TransactionUnknownError('ab'.repeat(32)));
     const settlement = { actions: port, claims: claimStore() };
@@ -207,7 +218,7 @@ describe('runOrderTimeouts', () => {
 
   it('claims and submits nothing for an order without an escrow it handles', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'), SEEDED);
     const port = actions();
     port.handles.mockReturnValue(false);
     const claims = claimStore();
@@ -221,7 +232,7 @@ describe('runOrderTimeouts', () => {
   it('submits a limited number of actions in one pass, and the rest in the next', async () => {
     const persistence = memory();
     const ids = Array.from({ length: MAX_SUBMISSIONS + 1 }, (_, i) => `ord_${i}`);
-    for (const id of ids) await persistence.orders.save(makeOrder(id, 'escrow_locked'));
+    for (const id of ids) await persistence.orders.save(makeOrder(id, 'escrow_locked'), SEEDED);
     const port = actions();
     const settlement = { actions: port, claims: claimStore() };
 
@@ -233,8 +244,8 @@ describe('runOrderTimeouts', () => {
 
   it('submits once when two passes overlap', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_c', 'created'));
-    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
+    await persistence.orders.save(makeOrder('ord_c', 'created'), SEEDED);
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'), SEEDED);
     const port = actions();
     const settlement = { actions: port, claims: claimStore() };
 
@@ -250,9 +261,10 @@ describe('runOrderTimeouts', () => {
 
   it('reads only the open orders, of every network', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_s', 'created'));
+    await persistence.orders.save(makeOrder('ord_s', 'created'), SEEDED);
     await persistence.orders.save(
       makeOrder('ord_o', 'created', { chain: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1' }),
+      SEEDED,
     );
     const byMerchant = vi.spyOn(persistence.orders, 'byMerchant');
 
@@ -263,7 +275,7 @@ describe('runOrderTimeouts', () => {
 
   it('opens no transaction for a created order that is not due', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_c', 'created'));
+    await persistence.orders.save(makeOrder('ord_c', 'created'), SEEDED);
     const transaction = vi.spyOn(persistence, 'transaction');
 
     await run(persistence, T0 + 299_999);
@@ -272,7 +284,7 @@ describe('runOrderTimeouts', () => {
 
   it('does not report as expired an order whose commit fails', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_c', 'created'));
+    await persistence.orders.save(makeOrder('ord_c', 'created'), SEEDED);
     const transaction = persistence.transaction.bind(persistence);
     vi.spyOn(persistence, 'transaction').mockImplementation(async (work) => {
       await transaction(work);
@@ -286,7 +298,10 @@ describe('runOrderTimeouts', () => {
 
   it('reports a locked order that has no payment deadline', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_n', 'escrow_locked', { paymentDeadline: null }));
+    await persistence.orders.save(
+      makeOrder('ord_n', 'escrow_locked', { paymentDeadline: null }),
+      SEEDED,
+    );
     const port = actions();
     const report = vi.fn();
 
@@ -300,7 +315,7 @@ describe('runOrderTimeouts', () => {
 
   it('submits again only after the lease, while the order has not followed the event', async () => {
     const persistence = memory();
-    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'), SEEDED);
     const { db } = await postgres();
     const port = actions();
     let now = T0 + 600_000;
@@ -349,8 +364,8 @@ describe('PostgreSQL claims', () => {
       integratorKeys: [],
       merchantAccounts: [],
     });
-    await persistence.orders.save(makeOrder('ord_c', 'created'));
-    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'));
+    await persistence.orders.save(makeOrder('ord_c', 'created'), SEEDED);
+    await persistence.orders.save(makeOrder('ord_e', 'escrow_locked'), SEEDED);
 
     const result = await runOrderTimeouts({
       persistence,
@@ -385,7 +400,7 @@ describe('created orders that can have an escrow', () => {
     escrows: { lookup: ReturnType<typeof lookup>; eventsRead: boolean },
   ) => {
     const persistence = memory();
-    for (const order of orders) await persistence.orders.save(order);
+    for (const order of orders) await persistence.orders.save(order, SEEDED);
     const problems: string[] = [];
     const result = await runOrderTimeouts({
       persistence,

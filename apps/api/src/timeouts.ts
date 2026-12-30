@@ -169,7 +169,10 @@ export async function runOrderTimeouts({
       if (!order || !isUnlockedTooLong(order)) return false;
       // Submitted after the lookup, or not on the network yet: the next passes look again.
       if (await hasLockInFlight(repos, order.id, at)) return false;
-      await applyTransition(repos, order, 'expired', at);
+      await applyTransition(repos, order, 'expired', at, {
+        actor: 'system',
+        reason: 'lock_timeout',
+      });
       return true;
     });
     if (expired) result.expiredCreated.push(listed.id);

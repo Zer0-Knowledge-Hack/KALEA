@@ -31,7 +31,7 @@ import {
   type AppEnv,
   type AuthConfig,
 } from './auth.js';
-import { ApiError, notFound, onError, parseBody } from './errors.js';
+import { ApiError, notFound, onError, parseBody, parseQuery } from './errors.js';
 import { EVENT_TYPES, applyEvent, integratorView, merchantView } from './lifecycle.js';
 import {
   buildSchema,
@@ -42,6 +42,7 @@ import {
   submitSchema,
 } from './order-transactions.js';
 import { rateLimit, type RateLimitConfig } from './rate-limit.js';
+import type { HistoryReason } from './persistence/history.js';
 import type { RateSource } from './rates/port.js';
 import { createStaticRates } from './rates/static.js';
 import { createMemoryPersistence } from './persistence/memory.js';
@@ -179,6 +180,24 @@ export async function seedPersistence(
   await warnMissingOwners(persistence, config);
 }
 
+/** The cursor counts the entries already read, which stays valid because the history only grows. */
+const historyCursor = (offset: number) => Buffer.from(String(offset)).toString('base64url');
+
+const historyQuerySchema = z.object({
+  limit: z
+    .string()
+    .regex(/^\d+$/, 'Expected a whole number')
+    .transform(Number)
+    .pipe(z.number().min(1).max(100))
+    .default(50),
+  cursor: z
+    .string()
+    .transform((value) => Buffer.from(value, 'base64url').toString())
+    .pipe(z.string().regex(/^[1-9]\d{0,8}$/, 'Invalid cursor'))
+    .transform(Number)
+    .default(0),
+});
+
 export function createApp(overrides: Partial<AppConfig> = {}) {
   const config: AppConfig = {
     ...env,
@@ -256,8 +275,9 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   }
 
   /**
-   * Lookup and transition share one unit of work, so concurrent events cannot both apply. Only the simulation sets a
-   * status by request: an order that settles on-chain follows its escrow once it can have one.
+   * Lookup and transition share one unit of work, so concurrent events cannot both apply. A rejection is recorded in
+   * it and thrown after it commits. Only the simulation sets a status by request: an order that settles on-chain
+   * follows its escrow once it can have one.
    */
   async function transition(id: string, to: Parameters<typeof applyEvent>[2], actor: Actor) {
     const listed = await findOrder(persistence, id, actor);
@@ -267,8 +287,9 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       settlesOnChain(config.chainRegistry, listed)
     )
       await transactions.assertNoEscrow(listed);
-    return persistence.transaction(async (repos) => {
+    const result = await persistence.transaction(async (repos) => {
       const order = await findOrder(repos, id, actor);
+      const now = config.now();
       // An order without an escrow has nothing on-chain to follow, so it can be cancelled here.
       const hasNoEscrow = to === 'cancelled' && ['created', 'cancelled'].includes(order.status);
       const settles = settlesOnChain(config.chainRegistry, order);
@@ -276,7 +297,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         settles &&
         hasNoEscrow &&
         order.status === 'created' &&
-        (await hasLockInFlight(repos, order.id, config.now()))
+        (await hasLockInFlight(repos, order.id, now))
       )
         throw lockInFlight();
       if (settles && !hasNoEscrow)
@@ -285,8 +306,27 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           'settled_on_chain',
           'This order changes only through its escrow: request a transaction instead',
         );
-      return applyEvent(repos, order, to, actor, config.now());
+      try {
+        return { order: await applyEvent(repos, order, to, actor, now) };
+      } catch (error) {
+        // `applyEvent` rejects before it writes anything.
+        if (!(error instanceof ApiError)) throw error;
+        await repos.history.recordRejection({
+          orderId: order.id,
+          outcome: 'rejected',
+          from: order.status,
+          to,
+          actor: actor.kind,
+          reason: error.code as HistoryReason,
+          at: new Date(now).toISOString(),
+          txHash: null,
+          evidenceHash: null,
+        });
+        return { error };
+      }
     });
+    if ('error' in result) throw result.error;
+    return result.order;
   }
 
   const viewForMerchant = (order: Order) =>
@@ -517,7 +557,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           createdAt: at,
           updatedAt: at,
         };
-        await repos.orders.save(order);
+        await repos.orders.save(order, { actor: 'integrator', reason: 'order_created' });
         await repos.quotes.delete(quoteId);
         return { order, created: true };
       });
@@ -533,6 +573,16 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
         order: integratorView(await findOrder(persistence, c.req.param('id'), c.get('actor'))),
       }),
     )
+    .get('/orders/:id/history', requireIntegrator, async (c) => {
+      const { id } = await findOrder(persistence, c.req.param('id'), c.get('actor'));
+      const { limit, cursor: offset } = parseQuery(c, historyQuerySchema);
+      // One entry more tells whether there is a next page.
+      const entries = await persistence.history.ofOrder(id, { offset, limit: limit + 1 });
+      return c.json({
+        history: entries.slice(0, limit),
+        nextCursor: entries.length > limit ? historyCursor(offset + limit) : null,
+      });
+    })
     .post('/orders/:id/cancel', requireIntegrator, async (c) => {
       const order = await transition(c.req.param('id'), 'cancelled', c.get('actor'));
       return c.json({ order: integratorView(order) });
