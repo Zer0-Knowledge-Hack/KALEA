@@ -262,6 +262,57 @@ function repositoriesOf(sql: Sql): Repositories {
       insuranceUsdc: () =>
         total('SELECT COALESCE(SUM(amount_usdc), 0) AS total FROM insurance_contributions'),
     },
+    webhooks: {
+      endpoint: async (id) => {
+        const [r] = await rows('SELECT * FROM webhook_endpoints WHERE integrator_id = $1', [id]);
+        return r && { url: r.url, secret: r.secret };
+      },
+      setEndpoint: async (id, { url, secret }) => {
+        await rows(
+          `INSERT INTO webhook_endpoints (integrator_id, url, secret) VALUES ($1, $2, $3)
+           ON CONFLICT (integrator_id) DO UPDATE SET url = EXCLUDED.url, secret = EXCLUDED.secret`,
+          [id, url, secret],
+        );
+      },
+      add: async (d) => {
+        await rows(
+          `INSERT INTO webhook_deliveries (id, integrator_id, order_id, type, body, attempts, next_attempt_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [d.id, d.integratorId, d.orderId, d.type, d.body, d.attempts, d.nextAttemptAt],
+        );
+      },
+      // The outer condition is checked again on a row that another caller has just taken.
+      takeDue: async (now, retryAt, limit) =>
+        (
+          await rows(
+            `UPDATE webhook_deliveries
+             SET attempts = attempts + 1, next_attempt_at = ($2::text[])[attempts + 1]
+             WHERE next_attempt_at <= $1 AND id IN (
+               SELECT id FROM (
+                 SELECT id, type, next_attempt_at, row_number() OVER (
+                   PARTITION BY integrator_id, type ORDER BY next_attempt_at, position
+                 ) AS turn
+                 FROM webhook_deliveries WHERE next_attempt_at <= $1
+               ) AS due ORDER BY type = 'order.payment_reminder' DESC, turn, next_attempt_at LIMIT $3
+             ) RETURNING *`,
+            [now, retryAt, limit],
+          )
+        ).map((r) => ({
+          id: r.id,
+          integratorId: r.integrator_id,
+          orderId: r.order_id,
+          type: r.type,
+          body: r.body,
+          attempts: r.attempts,
+          nextAttemptAt: r.next_attempt_at,
+        })),
+      nextAttemptAt: async () =>
+        (await rows('SELECT min(next_attempt_at) AS next FROM webhook_deliveries'))[0]?.next ??
+        undefined,
+      remove: async (id) => {
+        await rows('DELETE FROM webhook_deliveries WHERE id = $1', [id]);
+      },
+    },
     chainEvents: {
       markApplied: async (k) =>
         (

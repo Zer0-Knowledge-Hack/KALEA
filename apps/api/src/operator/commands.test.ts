@@ -14,6 +14,7 @@ import {
   creditBalance,
   linkAccount,
   setCapacity,
+  setWebhook,
 } from './commands.js';
 
 const ACCOUNT = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
@@ -49,6 +50,35 @@ const adapters: [string, () => Promise<Persistence>][] = [
     },
   ],
 ];
+
+describe.each(adapters)('webhook endpoint with %s persistence', (_name, create) => {
+  const resolve = async (host: string) => [host.startsWith('internal') ? '10.0.0.1' : '8.8.8.8'];
+
+  it('sets the endpoint with a new secret each time', async () => {
+    const p = await create();
+    await createIntegrator(p, { id: 'int_acme', name: 'Acme', feeBps: 30 });
+    const input = { integratorId: 'int_acme', url: 'https://acme.example/hook' };
+    const first = await setWebhook(p, input, resolve);
+    expect(await p.webhooks.endpoint('int_acme')).toEqual({ url: input.url, secret: first.secret });
+    const second = await setWebhook(p, input, resolve);
+    expect(second.secret).not.toBe(first.secret);
+    expect(await p.webhooks.endpoint('int_acme')).toEqual({
+      url: input.url,
+      secret: second.secret,
+    });
+  });
+
+  it('refuses an unknown integrator and an address that is not public https', async () => {
+    const p = await create();
+    await createIntegrator(p, { id: 'int_acme', name: 'Acme', feeBps: 30 });
+    const set = (integratorId: string, url: string) =>
+      setWebhook(p, { integratorId, url }, resolve);
+    await expect(set('int_other', 'https://acme.example')).rejects.toThrow('not found');
+    await expect(set('int_acme', 'http://acme.example')).rejects.toThrow('https://');
+    await expect(set('int_acme', 'https://internal.example')).rejects.toThrow('not a public');
+    expect(await p.webhooks.endpoint('int_acme')).toBeUndefined();
+  });
+});
 
 /** What a hosted environment seeds at startup: nothing from the demo catalog. */
 const hosted = {

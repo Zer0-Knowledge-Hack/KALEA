@@ -15,6 +15,7 @@ import type { Actor } from './auth.js';
 import { ApiError } from './errors.js';
 import type { OrderChange } from './persistence/history.js';
 import type { Repositories } from './persistence/port.js';
+import { recordStatusChange } from './webhooks.js';
 
 export const EVENT_TYPES = [
   'escrow_locked',
@@ -147,6 +148,7 @@ export async function applyTransition(
     await repos.ledger.addInsurance(order.id, insuranceUsdc);
   }
   await repos.orders.save(next, change);
+  await recordStatusChange(repos, next, order.status);
   return next;
 }
 

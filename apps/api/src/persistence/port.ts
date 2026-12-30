@@ -86,6 +86,27 @@ export interface OrderTransaction {
   confirmed: boolean;
 }
 
+/** Where an integrator receives its webhooks, and the secret that signs them. */
+export interface WebhookEndpoint {
+  url: string;
+  secret: string;
+}
+
+/** One webhook to deliver. */
+export interface WebhookDelivery {
+  /** The same in every attempt. */
+  id: string;
+  integratorId: string;
+  orderId: string;
+  type: 'order.status_changed' | 'order.payment_reminder';
+  /** The exact text that is signed and sent. */
+  body: string;
+  /** Attempts already started. */
+  attempts: number;
+  /** ISO 8601. Null once there are no attempts left. */
+  nextAttemptAt: string | null;
+}
+
 export interface Seed {
   integrators: readonly Integrator[];
   merchants: readonly Merchant[];
@@ -170,6 +191,21 @@ export interface Repositories {
     rewards(merchantId: string): Promise<RewardEntry[]>;
     addInsurance(orderId: string, amountUsdc: number): Promise<void>;
     insuranceUsdc(): Promise<number>;
+  };
+  webhooks: {
+    endpoint(integratorId: string): Promise<WebhookEndpoint | undefined>;
+    /** Sets the endpoint, or replaces the stored one. */
+    setEndpoint(integratorId: string, endpoint: WebhookEndpoint): Promise<void>;
+    add(delivery: WebhookDelivery): Promise<void>;
+    /**
+     * Starts an attempt of up to `limit` deliveries due at `now`: reminders first, because they expire, and one
+     * integrator after the other, so that none holds back the rest. The next attempt of each becomes `retryAt[attempts]`, or null after the last one, so two callers
+     * never take the same attempt. Returns them as they are stored afterwards.
+     */
+    takeDue(now: string, retryAt: readonly string[], limit: number): Promise<WebhookDelivery[]>;
+    /** When the next attempt is due, if there is one. */
+    nextAttemptAt(): Promise<string | undefined>;
+    remove(id: string): Promise<void>;
   };
   chainEvents: {
     /** Records the key; false when it was already applied. */
