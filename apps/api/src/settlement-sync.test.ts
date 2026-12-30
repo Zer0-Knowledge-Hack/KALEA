@@ -44,6 +44,7 @@ describe('settlement sync', () => {
       chain: CHAIN,
       poll,
       getEscrow: async () => null,
+      getDeferredPayments: async () => [],
       findEscrow: async () => null,
     };
     return { checked, sync: createSettlementSync(persistence, CHAIN, () => reader) };

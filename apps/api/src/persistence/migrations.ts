@@ -112,6 +112,20 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE TRIGGER order_history_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON order_history
      FOR EACH STATEMENT EXECUTE FUNCTION order_history_is_append_only()`,
   ],
+  [
+    // Reward and insurance parts of a release that the escrow owes until a retry pays them.
+    `CREATE TABLE deferred_payouts (
+      position serial,
+      order_id text NOT NULL,
+      kind text NOT NULL,
+      merchant_id text NOT NULL,
+      amount_usdc numeric(20,7) NOT NULL,
+      deferred_at text NOT NULL,
+      paid_at text,
+      PRIMARY KEY (order_id, kind)
+    )`,
+    `CREATE INDEX deferred_payouts_pending ON deferred_payouts (merchant_id, kind) WHERE paid_at IS NULL`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */

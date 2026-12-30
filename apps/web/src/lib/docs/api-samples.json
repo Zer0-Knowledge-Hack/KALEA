@@ -383,7 +383,8 @@
         }
       ],
       "lockedUsdc": 2.7233115,
-      "unlockedUsdc": 0
+      "unlockedUsdc": 0,
+      "pendingUsdc": 0
     }
   },
   "listOrders": {

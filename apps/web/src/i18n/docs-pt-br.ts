@@ -179,7 +179,7 @@ export const docsPtBr: DocsDictionary = {
     merchantRewards: {
       summary: 'Listar as recompensas do merchant',
       purpose:
-        'Entradas de recompensa criadas quando as ordens são liberadas, cada uma bloqueada por 7 dias, com os totais bloqueado e desbloqueado. Ainda não há endpoint de saque.',
+        'Entradas de recompensa creditadas na liberação ou, para um pagamento diferido, quando sua nova tentativa o paga; cada bloqueio dura 7 dias e começa nesse crédito. Devolve as entradas e os totais bloqueado, desbloqueado e pendente. Recompensas pendentes são pagamentos diferidos que o escrow ainda deve. Ainda não há endpoint de saque.',
     },
   },
   errors: {
@@ -405,7 +405,7 @@ export const docsPtBr: DocsDictionary = {
         ],
         after: [
           'Na liberação, o escrow divide os fundos de forma atômica: o destinatário, o cofre de recompensas do merchant e o fundo de seguro. Sua tarifa nunca sai do escrow.',
-          'Hoje a API reproduz essa contabilidade em memória quando uma ordem é liberada: debita sua tarifa, adiciona uma entrada de recompensa que é desbloqueada sete dias depois e soma o valor do seguro a um contador.',
+          'Hoje a API reproduz essa contabilidade em memória quando uma ordem é liberada: debita sua tarifa, adiciona uma entrada de recompensa que é desbloqueada sete dias depois e soma o valor do seguro a um contador. Se o escrow não conseguiu pagar o cofre de recompensas ou o fundo de seguro, essa parte fica pendente no livro; quando sua nova tentativa a paga, a recompensa é creditada com um bloqueio de sete dias começando nesse pagamento, ou o contador do seguro é creditado uma única vez.',
         ],
       },
       rails: {

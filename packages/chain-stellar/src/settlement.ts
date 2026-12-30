@@ -13,8 +13,10 @@ import {
 } from '@stellar/stellar-sdk';
 import type {
   CursorStore,
+  DeferredPayment,
   EscrowRef,
   EscrowState,
+  PayoutKind,
   SettlementEvent,
   SettlementPort,
 } from '@kalea/settlement';
@@ -30,7 +32,7 @@ import { pollEscrowEvents, watchEscrowEvents } from './watch';
 /** The part of `SettlementPort` that reads the chain, for services that never build a transaction. */
 export type SettlementReader = Pick<
   SettlementPort,
-  'chain' | 'canReceive' | 'getEscrow' | 'findEscrow' | 'poll' | 'watch'
+  'chain' | 'canReceive' | 'getEscrow' | 'getDeferredPayments' | 'findEscrow' | 'poll' | 'watch'
 >;
 
 export interface StellarSettlementReaderConfig {
@@ -63,18 +65,40 @@ const STATUS: Readonly<Record<string, EscrowStatus>> = {
   Expired: 'expired',
 };
 
-/** The contract's `Status`, a unit enum: `['EscrowLocked']` once decoded. */
+const PAYOUT_KIND: Readonly<Record<string, PayoutKind>> = {
+  Reward: 'reward',
+  Insurance: 'insurance',
+};
+
+/** The contract's unit enum: `['EscrowLocked']` once decoded. */
+function unitEnumOf(value: unknown): string {
+  return Array.isArray(value) ? String(value[0]) : String(value);
+}
+
 function statusOf(value: unknown): EscrowStatus {
-  const name = Array.isArray(value) ? String(value[0]) : '';
+  const name = unitEnumOf(value);
   if (!Object.hasOwn(STATUS, name)) throw new Error(`Unknown escrow status: ${name}`);
   return STATUS[name]!;
 }
 
+function payoutKindOf(value: unknown): PayoutKind {
+  const name = unitEnumOf(value);
+  if (!Object.hasOwn(PAYOUT_KIND, name)) throw new Error(`Unknown payout kind: ${name}`);
+  return PAYOUT_KIND[name]!;
+}
+
+type DecodedEscrowEvent =
+  | { id: bigint; status: EscrowStatus }
+  | {
+      id: bigint;
+      payout: { outcome: 'deferred' | 'paid'; kind: PayoutKind; recipient: string; amount: bigint };
+    };
+
 /**
- * The escrow and status an event names, or null for events that change no order. `resolved` is one of those:
- * the contract also emits the `released` or `refunded` event of that resolution.
+ * The escrow and status or payout event names, or null for events that change no order. `resolved` is one of
+ * those: the contract also emits the `released` or `refunded` event of that resolution.
  */
-function transitionOf(event: rpc.Api.EventResponse): { id: bigint; status: EscrowStatus } | null {
+function eventOf(event: rpc.Api.EventResponse): DecodedEscrowEvent | null {
   const [name, id] = event.topic.map((topic) => scValToNative(topic));
   switch (name) {
     case 'locked':
@@ -85,6 +109,19 @@ function transitionOf(event: rpc.Api.EventResponse): { id: bigint; status: Escro
       return { id, status: name };
     case 'refunded':
       return { id, status: statusOf(scValToNative(event.value).status) };
+    case 'payout_deferred':
+    case 'payout_retried': {
+      const value = scValToNative(event.value);
+      return {
+        id,
+        payout: {
+          outcome: name === 'payout_deferred' ? 'deferred' : 'paid',
+          kind: payoutKindOf(value.kind),
+          recipient: value.recipient,
+          amount: value.amount,
+        },
+      };
+    }
     default:
       return null;
   }
@@ -209,17 +246,27 @@ export function openEscrow(config: StellarSettlementReaderConfig) {
   }
 
   async function decode(event: rpc.Api.EventResponse): Promise<SettlementEvent | null> {
-    const transition = transitionOf(event);
-    if (!transition) return null;
-    const externalRef = await referenceOf(transition.id, event);
-    return {
+    const decoded = eventOf(event);
+    if (!decoded) return null;
+    const externalRef = await referenceOf(decoded.id, event);
+    const base = {
       txHash: event.txHash,
       // Event ids are `<position of the operation>-<index>`, and a contract transaction has one operation.
       eventIndex: Number(event.id.split('-')[1]),
-      escrow: refOf(transition.id),
+      escrow: refOf(decoded.id),
       externalRef,
-      status: transition.status,
+      status: 'released' as const,
       at: new Date(event.ledgerClosedAt).toISOString(),
+    };
+    if (!('payout' in decoded)) return { ...base, status: decoded.status };
+    return {
+      ...base,
+      payout: {
+        outcome: decoded.payout.outcome,
+        kind: decoded.payout.kind,
+        recipient: formatAccountRef(chain, decoded.payout.recipient),
+        amount: { units: decoded.payout.amount, decimals },
+      },
     };
   }
 
@@ -245,6 +292,27 @@ export function openEscrow(config: StellarSettlementReaderConfig) {
       return (flags & AUTHORIZED) !== 0 && limit - balance - buying >= amount.units;
     },
     getEscrow: async (ref) => read(idOf(ref)),
+    async getDeferredPayments(ref): Promise<DeferredPayment[]> {
+      const id = idOf(ref);
+      const found: DeferredPayment[] = [];
+      for (const [variant, kind] of [
+        ['Reward', 'reward'],
+        ['Insurance', 'insurance'],
+      ] as const) {
+        const value = await query(
+          'get_deferred_payment',
+          nativeToScVal(id, { type: 'u64' }),
+          xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(variant)]),
+        );
+        if (value === null || value === undefined) continue;
+        found.push({
+          kind,
+          recipient: formatAccountRef(chain, value.recipient),
+          amount: { units: value.amount, decimals },
+        });
+      }
+      return found;
+    },
     async findEscrow(depositor, externalRef) {
       const address = addressOf(chain, depositor);
       const reference = hash32(externalRef);

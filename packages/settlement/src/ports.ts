@@ -66,6 +66,23 @@ export interface EscrowState {
   confirmationTimeoutSecs: number;
 }
 
+export type PayoutKind = 'reward' | 'insurance';
+
+/** A release reward or insurance payment that the escrow still owes to its pinned address. */
+export interface DeferredPayment {
+  kind: PayoutKind;
+  recipient: AccountRef;
+  amount: BaseAmount;
+}
+
+/** A deferred payout was recorded at release, or later paid by a retry. */
+export interface PayoutEvent {
+  outcome: 'deferred' | 'paid';
+  kind: PayoutKind;
+  recipient: AccountRef;
+  amount: BaseAmount;
+}
+
 export interface SettlementEvent {
   /** `(escrow.chain, txHash, eventIndex)` identifies the event for idempotency. */
   txHash: string;
@@ -74,6 +91,8 @@ export interface SettlementEvent {
   externalRef: string;
   /** The status the order reaches; apply it only through `canTransition()`. */
   status: Exclude<OrderStatus, 'created'>;
+  /** Present when the event reports a deferred payout or its retry. It does not announce a status change. */
+  payout?: PayoutEvent;
   /** ISO 8601 time at which the network recorded it. */
   at: string;
 }
@@ -110,6 +129,8 @@ export interface SettlementPort {
    */
   canReceive(account: AccountRef, amount: BaseAmount): Promise<boolean>;
   getEscrow(ref: EscrowRef): Promise<EscrowState | null>;
+  /** Deferred reward or insurance payments still unpaid for an escrow. */
+  getDeferredPayments(ref: EscrowRef): Promise<DeferredPayment[]>;
   /** The escrow this depositor locked with this 32-byte reference (hex), or null. */
   findEscrow(depositor: AccountRef, externalRef: string): Promise<EscrowState | null>;
   /**

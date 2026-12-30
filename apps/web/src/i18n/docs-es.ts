@@ -179,7 +179,7 @@ export const docsEs: DocsDictionary = {
     merchantRewards: {
       summary: 'Listar las recompensas del merchant',
       purpose:
-        'Entradas de recompensa creadas al liberar órdenes, cada una bloqueada 7 días, con los totales bloqueado y desbloqueado. Todavía no hay endpoint de retiro.',
+        'Entradas de recompensa acreditadas al liberar o, si el pago quedó diferido, cuando su reintento lo paga; cada bloqueo dura 7 días y empieza con ese crédito. Devuelve las entradas y los totales bloqueado, desbloqueado y pendiente. Las recompensas pendientes son pagos diferidos que el escrow aún debe. Todavía no hay endpoint de retiro.',
     },
   },
   errors: {
@@ -404,7 +404,7 @@ export const docsEs: DocsDictionary = {
         ],
         after: [
           'Al liberar, el escrow divide los fondos de forma atómica: el destinatario, la bóveda de recompensas del merchant y el fondo de seguro. Tu comisión nunca sale del escrow.',
-          'Hoy la API reproduce esa contabilidad en memoria al liberar una orden: debita tu comisión, agrega una entrada de recompensa que se desbloquea siete días después y suma el monto del seguro a un contador.',
+          'Hoy la API reproduce esa contabilidad en memoria al liberar una orden: debita tu comisión, agrega una entrada de recompensa que se desbloquea siete días después y suma el monto del seguro a un contador. Si el escrow no pudo pagar la bóveda de recompensas o el fondo de seguro, esa parte queda pendiente en el libro; cuando su reintento la paga, la recompensa se acredita con un bloqueo de siete días desde ese pago, o el contador del seguro se acredita una sola vez.',
         ],
       },
       rails: {

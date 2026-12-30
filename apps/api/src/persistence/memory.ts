@@ -12,6 +12,7 @@ import type {
   Repositories,
   RewardEntry,
   Seed,
+  StoredDeferredPayout,
   StoredQuote,
 } from './port.js';
 
@@ -31,6 +32,7 @@ const emptyState = () => ({
   fees: [] as FeeEntry[],
   rewards: [] as RewardEntry[],
   insurance: new Map<string, number>(),
+  deferredPayouts: [] as StoredDeferredPayout[],
   appliedEvents: new Set<string>(),
   cursors: new Map<string, string>(),
 });
@@ -171,6 +173,42 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
       rewards: async (id) => copy(read().rewards.filter((r) => r.merchantId === id)),
       addInsurance: async (orderId, amountUsdc) => put((s) => s.insurance, orderId, amountUsdc),
       insuranceUsdc: async () => sum([...read().insurance.values()]),
+      addDeferredPayout: async (entry) =>
+        write((state) => {
+          if (
+            state.deferredPayouts.some((d) => d.orderId === entry.orderId && d.kind === entry.kind)
+          )
+            return;
+          if (entry.kind === 'reward')
+            state.rewards = state.rewards.filter((r) => r.orderId !== entry.orderId);
+          else state.insurance.delete(entry.orderId);
+          state.deferredPayouts.push(copy({ ...entry, paidAt: null }));
+        }),
+      markDeferredPayoutPaid: async (orderId, kind, paidAt) => {
+        const pending = read().deferredPayouts.some(
+          (d) => d.orderId === orderId && d.kind === kind && d.paidAt === null,
+        );
+        if (!pending) return false;
+        write((state) => {
+          const record = state.deferredPayouts.find(
+            (d) => d.orderId === orderId && d.kind === kind && d.paidAt === null,
+          );
+          if (record) record.paidAt = paidAt;
+        });
+        return true;
+      },
+      deferredPayouts: async (orderId) =>
+        copy(read().deferredPayouts.filter((d) => d.orderId === orderId)),
+      pendingDeferredPayouts: async () =>
+        copy(read().deferredPayouts.filter((d) => d.paidAt === null)),
+      pendingRewardUsdc: async (merchantId) =>
+        sum(
+          read()
+            .deferredPayouts.filter(
+              (d) => d.merchantId === merchantId && d.kind === 'reward' && d.paidAt === null,
+            )
+            .map((d) => d.amountUsdc),
+        ),
     },
     chainEvents: {
       markApplied: async (key) => {

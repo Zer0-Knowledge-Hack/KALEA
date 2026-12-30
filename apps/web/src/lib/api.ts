@@ -75,6 +75,8 @@ export interface MerchantRewards {
   rewards: RewardEntry[];
   lockedUsdc: number;
   unlockedUsdc: number;
+  /** Deferred rewards still owed by an escrow, not yet locked or unlocked. */
+  pendingUsdc: number;
 }
 
 export interface MerchantSession {

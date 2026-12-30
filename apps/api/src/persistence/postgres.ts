@@ -239,6 +239,57 @@ function repositoriesOf(sql: Sql): Repositories {
       },
       insuranceUsdc: () =>
         total('SELECT COALESCE(SUM(amount_usdc), 0) AS total FROM insurance_contributions'),
+      addDeferredPayout: async (e) => {
+        const inserted = await rows(
+          `INSERT INTO deferred_payouts (order_id, kind, merchant_id, amount_usdc, deferred_at)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (order_id, kind) DO NOTHING
+           RETURNING order_id`,
+          [e.orderId, e.kind, e.merchantId, e.amountUsdc, e.deferredAt],
+        );
+        if (inserted.length === 0) return;
+        if (e.kind === 'reward') await rows('DELETE FROM rewards WHERE order_id = $1', [e.orderId]);
+        else await rows('DELETE FROM insurance_contributions WHERE order_id = $1', [e.orderId]);
+      },
+      markDeferredPayoutPaid: async (orderId, kind, paidAt) =>
+        (
+          await rows(
+            `UPDATE deferred_payouts SET paid_at = $3
+             WHERE order_id = $1 AND kind = $2 AND paid_at IS NULL
+             RETURNING order_id`,
+            [orderId, kind, paidAt],
+          )
+        ).length === 1,
+      deferredPayouts: async (orderId) =>
+        (
+          await rows('SELECT * FROM deferred_payouts WHERE order_id = $1 ORDER BY position', [
+            orderId,
+          ])
+        ).map((r) => ({
+          orderId: r.order_id,
+          merchantId: r.merchant_id,
+          kind: r.kind,
+          amountUsdc: Number(r.amount_usdc),
+          deferredAt: r.deferred_at,
+          paidAt: r.paid_at,
+        })),
+      pendingDeferredPayouts: async () =>
+        (await rows('SELECT * FROM deferred_payouts WHERE paid_at IS NULL ORDER BY position')).map(
+          (r) => ({
+            orderId: r.order_id,
+            merchantId: r.merchant_id,
+            kind: r.kind,
+            amountUsdc: Number(r.amount_usdc),
+            deferredAt: r.deferred_at,
+            paidAt: r.paid_at,
+          }),
+        ),
+      pendingRewardUsdc: (merchantId) =>
+        total(
+          `SELECT COALESCE(SUM(amount_usdc), 0) AS total FROM deferred_payouts
+           WHERE merchant_id = $1 AND kind = 'reward' AND paid_at IS NULL`,
+          [merchantId],
+        ),
     },
     chainEvents: {
       markApplied: async (k) =>

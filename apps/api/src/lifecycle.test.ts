@@ -7,7 +7,9 @@ import {
 import { createChainRegistry, type WalletAuthPort } from '@kalea/settlement';
 import { formatAccountRef, type ChainId } from '@kalea/shared';
 import { SignJWT, decodeJwt } from 'jose';
+import { seedOf } from './app';
 import { env } from './env';
+import { createMemoryPersistence } from './persistence/memory.js';
 import { KEYS, T0, buyBo, sellBo, setup } from './test-helpers';
 
 const SOLANA_DEVNET: ChainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
@@ -238,12 +240,42 @@ describe('buy lifecycle simulation', () => {
         unlockAt: new Date(T0 + 7 * DAY).toISOString(),
       }),
     ]);
-    expect(vault).toMatchObject({ lockedUsdc: 1.5, unlockedUsdc: 0 });
+    expect(vault).toMatchObject({ lockedUsdc: 1.5, unlockedUsdc: 0, pendingUsdc: 0 });
     clock.now = T0 + 7 * DAY;
     expect(await (await call('/v1/merchants/me/rewards', { token })).json()).toMatchObject({
       lockedUsdc: 0,
       unlockedUsdc: 1.5,
     });
+  });
+
+  it('shows a deferred reward separately as pending, not locked or unlocked', async () => {
+    const persistence = createMemoryPersistence();
+    const ctx = setup({ persistence });
+    await persistence.seed(
+      seedOf({
+        integratorKeys: [],
+        merchantAccounts: [{ merchantId: 'mer_andes', account: ctx.merchantKp.publicKey }],
+      }),
+    );
+    const { token } = await (await ctx.merchantLogin()).json();
+    await persistence.ledger.addDeferredPayout({
+      orderId: 'ord_pending',
+      merchantId: 'mer_andes',
+      kind: 'reward',
+      amountUsdc: 1.5,
+      deferredAt: new Date(T0).toISOString(),
+    });
+    await persistence.ledger.addReward({
+      merchantId: 'mer_andes',
+      orderId: 'ord_credited',
+      amountUsdc: 2,
+      releasedAt: new Date(T0).toISOString(),
+      unlockAt: new Date(T0 + 7 * DAY).toISOString(),
+    });
+    const vault = await (await ctx.call('/v1/merchants/me/rewards', { token })).json();
+    expect(vault).toMatchObject({ lockedUsdc: 2, unlockedUsdc: 0, pendingUsdc: 1.5 });
+    expect(vault.rewards).toHaveLength(1);
+    expect(vault.rewards[0].orderId).toBe('ord_credited');
   });
 
   it('reserves the fee of open orders without debiting it', async () => {

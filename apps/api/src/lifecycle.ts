@@ -122,6 +122,7 @@ export async function applyTransition(
   const next: Order = { ...order, ...lock, status: to, updatedAt: at };
   if (to === 'released') {
     const { integratorFeeUsdc, merchantRewardUsdc, insuranceUsdc } = order.breakdown;
+    const deferred = await repos.ledger.deferredPayouts(order.id);
     const integrator = (await repos.integrators.get(order.integratorId))!;
     await repos.integrators.setBalance(
       integrator.id,
@@ -133,14 +134,16 @@ export async function applyTransition(
       amountUsdc: integratorFeeUsdc,
       at,
     });
-    await repos.ledger.addReward({
-      merchantId: order.merchantId,
-      orderId: order.id,
-      amountUsdc: merchantRewardUsdc,
-      releasedAt: at,
-      unlockAt: new Date(now + REWARD_LOCK_MS).toISOString(),
-    });
-    await repos.ledger.addInsurance(order.id, insuranceUsdc);
+    if (!deferred.some((d) => d.kind === 'reward'))
+      await repos.ledger.addReward({
+        merchantId: order.merchantId,
+        orderId: order.id,
+        amountUsdc: merchantRewardUsdc,
+        releasedAt: at,
+        unlockAt: new Date(now + REWARD_LOCK_MS).toISOString(),
+      });
+    if (!deferred.some((d) => d.kind === 'insurance'))
+      await repos.ledger.addInsurance(order.id, insuranceUsdc);
   }
   await repos.orders.save(next, change);
   return next;

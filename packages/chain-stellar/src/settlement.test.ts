@@ -1,4 +1,4 @@
-import { Asset, Keypair, xdr } from '@stellar/stellar-sdk';
+import { Asset, Keypair, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import type { CursorStore, SettlementEvent } from '@kalea/settlement';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventHistoryGapError, createStellarSettlementReader } from './index';
@@ -38,6 +38,36 @@ const trustline = (fields: { balance?: bigint; limit?: bigint; flags?: number; b
             ),
     }),
   ).toXDR('base64');
+
+const rawAddress = (account: string) => account.split(':')[2]!;
+const deferredValue = (fields: {
+  kind: 'Reward' | 'Insurance';
+  recipient: string;
+  amount: bigint;
+  orderId?: bigint;
+}) =>
+  xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('kind'),
+      val: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(fields.kind)]),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('recipient'),
+      val: nativeToScVal(rawAddress(fields.recipient), { type: 'address' }),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('amount'),
+      val: nativeToScVal(fields.amount, { type: 'i128' }),
+    }),
+    ...(fields.orderId === undefined
+      ? []
+      : [
+          new xdr.ScMapEntry({
+            key: xdr.ScVal.scvSymbol('order_id'),
+            val: nativeToScVal(fields.orderId, { type: 'u64' }),
+          }),
+        ]),
+  ]).toXDR('base64');
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -156,6 +186,32 @@ describe('getEscrow', () => {
   it('returns null for an escrow that does not exist', async () => {
     const { port } = await reader();
     expect(await port.getEscrow(ref(6))).toBeNull();
+  });
+
+  it('reads the deferred reward and insurance payments still owed by an escrow', async () => {
+    const { port, state } = await reader();
+    expect(await port.getDeferredPayments(ref(0))).toEqual([]);
+    state.deferredPayments['0:Reward'] = deferredValue({
+      orderId: 0n,
+      kind: 'Reward',
+      recipient: MERCHANT,
+      amount: 450_000n,
+    });
+    state.deferredPayments['0:Insurance'] = deferredValue({
+      orderId: 0n,
+      kind: 'Insurance',
+      recipient: USER,
+      amount: 30_000n,
+    });
+    expect(await port.getDeferredPayments(ref(0))).toEqual([
+      { kind: 'reward', recipient: MERCHANT, amount: { units: 450_000n, decimals: 7 } },
+      { kind: 'insurance', recipient: USER, amount: { units: 30_000n, decimals: 7 } },
+    ]);
+    await expect(port.getDeferredPayments({ chain: CHAIN, escrowId: 'bad:0' })).rejects.toThrow(
+      TypeError,
+    );
+    state.failNext = 1;
+    await expect(port.getDeferredPayments(ref(0))).rejects.toThrow();
   });
 
   it('fails, instead of answering null, when the RPC fails', async () => {
@@ -501,5 +557,74 @@ describe('watch', () => {
     expect(events).toEqual([]);
     state.orders = recorded.orders;
     await vi.waitFor(() => expect(events).toHaveLength(TOTAL - 1));
+  });
+
+  it('decodes deferred payout and retry events, adding no status of their own', async () => {
+    const last = recorded.events.at(-1)!;
+    const ledger = last.ledger + 1;
+    const prefix = String(BigInt(ledger) << 32n).padStart(19, '0');
+    const rawEvent = (
+      index: number,
+      name: 'payout_deferred' | 'payout_retried',
+      kind: 'Reward' | 'Insurance',
+      recipient: string,
+      amount: bigint,
+    ) => ({
+      type: 'contract',
+      ledger,
+      ledgerClosedAt: '2026-12-25T18:00:00Z',
+      contractId: recorded.contractId,
+      id: `${prefix}-${String(index).padStart(10, '0')}`,
+      operationIndex: 0,
+      transactionIndex: 0,
+      txHash: `${name}-${index}`.padEnd(64, '0'),
+      topic: [
+        xdr.ScVal.scvSymbol(name).toXDR('base64'),
+        nativeToScVal(0n, { type: 'u64' }).toXDR('base64'),
+      ],
+      value: deferredValue({ kind, recipient, amount }),
+    });
+    const { port, state } = await reader({
+      cursor: memoryCursor(last.id),
+    });
+    state.events = [
+      rawEvent(0, 'payout_deferred', 'Reward', MERCHANT, 450_000n),
+      rawEvent(1, 'payout_retried', 'Reward', MERCHANT, 450_000n),
+      rawEvent(2, 'payout_deferred', 'Insurance', USER, 30_000n),
+    ];
+    const events: SettlementEvent[] = [];
+    await port.poll(async (event) => void events.push(event));
+    expect(events).toEqual([
+      expect.objectContaining({
+        txHash: 'payout_deferred-0'.padEnd(64, '0'),
+        eventIndex: 0,
+        escrow: ref(0),
+        status: 'released',
+        payout: {
+          outcome: 'deferred',
+          kind: 'reward',
+          recipient: MERCHANT,
+          amount: { units: 450_000n, decimals: 7 },
+        },
+      }),
+      expect.objectContaining({
+        eventIndex: 1,
+        payout: {
+          outcome: 'paid',
+          kind: 'reward',
+          recipient: MERCHANT,
+          amount: { units: 450_000n, decimals: 7 },
+        },
+      }),
+      expect.objectContaining({
+        eventIndex: 2,
+        payout: {
+          outcome: 'deferred',
+          kind: 'insurance',
+          recipient: USER,
+          amount: { units: 30_000n, decimals: 7 },
+        },
+      }),
+    ]);
   });
 });

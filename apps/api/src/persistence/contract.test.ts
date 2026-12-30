@@ -271,6 +271,62 @@ describe.each(adapters)('%s persistence', (name, create) => {
     expect(await p.quotes.get('live')).toBeDefined();
   });
 
+  it('stores deferred payouts, moves credited parts back to pending, and marks them paid once', async () => {
+    const p = await seeded();
+    await p.ledger.addReward({
+      merchantId: 'mer_andes',
+      orderId: 'a',
+      amountUsdc: 1.5,
+      releasedAt: 't1',
+      unlockAt: 't2',
+    });
+    await p.ledger.addInsurance('b', 0.1);
+    await p.ledger.addDeferredPayout({
+      orderId: 'a',
+      merchantId: 'mer_andes',
+      kind: 'reward',
+      amountUsdc: 1.5,
+      deferredAt: 't1',
+    });
+    await p.ledger.addDeferredPayout({
+      orderId: 'a',
+      merchantId: 'mer_andes',
+      kind: 'reward',
+      amountUsdc: 1.5,
+      deferredAt: 't1',
+    });
+    expect(await p.ledger.rewards('mer_andes')).toEqual([]);
+    expect(await p.ledger.pendingRewardUsdc('mer_andes')).toBe(1.5);
+    expect(await p.ledger.pendingDeferredPayouts()).toEqual([
+      {
+        orderId: 'a',
+        merchantId: 'mer_andes',
+        kind: 'reward',
+        amountUsdc: 1.5,
+        deferredAt: 't1',
+        paidAt: null,
+      },
+    ]);
+    expect(await p.ledger.markDeferredPayoutPaid('a', 'reward', 't2')).toBe(true);
+    expect(await p.ledger.markDeferredPayoutPaid('a', 'reward', 't3')).toBe(false);
+    expect(await p.ledger.pendingRewardUsdc('mer_andes')).toBe(0);
+    expect(await p.ledger.pendingDeferredPayouts()).toEqual([]);
+    expect(await p.ledger.deferredPayouts('a')).toEqual([
+      expect.objectContaining({ kind: 'reward', paidAt: 't2' }),
+    ]);
+
+    await p.ledger.addDeferredPayout({
+      orderId: 'b',
+      merchantId: 'mer_andes',
+      kind: 'insurance',
+      amountUsdc: 0.1,
+      deferredAt: 't1',
+    });
+    expect(await p.ledger.insuranceUsdc()).toBe(0);
+    await p.ledger.addInsurance('b', 0.1);
+    expect(await p.ledger.insuranceUsdc()).toBe(0.1);
+  });
+
   it('applies an event key once and keeps one cursor per chain', async () => {
     const p = await seeded();
     const key = { chain: 'stellar:testnet', txHash: 'h', eventIndex: 0 } as const;

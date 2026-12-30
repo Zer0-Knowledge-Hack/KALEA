@@ -30,6 +30,23 @@ export interface RewardEntry {
   unlockAt: string;
 }
 
+export type DeferredPayoutKind = 'reward' | 'insurance';
+
+/** A deferred reward or insurance contribution, not yet credited to its ledger. */
+export interface DeferredPayoutEntry {
+  orderId: string;
+  merchantId: string;
+  kind: DeferredPayoutKind;
+  amountUsdc: number;
+  /** ISO 8601. When the release deferred the payment. */
+  deferredAt: string;
+}
+
+export interface StoredDeferredPayout extends DeferredPayoutEntry {
+  /** ISO 8601. Null while the escrow still owes it. */
+  paidAt: string | null;
+}
+
 /** Test USDC an operator added to an integrator's prefunded balance. */
 export interface CreditEntry {
   integratorId: string;
@@ -143,6 +160,23 @@ export interface Repositories {
     rewards(merchantId: string): Promise<RewardEntry[]>;
     addInsurance(orderId: string, amountUsdc: number): Promise<void>;
     insuranceUsdc(): Promise<number>;
+    /**
+     * Stores a deferred payout as pending. Idempotent per order and kind; if that part was already credited, moves
+     * it back to pending.
+     */
+    addDeferredPayout(entry: DeferredPayoutEntry): Promise<void>;
+    /** Marks a pending deferred payout paid; false when it is unknown or already paid. */
+    markDeferredPayoutPaid(
+      orderId: string,
+      kind: DeferredPayoutKind,
+      paidAt: string,
+    ): Promise<boolean>;
+    /** Every deferred payout of an order, pending and paid, oldest first. */
+    deferredPayouts(orderId: string): Promise<StoredDeferredPayout[]>;
+    /** Every deferred payout still pending, oldest first. */
+    pendingDeferredPayouts(): Promise<StoredDeferredPayout[]>;
+    /** Pending deferred rewards of a merchant. */
+    pendingRewardUsdc(merchantId: string): Promise<number>;
   };
   chainEvents: {
     /** Records the key; false when it was already applied. */
