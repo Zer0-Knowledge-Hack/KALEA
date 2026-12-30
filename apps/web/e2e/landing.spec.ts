@@ -39,26 +39,32 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
 
   // Answers the public demo quote as the API does, with the given reference rate source.
   // fiatCurrency is BOB because Bolivia is the widget's default corridor.
-  const mockDemoQuote = (rateSource: 'coingecko' | 'yadio' | 'demo') => async (route: Route) => {
-    const input = route.request().postDataJSON();
-    await route.fulfill({
-      json: {
-        demo: true,
-        quote: {
-          side: input.side,
-          country: input.country,
-          fiatCurrency: 'BOB',
-          rail: input.rail,
-          rate: 9.79,
-          fiatAmount: 1000,
-          usdcAmount: 102.14,
-          expiresAt: new Date(Date.now() + 300_000).toISOString(),
-          rateSource,
-          rateAsOf: new Date().toISOString(),
+  const mockDemoQuote =
+    (
+      rateSource: 'reflector' | 'coingecko' | 'yadio' | 'demo',
+      extra: Record<string, unknown> = {},
+    ) =>
+    async (route: Route) => {
+      const input = route.request().postDataJSON();
+      await route.fulfill({
+        json: {
+          demo: true,
+          quote: {
+            side: input.side,
+            country: input.country,
+            fiatCurrency: 'BOB',
+            rail: input.rail,
+            rate: 9.79,
+            fiatAmount: 1000,
+            usdcAmount: 102.14,
+            expiresAt: new Date(Date.now() + 300_000).toISOString(),
+            rateSource,
+            rateAsOf: new Date().toISOString(),
+            ...extra,
+          },
         },
-      },
-    });
-  };
+      });
+    };
 
   test('credits CoinGecko next to a live reference rate', async ({ page }) => {
     await page.route('**/v1/demo/quote', mockDemoQuote('coingecko'));
@@ -83,6 +89,41 @@ test.describe('Kalea Landing Page & Quote Demo', () => {
       'https://yadio.io',
     );
   });
+
+  for (const { path, sourceText, checkedText } of [
+    {
+      path: '/',
+      sourceText: 'Reference from the Reflector Stellar oracles',
+      checkedText: 'checked by',
+    },
+    {
+      path: '/es/',
+      sourceText: 'Referencia de los oráculos de Reflector en Stellar',
+      checkedText: 'verificada por',
+    },
+    {
+      path: '/pt-br/',
+      sourceText: 'Referência dos oráculos do Reflector na Stellar',
+      checkedText: 'verificada por',
+    },
+  ])
+    test(`credits Reflector and Yadio when Yadio checks the rate (${path})`, async ({ page }) => {
+      await page.route('**/v1/demo/quote', mockDemoQuote('reflector', { rateCheckedBy: 'yadio' }));
+      await page.goto(path);
+      await page.locator('#quote').scrollIntoViewIfNeeded();
+
+      const source = page.getByTestId('quote-rate-source');
+      await expect(source).toContainText(sourceText);
+      await expect(source).toContainText(checkedText);
+      await expect(source.getByRole('link', { name: 'reflector.network' })).toHaveAttribute(
+        'href',
+        'https://reflector.network',
+      );
+      await expect(source.getByRole('link', { name: 'yadio.io' })).toHaveAttribute(
+        'href',
+        'https://yadio.io',
+      );
+    });
 
   test('labels a demo reference rate as demo', async ({ page }) => {
     await page.route('**/v1/demo/quote', mockDemoQuote('demo'));
