@@ -1,5 +1,50 @@
 # Testnet deployments
 
+## Reward vault and insurance fund rehearsal (2026-12-29, withdrawal pending)
+
+A separate rehearsal deployment from commit `0cf0b57` (soroban-sdk 30.1.0, stellar-cli 30.1.0). The pilot
+deployment below stays current until the team cuts over. The rehearsal admin and arbiter are throwaway test keys.
+
+| Wasm | SHA-256 | Upload / deploy |
+|---|---|---|
+| `kalea-insurance-fund.wasm` | `7ee246e4f57f360f9a43b9ee558459e5098c8fb878f509e3e8ba8c41a085d331` | [upload](https://stellar.expert/explorer/testnet/tx/a76ebffbb12159141e73fd6bc9a5f4e0d395b9255f56a42447c394de32108ea7) · [deploy](https://stellar.expert/explorer/testnet/tx/be5a78229ebed5327ec27b4e81a2c4d94a6ddadf0790efd2fe58048cd07c7dbc) |
+| `kalea-reward-vault.wasm` | `be89cbc32540974634f273deac1ba0686c3c6121e23ccd7dfa8223131ab993d5` | [upload](https://stellar.expert/explorer/testnet/tx/72dafce7f491008025db70a6251fc8ed344e1fa8d9fd449221824927cb1c9ad4) · [deploy](https://stellar.expert/explorer/testnet/tx/525fa1a8141519c4269aeec39c6fde68a0d11b3b18f31990b3b196ae5770ec6c) |
+| `kalea-escrow.wasm` | `3544b5e3c41f81dcc46c4c87f67c348e8b0463ceef4e5358dbbe12c8801b4d73` | [upload](https://stellar.expert/explorer/testnet/tx/5484484e63cc1469760c5aac496c94bc6f6553d28890be30328322ee45ab3e58) · [deploy](https://stellar.expert/explorer/testnet/tx/e3014d3425697416431edfaec3984c407120e5dc2f247f94c400429beceb462e) |
+
+| Piece | Address |
+|---|---|
+| Escrow | [CDZNNK6MWLY46P46IZ6DL3XHPYEWBMXJYBWZI6MD7ZRL2K5SXHUNQYQQ](https://stellar.expert/explorer/testnet/contract/CDZNNK6MWLY46P46IZ6DL3XHPYEWBMXJYBWZI6MD7ZRL2K5SXHUNQYQQ) |
+| Reward vault | [CCBNFZHEPNTCH6KIZMCBE64GUCHLJBHOHNOXO2OXAH6GYTUPNQ7PHPXI](https://stellar.expert/explorer/testnet/contract/CCBNFZHEPNTCH6KIZMCBE64GUCHLJBHOHNOXO2OXAH6GYTUPNQ7PHPXI) |
+| Insurance fund | [CAPY3RRVX6EBZBEGFIXUM2N47QIVL43GTPCGFXWYK7FSPQL4S5UJ73VY](https://stellar.expert/explorer/testnet/contract/CAPY3RRVX6EBZBEGFIXUM2N47QIVL43GTPCGFXWYK7FSPQL4S5UJ73VY) |
+| Circle testnet USDC (SAC) | [CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+| Admin | GCVW4S45WNEPXSD2TDR62F477FFONHEXTZHHMEPZA22NZHPDYUJUQZKO |
+| Arbiter | GB3ICJABNO5FTPXAESXPZ3LYJQ3W4VZLVRDJ25RJN73KEOPLVWPJBE3E |
+| Merchant (depositor) | GC2ESS6MB6O2FEENV5VJCBEJRAGUTHGEFWRZTCTC2NJF3WC4ONNIIL3S |
+| End user (recipient) | GAVQDE2HX5AJV4W3JF5RTOPBE4ILPDH4CYCTQXQ3JIDRIDDIQ7PK6PQF |
+
+The vault registers the escrow once: [set_escrow](https://stellar.expert/explorer/testnet/tx/4006a29bf60224a6fa3853557d52da09ebecd26b4c597f520b98c56e384b425b).
+
+Order 0 is a buy of 3 USDC for 17.38 BRL: recipient `30,000,000`, reward `450,000`, insurance `30,000` base units
+(`3.048` USDC locked), with `external_ref`
+`2e90f8c59994a219de8eb850278d1d82659a50ab0a37a7ecefb3328854e1dcda`:
+
+| Step | Transaction | Result |
+|---|---|---|
+| `lock` | [91b6048a](https://stellar.expert/explorer/testnet/tx/91b6048a0b203e447e71bdd8cd33f241a10ca54272876f153a5df6a449fc882b) | Order 0 created, 3.048 USDC in escrow |
+| `mark_paid` | [244ceb2a](https://stellar.expert/explorer/testnet/tx/244ceb2a0b21e4955d30863331d75a2aca00b793a8e818b284b3ad7106322c40) | Fiat marked sent |
+| `release` | [ed36fe76](https://stellar.expert/explorer/testnet/tx/ed36fe7684c4e827267d42b3623e4a8d716c08ab45cdafc2befe454c46c335c9) | 3 USDC to user, 0.045 credited to merchant in vault, 0.003 to insurance fund |
+| `payout` | [e095129a](https://stellar.expert/explorer/testnet/tx/e095129a9b7c239138d36832a958b31461c222fa8688757d70b56a69bb04c572) | Admin pays 0.001 USDC from the fund to the user, case `d2b0d71c46860a104a69a7e322ffedc3688154dccc8e545e655c35ae7d95e140` |
+
+After the release, `total`, `unvested` and `total_owed` of the vault read `0.045` USDC and `vested` reads `0`; the
+release event sets `vest_at` to `2027-01-06T00:00:00Z`. A `withdraw` simulation before vesting failed with
+`Error(Contract, #3)` (`NothingToWithdraw`). The insurance fund balance after the payout is `0.002` USDC.
+
+Balances after the payout: merchant `6.952`, end user `3.001`, reward vault `0.045`, insurance fund `0.002`,
+escrow `0` (USDC, sum `10`).
+
+**Pending:** the merchant withdrawal after `2027-01-06T00:00:00Z`; its transaction link and the final balances
+must be added here once vesting completes.
+
 ## Escrow v1 without the operator role (current)
 
 Date: 2026-12-26. soroban-sdk 30.1.0, stellar-cli 30.1.0. Built from `7395f6b` (#147); the WASM fetched from the contract matches that build.

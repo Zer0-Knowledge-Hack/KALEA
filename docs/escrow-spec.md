@@ -111,7 +111,7 @@ These rules hold on every network. Only the mechanism may differ.
 - A dispute loss can be covered by the merchant's unvested rewards, then by the insurance fund.
 - A slash or an insurance payout goes only to the party that bore the loss, or, for a slash, to the insurance fund that pays that party. Each one names a case reference that is used once.
 
-Neither network meets these rules today (section 9, D4 and D5).
+Stellar meets these rules in code with the reward vault and insurance fund contracts. Solana does not yet (section 9, D4 and D5).
 
 ## 8. Events
 
@@ -126,8 +126,8 @@ Every transition and configuration change emits an event. Events carry enough fo
 | D1 | Cancel authority | Recipient | Recipient or `operator` | **Change Solana** ([#139](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/139)): remove `operator` |
 | D2 | Arbiter, vault and fund of an open order | Fixed at lock | Read at settlement | **Change Solana** |
 | D3 | Arbiter as a party | Rejected | Allowed | **Change Solana** |
-| D4 | 7-day reward lock and slashing | Plain account; [#42](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/42) adds a vault contract | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
-| D5 | Insurance fund payouts | Plain account; #42 adds a fund contract, to be aligned with section 7 | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
+| D4 | 7-day reward lock and slashing | Reward vault contract | Plain token account | **Change Solana** ([#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
+| D5 | Insurance fund payouts | Insurance fund contract | Plain token account | **Change Solana** ([#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
 | D6 | Events | Full amounts and a `Resolved` event | `OrderLocked` carries only the total; no resolution event | **Change Solana** |
 | D7 | Upgrades | Time-locked, only with no open order | Immediate | **Change Solana** before any non-devnet deployment: multisig, then time-locked or immutable |
 | D8 | New locks while an upgrade is pending | Refused | No pending upgrades | Network |

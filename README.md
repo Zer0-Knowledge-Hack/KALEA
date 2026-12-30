@@ -271,7 +271,7 @@ KALEA/
 │   ├── chain-stellar/    # Stellar adapter: SEP-10, escrow reader and watcher, testnet demo
 │   └── rates-reflector/  # Reads the Reflector oracles on Stellar
 ├── contracts/
-│   ├── stellar/    # Soroban escrow v1 (reward vault, insurance pending)
+│   ├── stellar/    # Soroban contracts (escrow, reward vault, insurance fund)
 │   └── solana/     # Solana escrow program (Anchor) and devnet scripts
 ├── legacy/         # Frozen historical prototype
 ├── brand/          # Logo and visual identity explorations

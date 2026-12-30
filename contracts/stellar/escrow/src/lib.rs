@@ -51,9 +51,18 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
-    Address, BytesN, ContractExecutable, Env,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
+    panic_with_error, token, Address, BytesN, ContractExecutable, Env,
 };
+
+/// Minimal client for the reward vault, declared locally so the vault's contract exports are not
+/// linked into the escrow wasm. The vault crate is a dev-dependency for cross-contract tests only.
+#[contractclient(name = "RewardVaultClient")]
+pub trait RewardVault {
+    fn credit(env: Env, merchant: Address, amount: i128);
+    fn get_escrow(env: Env) -> Address;
+    fn get_token(env: Env) -> Address;
+}
 
 #[cfg(test)]
 mod test;
@@ -98,7 +107,7 @@ pub enum Error {
     NotAllowed = 13,
     NoPendingUpgrade = 14,
     UpgradeNotReady = 15,
-    // 16 is reserved for the reward vault checks (PR #42).
+    InvalidVault = 16,
     UpgradePending = 17,
     UpgradeExpired = 18,
     ArbiterIsParty = 19,
@@ -321,6 +330,19 @@ fn check_vaults(c: &Config) -> Result<(), Error> {
     Ok(())
 }
 
+/// `release` credits the vault fixed in the order, so a vault that does not accept this escrow
+/// would leave the order with no way to be released.
+fn check_vault_registered(env: &Env, vault: &Address) -> Result<(), Error> {
+    let escrow = RewardVaultClient::new(env, vault)
+        .try_get_escrow()
+        .map_err(|_| Error::InvalidVault)?
+        .map_err(|_| Error::InvalidVault)?;
+    if escrow != env.current_contract_address() {
+        return Err(Error::InvalidVault);
+    }
+    Ok(())
+}
+
 fn load(env: &Env, id: u64) -> Result<Order, Error> {
     let key = Key::Order(id);
     let o: Order = env
@@ -394,7 +416,10 @@ fn pay_release(env: &Env, c: &Config, id: u64, o: &Order) {
     let me = env.current_contract_address();
     tk.transfer(&me, &o.recipient, &o.recipient_amount);
     if o.reward > 0 {
+        // Move the reward first, then attribute it to the merchant in the vault ledger. If the
+        // vault call fails, the whole release transaction reverts, including this transfer.
         tk.transfer(&me, &c.reward_vault, &o.reward);
+        RewardVaultClient::new(env, &c.reward_vault).credit(&o.merchant, &o.reward);
     }
     if o.insurance > 0 {
         tk.transfer(&me, &c.insurance_fund, &o.insurance);
@@ -492,6 +517,9 @@ impl KaleaEscrow {
         }
         check_timeout(p.payment_timeout)?;
         check_timeout(p.confirmation_timeout)?;
+        if p.reward > 0 {
+            check_vault_registered(&env, &c.reward_vault)?;
+        }
         let ref_key = Key::Ref(p.depositor.clone(), p.external_ref.clone());
         if env.storage().persistent().has(&ref_key) {
             return Err(Error::DuplicateRef);
@@ -701,6 +729,14 @@ impl KaleaEscrow {
         c.admin.require_auth();
         c.reward_vault = reward_vault;
         check_vaults(&c)?;
+        check_vault_registered(&env, &c.reward_vault)?;
+        let vault_token = RewardVaultClient::new(&env, &c.reward_vault)
+            .try_get_token()
+            .map_err(|_| Error::InvalidVault)?
+            .map_err(|_| Error::InvalidVault)?;
+        if vault_token != c.token {
+            return Err(Error::InvalidVault);
+        }
         save_config(&env, &c);
         Ok(())
     }
@@ -830,5 +866,9 @@ impl KaleaEscrow {
 
     pub fn get_config(env: Env) -> Config {
         config(&env)
+    }
+
+    pub fn get_token(env: Env) -> Address {
+        config(&env).token
     }
 }

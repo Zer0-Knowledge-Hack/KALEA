@@ -27,7 +27,7 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure for Latin America**.
 - **On-chain (`contracts/stellar/escrow` on Stellar, `contracts/solana/escrow` on Solana):**
   - `kalea-escrow` v1: Minimal Soroban escrow enforcing canonical lifecycle (`created -> escrow_locked -> fiat_sent -> released`).
   - Exits: `cancel` (before fiat sent), `expire` (refund after payment timeout), `dispute` (freeze on timeout or conflict).
-  - Atomic 3-way split on release: recipient USDC, merchant reward vault (1.5%), insurance fund (~0.1%).
+  - Atomic 3-way split on release: recipient USDC, merchant reward vault (1.5%, `kalea-reward-vault`), insurance fund (~0.1%, `kalea-insurance-fund`).
 - **Fee sponsorship:**
   - On Stellar, the sponsor is the transaction source and the owner signs only the Soroban authorization entry (planned, [ADR 0002](docs/adr/0002-stellar-testnet-pilot.md)).
 
@@ -42,7 +42,7 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure for Latin America**.
 | `packages/rates-reflector/` | Reflector SEP-40 oracle reader for the reference-rate cross-check (read-only simulation) | TypeScript, `@stellar/stellar-sdk` | Vitest (Unit) |
 | `apps/api/` | Integrator `/v1` API, merchant SEP-10 challenge/login, demo endpoints | Hono, Node.js, Zod | Vitest (Unit & Integration) |
 | `apps/web/` | B2B integrator landing (en, es, pt-br), interactive quote demo, brand guidelines | Astro 7 (`^7.4.7`), Preact islands, Tailwind 4 | Playwright (E2E) |
-| `contracts/stellar/` | Soroban smart contracts (`kalea-escrow` v1) | Rust (`#![no_std]`), Soroban SDK 30 | `cargo test` (Host unit tests) |
+| `contracts/stellar/` | Soroban smart contracts (`kalea-escrow`, `kalea-reward-vault`, `kalea-insurance-fund`) | Rust (`#![no_std]`), Soroban SDK 30 | `cargo test` (Host unit tests) |
 | `contracts/solana/` | Solana escrow program (Anchor) and its LiteSVM tests | Rust, Anchor 1.2 | LiteSVM crate (`tests-litesvm`) |
 | `docs/` | Architectural rationale, business model, order lifecycle specs | Markdown | Review |
 

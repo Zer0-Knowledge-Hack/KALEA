@@ -1,6 +1,7 @@
 //! Runs the shared vectors of `docs/escrow-test-vectors.json` (docs/escrow-spec.md, section 10).
 
 use super::*;
+use kalea_reward_vault::{KaleaRewardVault, KaleaRewardVaultClient};
 use serde_json::Value;
 
 const VECTORS: &str = include_str!("../../../../docs/escrow-test-vectors.json");
@@ -146,7 +147,17 @@ impl Run {
             }
             "rotate_payouts" => {
                 env.mock_all_auths();
-                self.s.esc.set_reward_vault(&Address::generate(&env));
+                let vault = env.register(
+                    KaleaRewardVault,
+                    (
+                        self.s.admin.clone(),
+                        self.s.arbiter.clone(),
+                        self.s.usdc.address.clone(),
+                        self.s.fund.clone(),
+                    ),
+                );
+                KaleaRewardVaultClient::new(&env, &vault).set_escrow(&self.s.esc.address);
+                self.s.esc.set_reward_vault(&vault);
                 self.s.esc.set_insurance_fund(&Address::generate(&env));
             }
             "rotate_arbiter" => {
