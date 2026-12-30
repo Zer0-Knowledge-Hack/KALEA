@@ -1,5 +1,6 @@
 import { USDC_DECIMALS, isTerminalStatus, roundTo, type Order } from '@kalea/shared';
 import { externalRefOf } from '../escrow-terms.js';
+import { transitionEntry, type HistoryEntry } from './history.js';
 import type {
   CreditEntry,
   EventKey,
@@ -24,6 +25,7 @@ const emptyState = () => ({
   operatorAccounts: [] as MerchantAccount[],
   credits: [] as CreditEntry[],
   orders: new Map<string, Order>(),
+  history: [] as HistoryEntry[],
   quotes: new Map<string, StoredQuote>(),
   idempotencyKeys: new Map<string, IdempotencyRecord>(),
   fees: [] as FeeEntry[],
@@ -106,10 +108,12 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
     },
     orders: {
       get: async (id) => copy(read().orders.get(id)),
-      save: async (order) => {
+      save: async (order, change) => {
         const other = order.quoteId ? byQuote(order.quoteId) : undefined;
         if (other && other.id !== order.id) throw new Error('This quote already has an order');
+        const entry = transitionEntry(read().orders.get(order.id)?.status, order, change);
         put((s) => s.orders, order.id, order);
+        if (entry) append((s) => s.history, entry);
       },
       byQuote: async (quoteId) => copy(byQuote(quoteId)),
       byExternalRef: async (ref) =>
@@ -131,6 +135,13 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
             .filter((o) => o.merchantId === id)
             .map((o) => o.breakdown.escrowUsdc),
         ),
+    },
+    history: {
+      recordRejection: async (entry) => append((s) => s.history, entry),
+      ofOrder: async (id, page) => {
+        const entries = read().history.filter((e) => e.orderId === id);
+        return copy(page ? entries.slice(page.offset, page.offset + page.limit) : entries);
+      },
     },
     quotes: {
       get: async (id) => copy(read().quotes.get(id)),

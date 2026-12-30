@@ -167,7 +167,10 @@ export async function runOrderTimeouts({
     const expired = await persistence.transaction(async (repos) => {
       const order = await repos.orders.get(listed.id);
       if (!order || !isUnlockedTooLong(order)) return false;
-      await applyTransition(repos, order, 'expired', at);
+      await applyTransition(repos, order, 'expired', at, {
+        actor: 'system',
+        reason: 'lock_timeout',
+      });
       return true;
     });
     if (expired) result.expiredCreated.push(listed.id);

@@ -1,6 +1,7 @@
 import { ORDER_STATUSES, isTerminalStatus } from '@kalea/shared';
 import { externalRefOf } from '../escrow-terms.js';
 import type { Database, Sql } from './database.js';
+import { transitionEntry, type HistoryEntry } from './history.js';
 import { WRITE_LOCK, migrate } from './migrations.js';
 import type { Persistence, Repositories } from './port.js';
 
@@ -89,22 +90,32 @@ function repositoriesOf(sql: Sql): Repositories {
     },
     orders: {
       get: async (id) => (await data('SELECT data FROM orders WHERE id = $1', [id]))[0],
-      save: async (o) => {
-        await rows(
-          `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data, quote_id, external_ref)
+      save: async (o, change) => {
+        const [stored] = await rows('SELECT status FROM orders WHERE id = $1', [o.id]);
+        const entry = transitionEntry(stored?.status, o, change);
+        const upsert = `INSERT INTO orders (id, integrator_id, merchant_id, status, escrow_usdc, fee_usdc, data, quote_id, external_ref)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-           ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, data = EXCLUDED.data`,
-          [
-            o.id,
-            o.integratorId,
-            o.merchantId,
-            o.status,
-            o.breakdown.escrowUsdc,
-            o.breakdown.integratorFeeUsdc,
-            JSON.stringify(o),
-            o.quoteId ?? null,
-            externalRefOf(o.id),
-          ],
+           ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, data = EXCLUDED.data`;
+        const params = [
+          o.id,
+          o.integratorId,
+          o.merchantId,
+          o.status,
+          o.breakdown.escrowUsdc,
+          o.breakdown.integratorFeeUsdc,
+          JSON.stringify(o),
+          o.quoteId ?? null,
+          externalRefOf(o.id),
+        ];
+        if (!entry) {
+          await rows(upsert, params);
+          return;
+        }
+        // One statement, so the order and its entry are stored together even outside a unit of work.
+        await rows(
+          `WITH saved AS (${upsert} RETURNING id)
+           INSERT INTO order_history (order_id, data) SELECT id, $10::jsonb FROM saved`,
+          [...params, JSON.stringify(entry)],
         );
       },
       byQuote: async (quoteId) =>
@@ -122,6 +133,21 @@ function repositoriesOf(sql: Sql): Repositories {
         data('SELECT data FROM orders WHERE merchant_id = $1 ORDER BY position', [id]),
       reservedFeesUsdc: (id) => openSum('fee_usdc', 'integrator_id', id),
       committedUsdc: (id) => openSum('escrow_usdc', 'merchant_id', id),
+    },
+    history: {
+      recordRejection: async (e) => {
+        await rows('INSERT INTO order_history (order_id, data) VALUES ($1, $2)', [
+          e.orderId,
+          JSON.stringify(e),
+        ]);
+      },
+      // jsonb does not keep the order of the keys, which no reader depends on.
+      // A null limit reads every entry.
+      ofOrder: (id, page) =>
+        data(
+          'SELECT data FROM order_history WHERE order_id = $1 ORDER BY position LIMIT $2 OFFSET $3',
+          [id, page?.limit ?? null, page?.offset ?? 0],
+        ),
     },
     quotes: {
       get: async (id) => (await data('SELECT data FROM quotes WHERE id = $1', [id]))[0],

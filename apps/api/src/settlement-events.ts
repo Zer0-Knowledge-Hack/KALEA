@@ -20,9 +20,10 @@ import {
 } from '@kalea/shared';
 import { escrowTermsOf } from './escrow-terms.js';
 import { applyTransition } from './lifecycle.js';
+import type { OrderChange } from './persistence/history.js';
 import type { EventKey, Persistence, Repositories } from './persistence/port.js';
 
-/** An event that was recorded without moving its order. None of them is fixed by a retry. */
+/** An event that moved no order. None of them is fixed by a retry. */
 export type EventProblem = { event: SettlementEvent } & (
   | { reason: 'unknown_order' }
   /** The escrow uses the order's reference with other terms, listed in `fields`. */
@@ -137,14 +138,15 @@ async function apply(
   }
   if (!canTransition(order.status, status))
     return { reason: 'invalid_transition', orderId, status: order.status, event };
-  await applyTransition(repos, order, status, Date.parse(event.at), lock);
+  const change: OrderChange = { actor: 'chain', reason: 'escrow_event', txHash: event.txHash };
+  await applyTransition(repos, order, status, Date.parse(event.at), change, lock);
   return undefined;
 }
 
 /**
  * The handler for `SettlementPort.watch`. It rejects only when the chain or the storage fails, so that the watcher
- * retries the event. A problem of the event itself is reported and recorded: retrying it would hold back every
- * other order.
+ * retries the event. A problem of the event itself is reported, and recorded in the history of its order if it has
+ * one: retrying it would hold back every other order.
  */
 export function createEscrowEventProcessor({
   persistence,
@@ -174,8 +176,30 @@ export function createEscrowEventProcessor({
     const problem = await persistence.transaction<EventProblem | undefined>(async (repos) => {
       if (!(await repos.chainEvents.markApplied(key))) return undefined;
       const order = await repos.orders.byExternalRef(externalRef);
-      if (!order || !escrow) return { reason: 'unknown_order', event };
-      return apply(repos, order, event, escrow, now());
+      const found: EventProblem | undefined =
+        !order || !escrow
+          ? { reason: 'unknown_order', event }
+          : await apply(repos, order, event, escrow, now());
+      // The escrow is public, so an event of no stored order is only reported: anyone could grow the history. An
+      // escrow that was already rejected has its entry.
+      if (
+        order &&
+        found &&
+        found.reason !== 'unknown_order' &&
+        order.rejectedEscrowId !== event.escrow.escrowId
+      )
+        await repos.history.recordRejection({
+          orderId: order.id,
+          outcome: 'rejected',
+          from: order.status,
+          to: event.status,
+          actor: 'chain',
+          reason: found.reason,
+          at: event.at,
+          txHash,
+          evidenceHash: null,
+        });
+      return found;
     });
     if (problem) report(problem);
   };

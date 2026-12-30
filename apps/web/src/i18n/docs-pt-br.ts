@@ -98,6 +98,8 @@ export const docsPtBr: DocsDictionary = {
     account: 'Chave pública Stellar (G…) do merchant que quer fazer login.',
     transaction:
       'A transação de desafio devolvida pela rota de desafio, assinada pela conta do merchant, em XDR.',
+    limit: 'Número máximo de entradas da página, de 1 a 100. Padrão 50.',
+    cursor: 'O `nextCursor` da página anterior. É opaco: não o construa nem o altere.',
   },
   endpoints: {
     health: {
@@ -138,6 +140,11 @@ export const docsPtBr: DocsDictionary = {
     getOrder: {
       summary: 'Obter uma ordem',
       purpose: 'Lê uma ordem. Ordens de outros integradores respondem 404, nunca 403.',
+    },
+    orderHistory: {
+      summary: 'Obter o histórico de uma ordem',
+      purpose:
+        'Cada mudança da ordem e cada solicitação ou evento de escrow rejeitado, do mais antigo ao mais recente, com ator, código de motivo e, quando existem, os hashes da transação e da evidência. As entradas nunca são alteradas nem apagadas. A lista é paginada: enquanto `nextCursor` não for null, envie-o como `cursor` para ler a próxima página.',
     },
     cancelOrder: {
       summary: 'Cancelar uma ordem',

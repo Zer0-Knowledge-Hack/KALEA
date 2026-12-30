@@ -95,11 +95,31 @@ A QR payment is a sell order where the merchant pays a third-party local QR code
 - The arbiter resolves disputes ([escrow-spec.md](escrow-spec.md), section 2.2). The depositor can also concede by releasing.
 - TODO (open decision): the evidence and response deadlines.
 
+## History
+
+The history of an order is append-only: the database refuses to change or delete its entries. Each entry has:
+
+| Field | Meaning |
+| --- | --- |
+| `outcome` | `applied`, or `rejected` when the order did not change |
+| `from`, `to` | Statuses. `from` is null for the creation; on a rejection `to` is the one asked for |
+| `actor` | `integrator`, `merchant`, `chain` (an escrow event) or `system` |
+| `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied. For a rejected request: `invalid_transition` or `forbidden_actor`. For an escrow event that moved nothing: `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition`. For an escrow that reconciliation rejected (actor `system`, `to` is `escrow_locked`): `terms_mismatch` |
+| `at` | Time of the change; the network's time for an escrow event |
+| `txHash`, `evidenceHash` | Present where they exist, otherwise null |
+
+- An order and the entry of its change are stored together.
+- It holds no personal data.
+- An integrator reads the history of its own orders with `GET /v1/orders/{id}/history`, oldest first, in pages of `limit` entries (1 to 100, default 50). While `nextCursor` is not null, sending it back as `cursor` reads the next page.
+- Events that name no stored order are reported and not stored: the escrow is public, so anyone could grow the history.
+- A rejected escrow has one entry. A payment window that only looks wrong to reconciliation rejects nothing and adds none.
+- Orders created before the history existed have no earlier entries.
+
 ## Rules for every transition
 
 - An order takes its price and amounts from an unexpired quote (valid for five minutes) and they never change afterwards. A quote creates at most one order.
 - An order names two different accounts on its network, fixed at creation: the end user's, supplied by the integrator, and the one linked to the merchant. The end user's account must be able to receive USDC.
-- Every transition records the actor, timestamp, evidence and, when on-chain, the transaction hash.
+- Every transition records the actor, timestamp, evidence and, when on-chain, the transaction hash (see [History](#history)).
 - Retries are idempotent: repeating a transition returns the same order state, and repeating an order request with the same quote returns the original order.
 - An on-chain event moves an order only if the escrow read from the network has the order's parties, amounts, timeouts and reference, and has reached the status the event names. Otherwise the event is recorded and reported, and the order does not change.
 - Only the escrow of the accepted lock can move the order afterwards. An escrow with the same reference and other terms cannot cancel or expire it.
