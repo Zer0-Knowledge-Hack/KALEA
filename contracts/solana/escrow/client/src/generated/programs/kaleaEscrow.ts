@@ -54,6 +54,7 @@ import {
   getReleaseInstructionAsync,
   getResolveRefundInstructionAsync,
   getResolveReleaseInstructionAsync,
+  getRetryPayoutInstructionAsync,
   getSetPausedInstructionAsync,
   getSetRolesInstructionAsync,
   getSetVaultsInstructionAsync,
@@ -68,6 +69,7 @@ import {
   parseReleaseInstruction,
   parseResolveRefundInstruction,
   parseResolveReleaseInstruction,
+  parseRetryPayoutInstruction,
   parseSetPausedInstruction,
   parseSetRolesInstruction,
   parseSetVaultsInstruction,
@@ -89,6 +91,7 @@ import {
   type ParsedReleaseInstruction,
   type ParsedResolveRefundInstruction,
   type ParsedResolveReleaseInstruction,
+  type ParsedRetryPayoutInstruction,
   type ParsedSetPausedInstruction,
   type ParsedSetRolesInstruction,
   type ParsedSetVaultsInstruction,
@@ -96,6 +99,7 @@ import {
   type ReleaseAsyncInput,
   type ResolveRefundAsyncInput,
   type ResolveReleaseAsyncInput,
+  type RetryPayoutAsyncInput,
   type SetPausedAsyncInput,
   type SetRolesAsyncInput,
   type SetVaultsAsyncInput,
@@ -152,6 +156,8 @@ export const KaleaEscrowEvent = {
   4: 'OrderLocked',
   5: 'OrderRefunded',
   6: 'OrderReleased',
+  7: 'PayoutDeferred',
+  8: 'PayoutRetried',
   AdminProposed: 0,
   ConfigChanged: 1,
   FiatMarkedSent: 2,
@@ -159,6 +165,8 @@ export const KaleaEscrowEvent = {
   OrderLocked: 4,
   OrderRefunded: 5,
   OrderReleased: 6,
+  PayoutDeferred: 7,
+  PayoutRetried: 8,
 } as const;
 
 export type KaleaEscrowEvent = (typeof KaleaEscrowEvent)[Exclude<
@@ -247,6 +255,28 @@ export function identifyKaleaEscrowEvent(
   ) {
     return KaleaEscrowEvent.OrderReleased;
   }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([170, 53, 25, 193, 9, 231, 59, 42]),
+      ),
+      0,
+    )
+  ) {
+    return KaleaEscrowEvent.PayoutDeferred;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([160, 183, 37, 208, 115, 48, 30, 85]),
+      ),
+      0,
+    )
+  ) {
+    return KaleaEscrowEvent.PayoutRetried;
+  }
   throw new Error('The provided event could not be identified as a kaleaEscrow event.');
 }
 
@@ -262,9 +292,10 @@ export const KaleaEscrowInstruction = {
   8: 'Release',
   9: 'ResolveRefund',
   10: 'ResolveRelease',
-  11: 'SetPaused',
-  12: 'SetRoles',
-  13: 'SetVaults',
+  11: 'RetryPayout',
+  12: 'SetPaused',
+  13: 'SetRoles',
+  14: 'SetVaults',
   AcceptAdmin: 0,
   Cancel: 1,
   Dispute: 2,
@@ -276,9 +307,10 @@ export const KaleaEscrowInstruction = {
   Release: 8,
   ResolveRefund: 9,
   ResolveRelease: 10,
-  SetPaused: 11,
-  SetRoles: 12,
-  SetVaults: 13,
+  RetryPayout: 11,
+  SetPaused: 12,
+  SetRoles: 13,
+  SetVaults: 14,
 } as const;
 
 export type KaleaEscrowInstruction = (typeof KaleaEscrowInstruction)[Exclude<
@@ -415,6 +447,17 @@ export function identifyKaleaEscrowInstruction(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([224, 103, 40, 78, 167, 0, 200, 238]),
+      ),
+      0,
+    )
+  ) {
+    return KaleaEscrowInstruction.RetryPayout;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([91, 60, 125, 192, 176, 225, 166, 218]),
       ),
       0,
@@ -480,6 +523,9 @@ export type ParsedKaleaEscrowInstruction<
   | ({
       instructionType: typeof KaleaEscrowInstruction.ResolveRelease;
     } & ParsedResolveReleaseInstruction<TProgram>)
+  | ({
+      instructionType: typeof KaleaEscrowInstruction.RetryPayout;
+    } & ParsedRetryPayoutInstruction<TProgram>)
   | ({
       instructionType: typeof KaleaEscrowInstruction.SetPaused;
     } & ParsedSetPausedInstruction<TProgram>)
@@ -567,6 +613,13 @@ export function parseKaleaEscrowInstruction<TProgram extends string>(
       return {
         instructionType: KaleaEscrowInstruction.ResolveRelease,
         ...parseResolveReleaseInstruction(instruction),
+      };
+    }
+    case KaleaEscrowInstruction.RetryPayout: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: KaleaEscrowInstruction.RetryPayout,
+        ...parseRetryPayoutInstruction(instruction),
       };
     }
     case KaleaEscrowInstruction.SetPaused: {
@@ -657,6 +710,10 @@ export type KaleaEscrowPluginInstructions = {
     input: ResolveReleaseAsyncInput,
     config?: { programAddress?: Address | HasAddress },
   ) => ReturnType<typeof getResolveReleaseInstructionAsync> & SelfPlanAndSendFunctions;
+  retryPayout: (
+    input: RetryPayoutAsyncInput,
+    config?: { programAddress?: Address | HasAddress },
+  ) => ReturnType<typeof getRetryPayoutInstructionAsync> & SelfPlanAndSendFunctions;
   setPaused: (
     input: SetPausedAsyncInput,
     config?: { programAddress?: Address | HasAddress },
@@ -768,6 +825,13 @@ export function kaleaEscrowProgram(config: { programAddress?: Address | HasAddre
             addSelfPlanAndSendFunctions(
               client,
               getResolveReleaseInstructionAsync(input, {
+                programAddress: instructionConfig?.programAddress ?? config.programAddress,
+              }),
+            ),
+          retryPayout: (input, instructionConfig) =>
+            addSelfPlanAndSendFunctions(
+              client,
+              getRetryPayoutInstructionAsync(input, {
                 programAddress: instructionConfig?.programAddress ?? config.programAddress,
               }),
             ),

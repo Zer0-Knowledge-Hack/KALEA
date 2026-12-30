@@ -239,8 +239,9 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
       order,
       depositor: data.depositor,
       recipientToken,
-      rewardVault: config.rewardVault,
-      insuranceFund: config.insuranceFund,
+      // Fixed at lock: the config can name other accounts by now.
+      rewardVault: data.rewardVault,
+      insuranceFund: data.insuranceFund,
     };
     return build(resolve ? 'resolve' : 'release', [
       createAtaIdempotentInstruction({

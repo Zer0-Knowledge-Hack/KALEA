@@ -17,6 +17,7 @@ export * from './proposeAdmin.ts';
 export * from './release.ts';
 export * from './resolveRefund.ts';
 export * from './resolveRelease.ts';
+export * from './retryPayout.ts';
 export * from './setPaused.ts';
 export * from './setRoles.ts';
 export * from './setVaults.ts';
