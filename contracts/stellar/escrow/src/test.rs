@@ -294,6 +294,12 @@ fn frozen_recipient_can_be_refunded_through_a_dispute() {
     StellarAssetClient::new(&s.env, &s.usdc.address).set_authorized(&s.user, &false);
     assert!(s.esc.try_release(&id).is_err());
     assert_eq!(status(&s, id), Status::FiatSent);
+    assert_eq!(s.usdc.balance(&s.esc.address), 1016 * UNIT / 10);
+    assert_eq!(s.esc.get_deferred_payment(&id, &PayoutKind::Reward), None);
+    assert_eq!(
+        s.esc.get_deferred_payment(&id, &PayoutKind::Insurance),
+        None
+    );
     s.esc.dispute(&id, &s.merchant);
     s.esc.resolve(&id, &false);
     assert_eq!(s.usdc.balance(&s.merchant), 10_000 * UNIT);
@@ -473,6 +479,153 @@ fn release_still_works_after_the_confirmation_deadline() {
     advance(&s, CONF * 3);
     s.esc.release(&id);
     assert_eq!(status(&s, id), Status::Released);
+}
+
+#[test]
+fn frozen_vault_or_fund_defers_only_its_payout_and_pays_the_pinned_address_later() {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::xdr::{ContractEventBody, ScVal};
+
+    for (kind, through_resolve) in [
+        (PayoutKind::Reward, false),
+        (PayoutKind::Insurance, false),
+        (PayoutKind::Reward, true),
+        (PayoutKind::Insurance, true),
+    ] {
+        let s = setup();
+        let pinned = if kind == PayoutKind::Reward {
+            s.vault.clone()
+        } else {
+            s.fund.clone()
+        };
+        let amount = if kind == PayoutKind::Reward {
+            15 * UNIT / 10
+        } else {
+            UNIT / 10
+        };
+        let other = if kind == PayoutKind::Reward {
+            s.fund.clone()
+        } else {
+            s.vault.clone()
+        };
+        let other_amount = if kind == PayoutKind::Reward {
+            UNIT / 10
+        } else {
+            15 * UNIT / 10
+        };
+        let asset = StellarAssetClient::new(&s.env, &s.usdc.address);
+        asset.mint(&pinned, &UNIT);
+        asset.set_authorized(&pinned, &false);
+        let pinned_start = s.usdc.balance(&pinned);
+        let user_start = s.usdc.balance(&s.user);
+
+        let id = buy(&s, 1);
+        s.esc.mark_paid(&id, &ev(&s));
+        if through_resolve {
+            s.esc.dispute(&id, &s.user);
+            s.esc.resolve(&id, &true);
+        } else {
+            s.esc.release(&id);
+        }
+
+        let event_names = || -> std::vec::Vec<std::string::String> {
+            s.env
+                .events()
+                .all()
+                .filter_by_contract(&s.esc.address)
+                .events()
+                .iter()
+                .map(|e| {
+                    let ContractEventBody::V0(b) = &e.body;
+                    match b.topics.first() {
+                        Some(ScVal::Symbol(n)) => n.to_utf8_string_lossy(),
+                        _ => std::string::String::new(),
+                    }
+                })
+                .collect()
+        };
+        assert!(event_names().iter().any(|n| n == "payout_deferred"));
+
+        assert_eq!(status(&s, id), Status::Released);
+        assert_eq!(s.usdc.balance(&s.user), user_start + 100 * UNIT);
+        assert_eq!(s.usdc.balance(&pinned), pinned_start);
+        assert_eq!(s.usdc.balance(&other), other_amount);
+        assert_eq!(s.usdc.balance(&s.esc.address), amount);
+        let expected = DeferredPayment {
+            order_id: id,
+            kind,
+            recipient: pinned.clone(),
+            amount,
+        };
+        assert_eq!(s.esc.get_deferred_payment(&id, &kind), Some(expected));
+
+        // A failed retry leaves the record and the funds untouched.
+        assert!(s.esc.try_retry_payout(&id, &kind).is_err());
+        assert!(s.esc.get_deferred_payment(&id, &kind).is_some());
+        assert_eq!(s.usdc.balance(&s.esc.address), amount);
+
+        // A configuration change cannot redirect the owed payment.
+        let replacement = Address::generate(&s.env);
+        if kind == PayoutKind::Reward {
+            s.esc.set_reward_vault(&replacement);
+        } else {
+            s.esc.set_insurance_fund(&replacement);
+        }
+        asset.set_authorized(&pinned, &true);
+        s.esc.retry_payout(&id, &kind);
+        assert!(event_names().iter().any(|n| n == "payout_retried"));
+        assert_eq!(s.usdc.balance(&pinned), pinned_start + amount);
+        assert_eq!(s.usdc.balance(&replacement), 0);
+        assert_eq!(s.usdc.balance(&s.esc.address), 0);
+        assert_eq!(s.esc.get_deferred_payment(&id, &kind), None);
+        assert_eq!(
+            s.esc.try_retry_payout(&id, &kind),
+            Err(Ok(Error::NoDeferredPayment))
+        );
+    }
+}
+
+#[test]
+fn both_frozen_payouts_are_recorded_and_retried_independently() {
+    let s = setup();
+    let asset = StellarAssetClient::new(&s.env, &s.usdc.address);
+    for account in [&s.vault, &s.fund] {
+        asset.mint(account, &UNIT);
+        asset.set_authorized(account, &false);
+    }
+    let id = buy(&s, 1);
+    s.esc.mark_paid(&id, &ev(&s));
+    s.esc.release(&id);
+
+    assert_eq!(s.usdc.balance(&s.user), 10_100 * UNIT);
+    assert_eq!(s.usdc.balance(&s.esc.address), 16 * UNIT / 10);
+    assert_eq!(
+        s.esc
+            .get_deferred_payment(&id, &PayoutKind::Reward)
+            .map(|p| (p.recipient, p.amount)),
+        Some((s.vault.clone(), 15 * UNIT / 10))
+    );
+    assert_eq!(
+        s.esc
+            .get_deferred_payment(&id, &PayoutKind::Insurance)
+            .map(|p| (p.recipient, p.amount)),
+        Some((s.fund.clone(), UNIT / 10))
+    );
+
+    asset.set_authorized(&s.vault, &true);
+    asset.set_authorized(&s.fund, &true);
+    s.esc.retry_payout(&id, &PayoutKind::Reward);
+    assert_eq!(s.usdc.balance(&s.vault), UNIT + 15 * UNIT / 10);
+    assert_eq!(s.usdc.balance(&s.fund), UNIT);
+    assert_eq!(s.usdc.balance(&s.esc.address), UNIT / 10);
+    s.esc.retry_payout(&id, &PayoutKind::Insurance);
+    assert_eq!(s.usdc.balance(&s.fund), UNIT + UNIT / 10);
+    assert_eq!(s.usdc.balance(&s.esc.address), 0);
+    assert_eq!(s.esc.get_deferred_payment(&id, &PayoutKind::Reward), None);
+    assert_eq!(
+        s.esc.get_deferred_payment(&id, &PayoutKind::Insurance),
+        None
+    );
 }
 
 // ---------------- cancel ----------------
