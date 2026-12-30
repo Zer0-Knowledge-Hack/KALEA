@@ -77,7 +77,11 @@ export const docsEn = {
     lifecycle: 'Order lifecycle',
     merchant: 'Merchant API',
   },
-  rateLimits: { demo: '30 requests per minute per IP', auth: '60 requests per minute per IP' },
+  rateLimits: {
+    demo: '30 requests per minute per IP',
+    auth: '60 requests per minute per IP',
+    transactions: '60 requests per minute per integrator or merchant, shared by build and submit',
+  },
   params: {
     action: 'What the owner is going to sign.',
     evidence: 'SHA-256 hash of the payment receipt, in lowercase hex. Only for `mark_paid`.',
@@ -241,8 +245,7 @@ export const docsEn = {
     transaction_failed: 'The network rejected it and nothing changed. Request a new one.',
     invalid_transition: 'The order cannot move from its current status to the requested one.',
     no_merchant_capacity: 'No merchant serves that country and rail with enough free capacity.',
-    rate_limited:
-      'Too many requests from this IP. Wait for the number of seconds in the `Retry-After` header.',
+    rate_limited: 'Too many requests. Wait for the number of seconds in the `Retry-After` header.',
     internal_error: 'Unexpected server error. The body never contains internal details.',
     reference_rate_unavailable: 'The reference rate for that country is degraded. Retry shortly.',
     network_unavailable: 'The settlement network could not be reached. Retry shortly.',

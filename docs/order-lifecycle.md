@@ -116,7 +116,7 @@ The history of an order is append-only: the database refuses to change or delete
 | `outcome` | `applied`, or `rejected` when the order did not change |
 | `from`, `to` | Statuses. `from` is null for the creation; on a rejection `to` is the one asked for |
 | `actor` | `integrator`, `merchant`, `chain` (an escrow event) or `system` |
-| `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied. For a rejected request: `invalid_transition` or `forbidden_actor`. For an escrow event that moved nothing: `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition`. For an escrow that reconciliation rejected (actor `system`, `to` is `escrow_locked`): `terms_mismatch` |
+| `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied. For a rejected request: `invalid_transition`, `forbidden_actor`, `settled_on_chain` or `lock_in_flight`. For an escrow event that moved nothing: `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition`. For an escrow that reconciliation rejected (actor `system`, `to` is `escrow_locked`): `terms_mismatch` |
 | `at` | Time of the change; the network's time for an escrow event |
 | `txHash`, `evidenceHash` | Present where they exist, otherwise null |
 

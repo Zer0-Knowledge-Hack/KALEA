@@ -16,6 +16,8 @@ export type HistoryReason =
   // Why a request was rejected.
   | 'invalid_transition'
   | 'forbidden_actor'
+  | 'settled_on_chain'
+  | 'lock_in_flight'
   // Why an escrow event did not move an order, or why an escrow was rejected.
   | 'terms_mismatch'
   | 'other_escrow'

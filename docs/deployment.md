@@ -85,7 +85,8 @@ redeploy, and read the order again.
   so the query limit is reached first.
 - Neon suspends the database when idle, so the first request after a pause is slower, and limits monthly compute and
   storage.
-- The Worker allows about 120 requests a minute per client address. The demo and login routes have lower limits.
+- The Worker allows about 120 requests a minute per client address. The demo and login routes have lower limits, and
+  the order transaction routes allow 60 a minute per integrator or merchant. Those are counted in each Worker instance.
 
 ## Recovery
 

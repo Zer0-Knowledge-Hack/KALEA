@@ -18,7 +18,7 @@ export interface Endpoint {
   method: 'GET' | 'POST';
   path: string;
   auth: Auth;
-  rateLimited?: 'demo' | 'auth';
+  rateLimited?: 'demo' | 'auth' | 'transactions';
   pathParams?: Param[];
   query?: Param[];
   body?: Param[];
@@ -258,6 +258,7 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'POST',
     path: '/v1/orders/{id}/transactions',
     auth: 'actor',
+    rateLimited: 'transactions',
     pathParams: orderId,
     body: [
       { name: 'action', type: 'lock | mark_paid | release | cancel | dispute', required: true },
@@ -294,6 +295,7 @@ export const ENDPOINTS: Endpoint[] = [
           'action_refused',
         ],
       },
+      { code: 429, errors: ['rate_limited'] },
       { code: 503, errors: ['network_unavailable'] },
     ],
   },
@@ -303,6 +305,7 @@ export const ENDPOINTS: Endpoint[] = [
     method: 'POST',
     path: '/v1/orders/{id}/transactions/{transactionId}/submit',
     auth: 'actor',
+    rateLimited: 'transactions',
     pathParams: [...orderId, { name: 'transactionId', type: 'string (tx_…)', required: true }],
     body: [{ name: 'signedPayload', type: 'string', required: true }],
     request: { signedPayload: 'AAAA…' },
@@ -323,6 +326,7 @@ export const ENDPOINTS: Endpoint[] = [
           'settlement_unavailable',
         ],
       },
+      { code: 429, errors: ['rate_limited'] },
       { code: 503, errors: ['network_unavailable'] },
     ],
   },

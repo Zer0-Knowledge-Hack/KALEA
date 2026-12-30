@@ -292,12 +292,12 @@ export function createOrderTransactions({
   }
 
   /**
-   * Rejects while an escrow can hold the USDC of an order that is still `created`. It reads the network, so it runs
-   * before the unit of work, which has to check `hasLockInFlight` for a `lock` sent since.
+   * Whether an escrow can hold the USDC of an order that is still `created`. It reads the network, so it runs before
+   * the unit of work, which has to check `hasLockInFlight` for a `lock` sent since.
    */
-  async function assertNoEscrow(order: Order) {
+  async function holdsEscrow(order: Order): Promise<boolean> {
     const settlement = chainRegistry.get(order.chain).settlement;
-    if (!settlement || !order.endUserAccount || !order.merchantAccount) return;
+    if (!settlement || !order.endUserAccount || !order.merchantAccount) return false;
     const { depositor, externalRef } = escrowTermsOf(order);
     let escrow;
     try {
@@ -305,8 +305,8 @@ export function createOrderTransactions({
     } catch (error) {
       throw unavailable(order, error);
     }
-    if (escrow && keepsOrderOpen(order, escrow)) throw lockInFlight();
+    return escrow !== null && keepsOrderOpen(order, escrow);
   }
 
-  return { build, submit, assertNoEscrow };
+  return { build, submit, holdsEscrow };
 }

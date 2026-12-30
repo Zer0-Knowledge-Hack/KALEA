@@ -76,6 +76,8 @@ export const docsPtBr: DocsDictionary = {
   rateLimits: {
     demo: '30 requisições por minuto por IP',
     auth: '60 requisições por minuto por IP',
+    transactions:
+      '60 requisições por minuto por integrador ou merchant, compartilhadas entre construir e enviar',
   },
   params: {
     action: 'O que o dono da ação vai assinar.',
@@ -242,8 +244,7 @@ export const docsPtBr: DocsDictionary = {
     invalid_transition: 'A ordem não pode passar do status atual para o solicitado.',
     no_merchant_capacity:
       'Nenhum merchant atende esse país e trilho com capacidade livre suficiente.',
-    rate_limited:
-      'Requisições demais deste IP. Aguarde os segundos indicados no cabeçalho `Retry-After`.',
+    rate_limited: 'Requisições demais. Aguarde os segundos indicados no cabeçalho `Retry-After`.',
     internal_error: 'Erro inesperado do servidor. O corpo nunca traz detalhes internos.',
     network_unavailable: 'Não foi possível acessar a rede de liquidação. Tente em instantes.',
     reference_rate_unavailable:
