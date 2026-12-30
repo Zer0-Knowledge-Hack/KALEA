@@ -64,6 +64,7 @@ import {
 import {
   SOLANA_CHAIN,
   STATUS_MAP,
+  SYSTEM_PROGRAM_ADDRESS,
   TOKEN_PROGRAM_ADDRESS,
   bytesToHex,
   createAtaIdempotentInstruction,
@@ -72,7 +73,12 @@ import {
   toAccountRef,
   toAddress,
 } from './accounts.ts';
-import { assertSponsorable, decodeTransaction } from './sponsor.ts';
+import {
+  assertSimulationRan,
+  assertSponsorable,
+  decodeTransaction,
+  describeSimulationError,
+} from './sponsor.ts';
 import { pollEscrowEvents, watchEscrowEvents, type IncompleteTransactionError } from './watch.ts';
 
 export type SolanaSettlementRpc = Rpc<
@@ -210,7 +216,9 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
         commitment: 'confirmed',
       })
       .send();
-    if (value.err !== null) throw new Error('The network refuses this action');
+    assertSimulationRan(value.err);
+    if (value.err !== null)
+      throw new Error(`The network refuses this action: ${describeSimulationError(value.err)}`);
     return { chain: SOLANA_CHAIN, payload };
   }
 
@@ -364,6 +372,8 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
       // The settlement creates a missing token account before it pays into it.
       if (!found.exists) return true;
       const { data, programAddress: tokenProgram } = found;
+      // Anyone can send SOL to the address, which is then an empty system account: creating it still works.
+      if (tokenProgram === SYSTEM_PROGRAM_ADDRESS && data.length === 0) return true;
       if (tokenProgram !== TOKEN_PROGRAM_ADDRESS || data.length !== TOKEN_ACCOUNT_SIZE)
         return false;
       const view = new DataView(data.buffer, data.byteOffset, data.length);
@@ -486,10 +496,12 @@ export function createSolanaSettlement(options: SolanaSettlementOptions): Settle
           status = await statusOf();
           if (!status) throw new TransactionFailedError(hash, false);
         }
-        // The same message gives the same signature, so one that failed on-chain cannot run again.
-        if (status?.err) throw new TransactionFailedError(hash, false);
-        if (status && status.confirmationStatus !== 'processed')
+        // A block seen only at `processed` can still be dropped, with its success or its failure.
+        if (status && status.confirmationStatus !== 'processed') {
+          // The same message gives the same signature, so one that failed on-chain cannot run again.
+          if (status.err) throw new TransactionFailedError(hash, false);
           return { chain: SOLANA_CHAIN, txHash: hash };
+        }
       } catch (error) {
         if (error instanceof TransactionFailedError) throw error;
         lastError = error;

@@ -59,6 +59,19 @@ const reject = (reason: string): never => {
 
 type Parsed = ParsedKaleaEscrowInstruction<string>;
 
+/** The simulation error as text, for messages: RPC errors carry bigints, which JSON cannot write. */
+export const describeSimulationError = (err: unknown): string =>
+  JSON.stringify(err, (_, value) => (typeof value === 'bigint' ? Number(value) : value));
+
+/**
+ * Throws a plain error when the simulation could not run, so that it is never read as a refusal. A node that is
+ * behind does not know a recent blockhash.
+ */
+export function assertSimulationRan(err: unknown): void {
+  if (err === 'BlockhashNotFound')
+    throw new Error(`The simulation could not run: ${describeSimulationError(err)}`);
+}
+
 /** Settlement instructions, and the account of each that a token account creation may target. */
 const SETTLEMENT_TOKEN_ACCOUNT: Partial<Record<KaleaEscrowInstruction, string>> = {
   [KaleaEscrowInstruction.Release]: 'recipientToken',
@@ -215,7 +228,10 @@ export function createSolanaFeeSponsor(options: SolanaFeeSponsorOptions): FeeSpo
             commitment: 'confirmed',
           })
           .send();
-        if (simulation.value.err !== null) reject('the transaction fails in simulation');
+        const { err } = simulation.value;
+        assertSimulationRan(err);
+        if (err !== null)
+          reject(`the transaction fails in simulation: ${describeSimulationError(err)}`);
         assertIsTransactionWithinSizeLimit(tx);
         // The lifetime is the message's own blockhash; the signer only needs the bytes it signs.
         const [signatures] = await signer.signTransactions([

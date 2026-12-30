@@ -28,6 +28,7 @@ import {
   ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
   findAssociatedTokenAddress,
   SOLANA_CHAIN,
+  SYSTEM_PROGRAM_ADDRESS,
   TOKEN_PROGRAM_ADDRESS,
   toAccountRef,
 } from './accounts.ts';
@@ -131,6 +132,21 @@ describe('buildLock', () => {
     state.simulationError = { InstructionError: [0, { Custom: 6005 }] };
     await expect(adapter(rpc).buildLock(lockInput())).rejects.toThrow(/refuses/);
     await expect(adapter(rpc).buildExpire(escrow())).rejects.toThrow(/refuses/);
+  });
+
+  it('includes the simulation error in the refusal', async () => {
+    const { rpc, state } = rpcWith(f);
+    state.simulationError = { InstructionError: [0, { Custom: 6005n }] };
+    await expect(adapter(rpc).buildLock(lockInput())).rejects.toThrow(/refuses.*"Custom":6005/);
+  });
+
+  it('does not take a simulation that could not run for a refusal', async () => {
+    const { rpc, state } = rpcWith(f);
+    state.simulationError = 'BlockhashNotFound';
+    const error = await adapter(rpc)
+      .buildLock(lockInput())
+      .catch((e: Error) => e);
+    expect((error as Error).message).toBe('The simulation could not run: "BlockhashNotFound"');
   });
 
   it('refuses to build while the escrow is paused', async () => {
@@ -333,6 +349,13 @@ describe('canReceive', () => {
     expect(await (await withTokenAccount()).canReceive(account(), usdc(1n))).toBe(true);
   });
 
+  it('accepts a token account address that only holds SOL', async () => {
+    const ata = await findAssociatedTokenAddress(f.recipient.address, f.mint);
+    const funded = { owner: SYSTEM_PROGRAM_ADDRESS, data: new Uint8Array(0) };
+    const { rpc } = rpcWith(f, [[ata, funded]]);
+    expect(await adapter(rpc).canReceive(account(), usdc(1n))).toBe(true);
+  });
+
   it.each([
     ['frozen', () => ({ state: 2 })],
     ['owned by someone else', () => ({ owner: f.outsider.address })],
@@ -417,6 +440,11 @@ describe('submit', () => {
   it('accepts one that fails preflight because it already ran', async () => {
     const { settlement } = submitter({ sendError: preflightFailure(), sentStatus: confirmed });
     await expect(settlement.submit(await signedExpire())).resolves.toBeTruthy();
+  });
+
+  it('does not take a failure seen only at processed as final', async () => {
+    const { settlement } = submitter({ sentStatus: { err: 'x', confirmationStatus: 'processed' } });
+    await expect(settlement.submit(await signedExpire())).rejects.toThrow(TransactionUnknownError);
   });
 
   it('keeps the result unknown while the transaction may still land', async () => {

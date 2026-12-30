@@ -90,6 +90,16 @@ describe('createSolanaFeeSponsor', () => {
     );
   });
 
+  it('does not reject a transaction whose simulation could not run', async () => {
+    const unsigned = await settlement().buildRelease(escrow(), toAccountRef(f.depositor.address));
+    const signed = await signPayload(unsigned.payload, f.depositor);
+    chainRpc.state.simulationError = 'BlockhashNotFound';
+    const error = await sponsorPayload(signed).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(SponsorRejectedError);
+    expect((error as Error).message).toMatch(/BlockhashNotFound/);
+  });
+
   it('refuses extra signers, which would multiply the fee', async () => {
     const { instructions } = decodePayload(
       (await settlement().buildRelease(escrow(), toAccountRef(f.depositor.address))).payload,
