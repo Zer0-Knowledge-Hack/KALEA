@@ -269,6 +269,7 @@ KALEA/
 │   ├── shared/           # Domain types, pricing, order lifecycle and demo data
 │   ├── settlement/       # Chain-agnostic settlement ports
 │   ├── chain-stellar/    # Stellar adapter: SEP-10, escrow reader and watcher, testnet demo
+│   ├── chain-solana/     # Solana adapter: escrow transactions, fee sponsor and watcher
 │   └── rates-reflector/  # Reads the Reflector oracles on Stellar
 ├── contracts/
 │   ├── stellar/    # Soroban escrow v1 (reward vault, insurance pending)

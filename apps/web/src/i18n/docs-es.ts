@@ -951,9 +951,9 @@ export const docsEs: DocsDictionary = {
           ],
           ['Freighter', 'Wallet del merchant para el acceso con SEP-10.', 'implemented'],
           [
-            'Privy, acceso con wallet Solana',
-            'Métodos alternativos de acceso para merchants, en revisión en un pull request.',
-            'planned',
+            'Acceso con wallet Solana',
+            'Los merchants pueden acceder firmando un mensaje con una wallet de Solana.',
+            'implemented',
           ],
           [
             'Pollar y patrocinio de comisiones',

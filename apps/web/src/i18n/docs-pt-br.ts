@@ -946,9 +946,9 @@ export const docsPtBr: DocsDictionary = {
           ],
           ['Freighter', 'Carteira do merchant para o login com SEP-10.', 'implemented'],
           [
-            'Privy, login com carteira Solana',
-            'Métodos alternativos de login para merchants, em revisão em um pull request.',
-            'planned',
+            'Login com carteira Solana',
+            'Merchants podem entrar assinando uma mensagem com uma carteira Solana.',
+            'implemented',
           ],
           ['Pollar e patrocínio de taxas', 'Transações sem gas por meio de um relayer.', 'planned'],
           ['Provedores de KYC e identidade', 'Atrás de portas, ainda não escolhidos.', 'planned'],

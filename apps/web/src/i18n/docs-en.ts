@@ -923,9 +923,9 @@ export const docsEn = {
           ['Solana devnet', 'The Anchor escrow deployment. No API connection yet.', 'testnet'],
           ['Freighter', 'Merchant wallet for SEP-10 sign-in.', 'implemented'],
           [
-            'Privy, Solana wallet sign-in',
-            'Alternative merchant sign-in methods, in review in a pull request.',
-            'planned',
+            'Solana wallet sign-in',
+            'Merchants can sign in by signing a message with a Solana wallet.',
+            'implemented',
           ],
           ['Pollar and fee sponsorship', 'Gasless transactions through a relayer.', 'planned'],
           ['KYC and identity providers', 'Behind ports, not chosen yet.', 'planned'],

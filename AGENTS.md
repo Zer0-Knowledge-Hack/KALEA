@@ -39,6 +39,8 @@ Kalea is **B2B fiat <-> USDC ramp infrastructure for Latin America**.
 | --- | --- | --- | --- |
 | `packages/shared/` | Domain types, corridor catalogs, order lifecycle state machine | Pure TypeScript | Vitest (Unit) |
 | `packages/settlement/` | Chain-agnostic settlement ports and `ChainRegistry` (ADR 0001) | Pure TypeScript | Vitest (Unit) |
+| `packages/chain-stellar/` | Stellar adapter: SEP-10, settlement, fee sponsor and event watcher | TypeScript, `@stellar/stellar-sdk` | Vitest (Unit) |
+| `packages/chain-solana/` | Solana adapter: settlement, fee sponsor and event watcher | TypeScript, `@solana/kit` | Vitest (Unit) |
 | `packages/rates-reflector/` | Reflector SEP-40 oracle reader for the reference-rate cross-check (read-only simulation) | TypeScript, `@stellar/stellar-sdk` | Vitest (Unit) |
 | `apps/api/` | Integrator `/v1` API, merchant SEP-10 challenge/login, demo endpoints | Hono, Node.js, Zod | Vitest (Unit & Integration) |
 | `apps/web/` | B2B integrator landing (en, es, pt-br), interactive quote demo, brand guidelines | Astro 7 (`^7.4.7`), Preact islands, Tailwind 4 | Playwright (E2E) |
