@@ -647,7 +647,7 @@ export const docsEs: DocsDictionary = {
         id: 'integration',
         title: 'Consideraciones de integración',
         list: [
-          'Idempotencia: repetir la transición que produjo el estado actual de una orden es seguro y devuelve la orden sin cambios. `POST /v1/orders` también se puede reintentar sin riesgo: cada cotización crea una sola orden, así que tras una falla de red vuelve a enviar los mismos `quoteId`, `endUserRef`, `endUserAccount` y `payee`. Recibes la orden original con 200, aunque la cotización ya haya vencido.',
+          'Idempotencia: repetir la transición que produjo el estado actual de una orden es seguro y devuelve la orden sin cambios. `POST /v1/orders` requiere el header `Idempotency-Key` (1–255 caracteres ASCII imprimibles, sin espacios): repetir la misma clave y cuerpo devuelve la orden original con 200 aunque la cotización haya vencido, mientras que reutilizar la clave con otro cuerpo devuelve `409 idempotency_key_reused`.',
           'Reintentos: reintenta 429 tras `Retry-After` y 503 tras una breve espera con backoff. No reintentes otros errores 4xx sin cambiar la solicitud.',
           'Webhooks: no están implementados. Consulta `GET /v1/orders/{id}` para seguir una orden.',
           'Paginación: no está implementada. `GET /v1/orders` devuelve todas tus órdenes.',

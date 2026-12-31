@@ -469,11 +469,40 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     })
     .post('/orders', requireIntegrator, async (c) => {
       const integrator = integratorOf(c.get('actor'));
+      const idempotencyKey = c.req.header('Idempotency-Key');
+      if (!idempotencyKey || !/^[\x21-\x7e]{1,255}$/.test(idempotencyKey)) {
+        throw new ApiError(
+          400,
+          'invalid_request',
+          'Idempotency-Key header is required (1-255 printable ASCII characters, no whitespace)',
+        );
+      }
       const { quoteId, endUserRef, endUserAccount, payee } = await parseBody(c, orderSchema);
+      const fingerprintBytes = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(
+          JSON.stringify([quoteId, endUserRef, endUserAccount, payee?.qrPayload ?? null]),
+        ),
+      );
+      const fingerprint = Array.from(new Uint8Array(fingerprintBytes), (b) =>
+        b.toString(16).padStart(2, '0'),
+      ).join('');
       await assertEndUserAccount(integrator.id, quoteId, endUserAccount);
-      // The quote is checked and used in one unit of work, so concurrent requests share one order; capacity and
-      // fee are reserved by storing that order.
+      // The idempotency key and quote are checked and used in one unit of work, so concurrent requests share one
+      // order; capacity and fee are reserved by storing that order.
       const { order, created } = await persistence.transaction(async (repos) => {
+        const storedKey = await repos.idempotencyKeys.get(integrator.id, idempotencyKey);
+        if (storedKey) {
+          if (storedKey.fingerprint !== fingerprint) {
+            throw new ApiError(
+              409,
+              'idempotency_key_reused',
+              'This Idempotency-Key was already used for a different request',
+            );
+          }
+          const existing = await repos.orders.get(storedKey.orderId);
+          if (existing) return { order: existing, created: false };
+        }
         const used = await repos.orders.byQuote(quoteId);
         if (used?.integratorId === integrator.id) {
           // A retry of the request that created the order returns that order, even after the quote expired.
@@ -569,6 +598,12 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           updatedAt: at,
         };
         await repos.orders.save(order, { actor: 'integrator', reason: 'order_created' });
+        await repos.idempotencyKeys.insert({
+          integratorId: integrator.id,
+          key: idempotencyKey,
+          fingerprint,
+          orderId: order.id,
+        });
         await repos.quotes.delete(quoteId);
         return { order, created: true };
       });
@@ -662,7 +697,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       '*',
       cors({
         origin: config.webOrigin,
-        allowHeaders: ['Authorization', 'Content-Type', 'X-API-Key'],
+        allowHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-API-Key'],
       }),
     )
     .get('/health', (c) => c.json({ ok: true, network: config.stellarNetwork }))

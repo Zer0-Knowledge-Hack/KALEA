@@ -102,10 +102,14 @@ export async function runApiBuy(
     if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-    async function call<T>(path: string, body?: unknown): Promise<T> {
+    async function call<T>(
+      path: string,
+      body?: unknown,
+      headers?: Record<string, string>,
+    ): Promise<T> {
       const response = await fetch(url + path, {
         method: body ? 'POST' : 'GET',
-        headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKey },
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKey, ...headers },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       if (!response.ok)
@@ -140,11 +144,15 @@ export async function runApiBuy(
       amount: config.amount,
       amountIn: 'usdc',
     });
-    const created = await call<{ order: OrderView }>('/v1/orders', {
-      quoteId: quote.id,
-      endUserRef: 'demo-user',
-      endUserAccount: formatAccountRef(CHAIN, parties.user),
-    });
+    const created = await call<{ order: OrderView }>(
+      '/v1/orders',
+      {
+        quoteId: quote.id,
+        endUserRef: 'demo-user',
+        endUserAccount: formatAccountRef(CHAIN, parties.user),
+      },
+      { 'Idempotency-Key': `demo_${quote.id}` },
+    );
     const { id, fiatAmount, usdcAmount } = created.order;
     print(`   Order ${id}: ${created.order.status}`);
     print(`   The user pays ${fiatAmount} BRL and receives ${usdcAmount} USDC`);

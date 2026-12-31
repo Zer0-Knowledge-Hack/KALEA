@@ -181,9 +181,14 @@ describe('POST /v1/orders', () => {
     const { quote } = await (
       await ctx.call('/v1/quotes', { key: KEYS.wallet, body: input })
     ).json();
-    const order = (body: object = {}, key: string = KEYS.wallet) =>
+    const order = (
+      body: object = {},
+      key: string = KEYS.wallet,
+      idempotencyKey: string = `idem_${quote.id}`,
+    ) =>
       ctx.call('/v1/orders', {
         key,
+        headers: { 'Idempotency-Key': idempotencyKey },
         body: { quoteId: quote.id, endUserRef: 'user-42', endUserAccount: END_USER, ...body },
       });
     const orders = async () =>
@@ -213,7 +218,11 @@ describe('POST /v1/orders', () => {
     const { call, placeOrder } = setup();
     const valid = { quoteId: 'qte_a', endUserRef: 'user-42', endUserAccount: END_USER };
     const order = (body: object) =>
-      call('/v1/orders', { key: KEYS.wallet, body: { ...valid, ...body } });
+      call('/v1/orders', {
+        key: KEYS.wallet,
+        headers: { 'Idempotency-Key': 'idem_bad_text' },
+        body: { ...valid, ...body },
+      });
     for (const bad of ['user\u0000', 'user\ud800']) {
       for (const body of [
         { quoteId: bad },
@@ -255,6 +264,7 @@ describe('POST /v1/orders', () => {
     const endUserAccount = `${SOLANA_DEVNET}:EndUser111`;
     const order = {
       key: KEYS.wallet,
+      headers: { 'Idempotency-Key': `idem_${quote.id}` },
       body: { quoteId: quote.id, endUserRef: 'user-42', endUserAccount },
     };
     const created = await call('/v1/orders', order);
@@ -342,12 +352,15 @@ describe('POST /v1/orders', () => {
     const payee = { qrPayload: '000201...' };
     expect((await order({ payee })).status).toBe(201);
     expect((await order({ payee })).status).toBe(200);
-    for (const other of [
+    for (const [i, other] of [
       { payee, endUserRef: 'user-43' },
       { payee: { qrPayload: '000202' } },
       { payee, endUserAccount: `stellar:testnet:${createStellarKeypair().publicKey}` },
-    ])
-      expect(await codeOf(await order(other))).toEqual([409, 'quote_already_used']);
+    ].entries())
+      expect(await codeOf(await order(other, KEYS.wallet, `idem-other-${i}`))).toEqual([
+        409,
+        'quote_already_used',
+      ]);
     expect(await orders()).toHaveLength(1);
   });
 
@@ -458,10 +471,34 @@ describe('POST /v1/orders', () => {
     });
   });
 
+  it('requires Idempotency-Key and replays or rejects reuse', async () => {
+    const { call, quote, order } = await setupQuoted();
+    const missing = await call('/v1/orders', {
+      key: KEYS.wallet,
+      body: { quoteId: quote.id, endUserRef: 'user-42', endUserAccount: END_USER },
+    });
+    expect(await codeOf(missing)).toEqual([400, 'invalid_request']);
+
+    const bad = await order({}, KEYS.wallet, 'has space');
+    expect(await codeOf(bad)).toEqual([400, 'invalid_request']);
+
+    const first = await order({}, KEYS.wallet, 'idem-fixed');
+    expect(first.status).toBe(201);
+    const created = (await first.json()).order;
+
+    const replay = await order({}, KEYS.wallet, 'idem-fixed');
+    expect(replay.status).toBe(200);
+    expect((await replay.json()).order).toEqual(created);
+
+    const conflict = await order({ endUserRef: 'other-user' }, KEYS.wallet, 'idem-fixed');
+    expect(await codeOf(conflict)).toEqual([409, 'idempotency_key_reused']);
+  });
+
   it('rejects requests without a quote or with pricing fields of their own', async () => {
     const { order, call } = await setupQuoted();
     const old = await call('/v1/orders', {
       key: KEYS.wallet,
+      headers: { 'Idempotency-Key': 'idem_old' },
       body: { ...buyBo, endUserRef: 'user-42', endUserAccount: END_USER },
     });
     expect(await codeOf(old)).toEqual([400, 'invalid_request']);

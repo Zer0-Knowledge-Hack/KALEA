@@ -73,6 +73,7 @@ export function setup(overrides: Partial<AppConfig> = {}) {
     const { quote } = await quoted.json();
     return call('/v1/orders', {
       key,
+      headers: { 'Idempotency-Key': `idem_${quote.id}` },
       body: { quoteId: quote.id, endUserRef, endUserAccount, payee },
     });
   }
