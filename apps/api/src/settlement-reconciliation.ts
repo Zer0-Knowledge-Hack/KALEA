@@ -6,6 +6,7 @@ import type { EscrowState, SettlementPort } from '@kalea/settlement';
 import { ORDER_TRANSITIONS, isTerminalStatus, type Order, type OrderStatus } from '@kalea/shared';
 import { escrowTermsOf } from './escrow-terms.js';
 import { SIMULATED_ESCROW, applyTransition } from './lifecycle.js';
+import { resolutionReasonOf } from './resolution.js';
 import type { OrderChange } from './persistence/history.js';
 import type { Persistence, Repositories } from './persistence/port.js';
 import { hasReached, mismatches, rejectEscrow } from './settlement-events.js';
@@ -97,7 +98,10 @@ async function catchUp(
       onChain: escrow.status,
     };
   for (const status of path)
-    current = await applyTransition(repos, current, status, now, RECOVERED);
+    current = await applyTransition(repos, current, status, now, {
+      ...RECOVERED,
+      resolutionReason: await resolutionReasonOf(repos, current, status),
+    });
   return undefined;
 }
 

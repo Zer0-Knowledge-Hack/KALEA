@@ -1,11 +1,14 @@
 import {
+  combineStellarResolution,
   createStellarFeeSponsor,
   createStellarSettlement,
   createStellarSettlementReader,
   stellarAccountOf,
+  stellarTransactionHash,
 } from '@kalea/chain-stellar';
 import { createChainRegistry, type ChainRegistry } from '@kalea/settlement';
 import { env } from './env.js';
+import { RESOLUTION_WINDOW_MS, type DisputeNetwork } from './operator/disputes.js';
 import type { Persistence } from './persistence/port.js';
 import { cursorStoreOf } from './settlement-events.js';
 import { createSettlementSync, type SettlementSync } from './settlement-sync.js';
@@ -21,8 +24,14 @@ export function liveSettlementSync(persistence: Persistence): SettlementSync | u
   );
 }
 
+/** A ledger closes every 5 seconds or so. */
+const LEDGER_MS = 5_000;
+
 /** What builds, pays for and submits the order actions; undefined unless ESCROW_CONTRACT_ID and FEE_SPONSOR_SECRET are set. */
-function liveTransactions(persistence: Persistence) {
+function liveTransactions(
+  persistence: Persistence,
+  overrides: { authorizationLedgers?: number; resultTimeoutMs?: number } = {},
+) {
   if (!env.escrow || !env.feeSponsorSecret) return undefined;
   const { chain, rpcUrl, contractId: escrowContractId } = env.escrow;
   const secret = env.feeSponsorSecret;
@@ -48,6 +57,7 @@ function liveTransactions(persistence: Persistence) {
       sponsor: sponsorAccount,
       resultTimeoutMs: 15_000,
       ...submission,
+      ...overrides,
     }),
   };
 }
@@ -56,6 +66,22 @@ function liveTransactions(persistence: Persistence) {
 export function liveTimeoutActions(persistence: Persistence): TimeoutActionPort | undefined {
   const live = liveTransactions(persistence);
   return live && createTimeoutActions(live);
+}
+
+/** For the operator commands: the resolution of a dispute, with time for each signer of the arbiter to sign it. */
+export function liveDisputes(persistence: Persistence): DisputeNetwork | undefined {
+  const live = liveTransactions(persistence, {
+    authorizationLedgers: RESOLUTION_WINDOW_MS / LEDGER_MS,
+    resultTimeoutMs: 90_000,
+  });
+  return (
+    live && {
+      settlement: live.settlement,
+      feeSponsor: live.sponsor,
+      combine: combineStellarResolution,
+      hashOf: stellarTransactionHash,
+    }
+  );
 }
 
 /** The configured networks. The one of the escrow settles on-chain when its transactions can be paid for. */

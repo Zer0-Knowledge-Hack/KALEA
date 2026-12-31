@@ -8,6 +8,7 @@ import type {
   Quote,
   RateSourceName,
 } from '@kalea/shared';
+import type { Resolution } from '../resolution.js';
 import type { HistoryEntry, OrderChange } from './history.js';
 
 /** SHA-256 hex digest of an integrator API key. Raw keys are never stored. */
@@ -72,9 +73,9 @@ export interface EventKey {
 export interface OrderTransaction {
   id: string;
   orderId: string;
-  action: 'lock' | 'mark_paid' | 'release' | 'cancel' | 'dispute';
-  /** Who asked for it, and the only one who can submit it. */
-  actor: 'integrator' | 'merchant';
+  action: 'lock' | 'mark_paid' | 'release' | 'cancel' | 'dispute' | 'resolve';
+  /** Who asked for it, and the only one who can submit it. The arbiter uses the operator commands, not the API. */
+  actor: 'integrator' | 'merchant' | 'arbiter';
   /** What the signed answer is checked against. */
   built: UnsignedTx;
   /** ISO 8601. Not accepted from then on. */
@@ -84,6 +85,8 @@ export interface OrderTransaction {
   txHash: string | null;
   /** False while its result is unknown. */
   confirmed: boolean;
+  /** Only of a `resolve`. */
+  resolution?: Resolution;
 }
 
 /** A file that a party added to a disputed order. */
