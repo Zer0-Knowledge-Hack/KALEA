@@ -50,11 +50,13 @@ const FROM: Record<OrderAction, OrderStatus> = {
   cancel: 'escrow_locked',
   release: 'fiat_sent',
   dispute: 'fiat_sent',
+  resolve: 'disputed',
 };
 
 /** Who signs: the one who locks the USDC releases it, and the one who pays the fiat marks it or cancels. */
 function mayTake({ side }: Order, action: OrderAction, { kind }: Actor): boolean {
   if (action === 'dispute') return true;
+  if (action === 'resolve') return false;
   const depositor: Actor['kind'] = side === 'buy' ? 'merchant' : 'integrator';
   return (kind === depositor) === (action === 'lock' || action === 'release');
 }

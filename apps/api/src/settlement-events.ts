@@ -22,6 +22,7 @@ import { escrowTermsOf } from './escrow-terms.js';
 import { applyTransition } from './lifecycle.js';
 import type { OrderChange } from './persistence/history.js';
 import type { EventKey, Persistence, Repositories } from './persistence/port.js';
+import { resolutionReasonOf } from './resolution.js';
 
 /** An event that moved no order. None of them is fixed by a retry. */
 export type EventProblem = { event: SettlementEvent } & (
@@ -138,7 +139,12 @@ async function apply(
   }
   if (!canTransition(order.status, status))
     return { reason: 'invalid_transition', orderId, status: order.status, event };
-  const change: OrderChange = { actor: 'chain', reason: 'escrow_event', txHash: event.txHash };
+  const change: OrderChange = {
+    actor: 'chain',
+    reason: 'escrow_event',
+    txHash: event.txHash,
+    resolutionReason: await resolutionReasonOf(repos, order, status, event.txHash),
+  };
   await applyTransition(repos, order, status, Date.parse(event.at), change, lock);
   return undefined;
 }

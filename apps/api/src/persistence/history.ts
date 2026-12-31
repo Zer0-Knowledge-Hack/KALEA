@@ -3,6 +3,7 @@
  * only: no personal data.
  */
 import type { Order, OrderStatus } from '@kalea/shared';
+import type { ResolutionReason } from '../resolution.js';
 import type { OrderEvidence } from './port.js';
 
 /** `chain` is an escrow event and `system` is the API acting on its own. */
@@ -40,6 +41,8 @@ export interface HistoryEntry {
   at: string;
   txHash: string | null;
   evidenceHash: string | null;
+  /** Why the arbiter closed a dispute. Only in the entry of that change. */
+  resolutionReason?: ResolutionReason;
 }
 
 /** Why an order changes status: what the order itself does not say. */
@@ -48,6 +51,7 @@ export interface OrderChange {
   reason: HistoryReason;
   txHash?: string;
   evidenceHash?: string;
+  resolutionReason?: ResolutionReason | undefined;
 }
 
 /**
@@ -71,6 +75,7 @@ export function transitionEntry(
     at: order.updatedAt,
     txHash: change.txHash ?? null,
     evidenceHash: change.evidenceHash ?? null,
+    ...(change.resolutionReason && { resolutionReason: change.resolutionReason }),
   };
 }
 

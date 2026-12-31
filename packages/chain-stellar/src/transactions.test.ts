@@ -20,11 +20,15 @@ import {
   SponsorRejectedError,
   TransactionFailedError,
   TransactionUnknownError,
+  combineStellarResolution,
   createStellarFeeSponsor,
   createStellarSettlement,
   createStellarKeyWallet,
   createStellarWalletAuth,
+  readStellarResolution,
+  signStellarResolution,
   signStellarTransaction,
+  stellarTransactionHash,
 } from './index';
 
 const CHAIN = 'stellar:testnet';
@@ -577,6 +581,118 @@ describe('sponsoring', () => {
   it('accepts an adapter whose sponsor takes only the signed payload', () => {
     const single: FeeSponsorPort = { chain: CHAIN, sponsor: async (signed) => signed };
     expect(single.sponsor).toHaveLength(1);
+  });
+});
+
+describe('resolving with several signers', () => {
+  const signers = [Keypair.random(), Keypair.random()] as const;
+  const signersOf = (tx: SignedTx) => {
+    const { signature } = (payloadOf(tx.signedPayload).auth[0]!.credentials as any).value;
+    return scValToNative(signature).map((item: any) =>
+      Buffer.from(item.public_key).toString('hex'),
+    );
+  };
+  const resolved = async (outcome: 'release' | 'refund' = 'release') => {
+    const built = await settlement.buildResolve(ref, outcome);
+    const signed = await Promise.all(signers.map((key) => signStellarTransaction(built, key)));
+    return { built, signed };
+  };
+
+  it('reads what a signer approves from the payload', async () => {
+    const { built } = await resolved('refund');
+    expect(readStellarResolution(built)).toEqual({
+      escrowId: ref.escrowId,
+      outcome: 'refund',
+      arbiter: arbiter.publicKey(),
+      validUntilLedger: LEDGER + 12,
+    });
+    expect(readStellarResolution((await resolved()).built).outcome).toBe('release');
+  });
+
+  it('refuses to read anything that is not a resolution alone', async () => {
+    const { built } = await resolved();
+    const release = await settlement.buildRelease(ref, account(depositor));
+    const { hostFunction } = payloadOf(built.payload);
+    const call = callOf({ hostFunction });
+    const other = invoke(ESCROW, 'resolve', [
+      nativeToScVal(8n, { type: 'u64' }),
+      nativeToScVal(true),
+    ]);
+    const withAuth = (auth: xdr.SorobanAuthorizationEntry[]) =>
+      new xdr.InvokeHostFunctionOp({ hostFunction, auth }).toXDR('base64');
+    for (const payload of [
+      release.payload,
+      'AAAA',
+      withAuth([]),
+      withAuth([entryFor(arbiter, call), entryFor(arbiter, call, 6n)]),
+      withAuth([entryFor(null, call)]),
+      withAuth([entryFor(arbiter, callOf({ hostFunction: other }))]),
+      withAuth([entryFor(arbiter, call, 5n, [transfer(stranger.publicKey(), 1n)])]),
+    ])
+      expect(() => readStellarResolution({ chain: CHAIN, payload })).toThrow(TypeError);
+  });
+
+  it('joins the signatures in the order the network asks for, and the sponsor accepts them', async () => {
+    const { built, signed } = await resolved();
+    const keys = signers.map((key) => Buffer.from(key.rawPublicKey()).toString('hex')).sort();
+    for (const files of [signed, [...signed].reverse()]) {
+      const combined = combineStellarResolution(built, files, 2);
+      expect(signersOf(combined)).toEqual(keys);
+      const sponsored = await feeSponsor.sponsor(combined, built);
+      const { txHash } = await settlement.submit(sponsored);
+      expect(stellarTransactionHash(sponsored)).toBe(txHash);
+    }
+  });
+
+  it('signs only the escrow and the outcome that the signer decided', async () => {
+    const { built, signed } = await resolved('refund');
+    const [first] = signers;
+    const sign = (escrowId: string, outcome: string) =>
+      signStellarResolution(built, { escrowId, outcome }, first.secret());
+    await expect(sign(ref.escrowId, 'release')).rejects.toThrow('would refund escrow');
+    await expect(sign(`${ESCROW}:8`, 'refund')).rejects.toThrow('not what you decided');
+    const answer = await sign(ref.escrowId, 'refund');
+    expect(answer.signer).toBe(first.publicKey());
+    expect(answer.signed).toEqual(signed[0]);
+  });
+
+  it('refuses too few signers, and signatures that are not for this resolution', async () => {
+    const { built, signed } = await resolved();
+    const combine = (files: SignedTx[]) => () => combineStellarResolution(built, files, 2);
+    expect(combine([])).toThrow('has 0');
+    expect(combine([signed[0]!])).toThrow('has 1');
+    expect(combine([signed[0]!, signed[0]!])).toThrow('has 1');
+    expect(combine([signed[0]!, { chain: CHAIN, signedPayload: built.payload }])).toThrow(
+      'no signature',
+    );
+    expect(combine([signed[0]!, (await resolved('refund')).signed[1]!])).toThrow(
+      'not for this resolution',
+    );
+    // A signature of another payload, moved into this one.
+    const { hostFunction, auth } = payloadOf(signed[1]!.signedPayload);
+    const {
+      address: owner,
+      nonce,
+      signatureExpirationLedger,
+    } = (auth[0]!.credentials as any).value;
+    const foreign = payloadOf((await resolved('refund')).signed[1]!.signedPayload).auth[0]!;
+    const forged = edited(signed[1]!, {
+      hostFunction,
+      auth: [
+        new xdr.SorobanAuthorizationEntry({
+          rootInvocation: auth[0]!.rootInvocation,
+          credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+            new xdr.SorobanAddressCredentials({
+              address: owner,
+              nonce,
+              signatureExpirationLedger,
+              signature: (foreign.credentials as any).value.signature,
+            }),
+          ),
+        }),
+      ],
+    });
+    expect(combine([signed[0]!, forged])).toThrow('is not valid');
   });
 });
 

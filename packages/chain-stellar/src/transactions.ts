@@ -119,7 +119,7 @@ function contextOf(
 }
 
 /** The same authorization with another expiry or signature. */
-function withCredentials(
+export function withCredentials(
   entry: xdr.SorobanAuthorizationEntry,
   change: { signatureExpirationLedger?: number; signature?: xdr.ScVal },
 ): xdr.SorobanAuthorizationEntry {
@@ -144,10 +144,11 @@ function withCredentials(
   });
 }
 
-const encode = (action: Action) => action.toXDR('base64');
-const decode = (payload: string): Action => xdr.InvokeHostFunctionOp.fromXDR(payload, 'base64');
+export const encode = (action: Action) => action.toXDR('base64');
+export const decode = (payload: string): Action =>
+  xdr.InvokeHostFunctionOp.fromXDR(payload, 'base64');
 /** The action without its signatures, which is all that the owner may add. */
-const unsigned = ({ hostFunction, auth }: Action) =>
+export const unsigned = ({ hostFunction, auth }: Action) =>
   encode(
     new xdr.InvokeHostFunctionOp({
       hostFunction,
