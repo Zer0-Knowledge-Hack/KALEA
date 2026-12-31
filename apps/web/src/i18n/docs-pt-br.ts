@@ -78,11 +78,13 @@ export const docsPtBr: DocsDictionary = {
     auth: '60 requisições por minuto por IP',
     transactions:
       '60 requisições por minuto por integrador ou merchant, compartilhadas entre construir e enviar',
+    evidence: '60 requisições por minuto por integrador ou merchant',
   },
   params: {
     action: 'O que o dono da ação vai assinar.',
     evidence:
       'Hash SHA-256 do comprovante de pagamento, em hexadecimal minúsculo. Só para `mark_paid`.',
+    category: 'O que o arquivo mostra. Não muda como ele é tratado.',
     transactionId: 'O `id` da transação que a API construiu.',
     signedPayload: 'O que a carteira devolveu depois de assinar o `payload`.',
     id: 'Id da ordem devolvido na criação, por exemplo `ord_…`.',
@@ -173,6 +175,16 @@ export const docsPtBr: DocsDictionary = {
       purpose:
         'Recebe o conteúdo assinado, compara com o que a API construiu, paga a taxa da rede e o envia uma única vez. A ordem não muda aqui: ela muda quando chega o evento do seu escrow. Com `confirmed: false` o resultado ainda não é conhecido: consulte a ordem durante dois minutos. Se o status não tiver mudado até lá, construa e assine uma nova transação. A rede recusa uma ação que já foi executada, então ela nunca acontece duas vezes.',
     },
+    addEvidence: {
+      summary: 'Adicionar evidência a uma disputa',
+      purpose:
+        'Adiciona um arquivo a uma ordem em status `disputed`, para o árbitro ler. O corpo é o próprio arquivo: um JPEG, um PNG ou um PDF de até 2 MB (2.000.000 bytes). Cada parte pode adicionar até cinco, e nenhuma pode alterá-los nem excluí-los. A API calcula o `hash` SHA-256 e o registra no histórico. Enviar o mesmo arquivo de novo devolve o primeiro registro com 200. A ordem não muda. Isto é um piloto: envie apenas arquivos de teste, nunca um comprovante real.',
+    },
+    listEvidence: {
+      summary: 'Listar sua evidência',
+      purpose:
+        'Os registros dos arquivos que quem chama adicionou à ordem, do mais antigo ao mais recente. Os da outra parte não são listados.',
+    },
     orderEvent: {
       summary: 'Avançar o ciclo de vida da ordem (simulação)',
       purpose:
@@ -230,6 +242,11 @@ export const docsPtBr: DocsDictionary = {
     not_found: 'A rota não existe.',
     settlement_unavailable:
       'Esta ordem não é liquidada on-chain, então não tem transações para assinar.',
+    order_not_disputed: 'Somente uma ordem em status `disputed` recebe evidência.',
+    evidence_limit_reached: 'Você já adicionou cinco arquivos a esta ordem.',
+    file_too_large: 'O arquivo passa de 2 MB (2.000.000 bytes).',
+    unsupported_file_type:
+      'O arquivo não é um JPEG, um PNG nem um PDF. O conteúdo é verificado, não o tipo declarado.',
     settled_on_chain: 'Esta ordem só muda por meio do seu escrow. Solicite uma transação.',
     lock_in_flight:
       'O bloqueio desta ordem já foi enviado, então ela não pode ser cancelada por solicitação.',

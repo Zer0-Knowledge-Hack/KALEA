@@ -11,7 +11,7 @@ import {
   type Group,
   type Param,
 } from '../../lib/docs/endpoints';
-import { clientSamples } from '../../lib/docs/samples';
+import { FILE_TYPE, clientSamples } from '../../lib/docs/samples';
 import { toJson } from '../../lib/docs/highlight';
 import { useDocs, type Locale } from '../../i18n';
 import Icon from '../ui/Icon.astro';
@@ -55,6 +55,7 @@ const headersFor = (e: Endpoint) => {
   if (e.auth === 'merchant')
     rows.push(['`Authorization`', '`Bearer <merchant_token>`', d.authLabels.merchant]);
   if (e.request !== undefined) rows.push(['`Content-Type`', '`application/json`', ui.required]);
+  if (e.file) rows.push(['`Content-Type`', `\`${FILE_TYPE}\``, ui.optional]);
   return rows;
 };
 const statusRows = (e: Endpoint) =>
