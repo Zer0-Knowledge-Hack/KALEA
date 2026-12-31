@@ -95,9 +95,9 @@ test.describe('Documentation page', () => {
     await expect(results.locator('a').first()).toContainText('/cancel');
   });
 
-  test('does not document features the API lacks', async ({ page }) => {
+  test('documents Idempotency-Key and omits features the API still lacks', async ({ page }) => {
     await page.goto('/docs/');
-    expect(await page.locator('main').innerText()).not.toMatch(/Idempotency-Key/i);
+    expect(await page.locator('main').innerText()).toMatch(/Idempotency-Key/i);
     await expect(page.locator('#api-sdk')).toContainText(
       'Webhooks are planned and not implemented',
     );
