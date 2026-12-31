@@ -156,7 +156,11 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
     history: {
       recordRejection: async (entry) => append((s) => s.history, entry),
       ofOrder: async (id, page) => {
-        const entries = read().history.filter((e) => e.orderId === id);
+        const entries = read().history.filter(
+          (e) =>
+            e.orderId === id &&
+            (!page || e.reason !== 'evidence_added' || e.actor === page.evidenceOf),
+        );
         return copy(page ? entries.slice(page.offset, page.offset + page.limit) : entries);
       },
     },

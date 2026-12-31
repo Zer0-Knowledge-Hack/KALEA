@@ -162,8 +162,14 @@ export interface Repositories {
   history: {
     /** Records something that did not change an order. Entries of changes come from `orders.save`. */
     recordRejection(entry: HistoryEntry & { outcome: 'rejected' }): Promise<void>;
-    /** Oldest first. `page` skips `offset` entries and returns at most `limit`; without it, every entry. */
-    ofOrder(orderId: string, page?: { offset: number; limit: number }): Promise<HistoryEntry[]>;
+    /**
+     * Oldest first. `page` skips `offset` entries and returns at most `limit`; without it, every entry. A page counts
+     * only what the party `evidenceOf` may see, which leaves out the evidence that the other party added.
+     */
+    ofOrder(
+      orderId: string,
+      page?: { offset: number; limit: number; evidenceOf: OrderEvidence['actor'] },
+    ): Promise<HistoryEntry[]>;
   };
   evidence: {
     /** Stores the record, its file and its history entry. Records are never changed or deleted. */

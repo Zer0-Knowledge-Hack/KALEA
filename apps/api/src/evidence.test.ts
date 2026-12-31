@@ -127,6 +127,33 @@ describe('evidence of a disputed order', () => {
     expect((await list('merchant')).evidence).toEqual([theirs.evidence]);
   });
 
+  it('leaves the evidence of the other party out of every page of the history', async () => {
+    const { upload, call, id } = await placed();
+    const theirs = [await upload('merchant', file(PDF)), await upload('merchant', file(JPEG))];
+    const mine = await upload('integrator', file(PNG));
+    const read = async (query: string) =>
+      (await call(`/v1/orders/${id}/history${query}`, { key: KEYS.wallet })).json();
+
+    const { history } = await read('');
+    expect(history.map((e: { to: string; reason: string }) => [e.to, e.reason])).toEqual([
+      ['created', 'order_created'],
+      ['escrow_locked', 'requested'],
+      ['fiat_sent', 'requested'],
+      ['disputed', 'requested'],
+      ['disputed', 'evidence_added'],
+    ]);
+    expect(history.at(-1).evidenceHash).toBe(mine.evidence.hash);
+    for (const { evidence } of theirs) expect(JSON.stringify(history)).not.toContain(evidence.hash);
+
+    const paged = [];
+    for (let cursor: string | null = ''; cursor !== null;) {
+      const page: any = await read(`?limit=2${cursor && `&cursor=${cursor}`}`);
+      paged.push(...page.history);
+      cursor = page.nextCursor;
+    }
+    expect(paged).toEqual(history);
+  });
+
   it('hides the order from anyone else', async () => {
     const { upload, list } = await placed();
     expect(await upload('other', file(PNG))).toMatchObject({

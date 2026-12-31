@@ -155,7 +155,7 @@ export const docsEn = {
     orderHistory: {
       summary: 'Get the history of an order',
       purpose:
-        'Every change of the order and every rejected request or escrow event, oldest first, with actor, reason code and, where they exist, transaction and evidence hashes. Entries are never changed or deleted. The list is paginated: while `nextCursor` is not null, send it back as `cursor` to read the next page.',
+        'Every change of the order and every rejected request or escrow event, oldest first, with actor, reason code and, where they exist, transaction and evidence hashes. Of the evidence of a dispute, only yours is shown. Entries are never changed or deleted. The list is paginated: while `nextCursor` is not null, send it back as `cursor` to read the next page.',
     },
     cancelOrder: {
       summary: 'Cancel an order',

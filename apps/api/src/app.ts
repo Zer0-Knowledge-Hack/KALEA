@@ -599,7 +599,11 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const { id } = await findOrder(persistence, c.req.param('id'), c.get('actor'));
       const { limit, cursor: offset } = parseQuery(c, historyQuerySchema);
       // One entry more tells whether there is a next page.
-      const entries = await persistence.history.ofOrder(id, { offset, limit: limit + 1 });
+      const entries = await persistence.history.ofOrder(id, {
+        offset,
+        limit: limit + 1,
+        evidenceOf: 'integrator',
+      });
       return c.json({
         history: entries.slice(0, limit),
         nextCursor: entries.length > limit ? historyCursor(offset + limit) : null,

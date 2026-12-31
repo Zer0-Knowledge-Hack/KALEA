@@ -153,7 +153,7 @@ export const docsPtBr: DocsDictionary = {
     orderHistory: {
       summary: 'Obter o histórico de uma ordem',
       purpose:
-        'Cada mudança da ordem e cada solicitação ou evento de escrow rejeitado, do mais antigo ao mais recente, com ator, código de motivo e, quando existem, os hashes da transação e da evidência. As entradas nunca são alteradas nem apagadas. A lista é paginada: enquanto `nextCursor` não for null, envie-o como `cursor` para ler a próxima página.',
+        'Cada mudança da ordem e cada solicitação ou evento de escrow rejeitado, do mais antigo ao mais recente, com ator, código de motivo e, quando existem, os hashes da transação e da evidência. Da evidência de uma disputa, só a sua é mostrada. As entradas nunca são alteradas nem apagadas. A lista é paginada: enquanto `nextCursor` não for null, envie-o como `cursor` para ler a próxima página.',
     },
     cancelOrder: {
       summary: 'Cancelar uma ordem',

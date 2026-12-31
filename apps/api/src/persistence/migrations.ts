@@ -139,6 +139,8 @@ const MIGRATIONS: readonly (readonly string[])[] = [
       evidence_id text PRIMARY KEY REFERENCES order_evidence (id),
       content bytea NOT NULL
     )`,
+    `CREATE TRIGGER order_evidence_files_no_update BEFORE UPDATE ON order_evidence_files
+     FOR EACH STATEMENT EXECUTE FUNCTION order_evidence_is_append_only()`,
   ],
 ];
 

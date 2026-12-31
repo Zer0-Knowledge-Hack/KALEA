@@ -135,6 +135,7 @@ it('refuses to update or delete the records of evidence in the database', async 
     "UPDATE order_evidence SET order_id = 'b'",
     'DELETE FROM order_evidence',
     'TRUNCATE order_evidence CASCADE',
+    "UPDATE order_evidence_files SET content = ''",
   ])
     await expect(db.query(statement)).rejects.toThrow(/append-only/);
   expect(await p.evidence.byOrder('a')).toEqual([record]);
@@ -234,7 +235,7 @@ describe.each(adapters)('%s persistence', (name, create) => {
     await p.orders.save(order('a', 'escrow_locked'), SEEDED);
     await p.orders.save(order('a', 'fiat_sent'), SEEDED);
     const page = async (offset: number, limit: number) =>
-      (await p.history.ofOrder('a', { offset, limit })).map((e) => e.to);
+      (await p.history.ofOrder('a', { offset, limit, evidenceOf: 'merchant' })).map((e) => e.to);
     expect(await page(0, 2)).toEqual(['created', 'escrow_locked']);
     expect(await page(2, 2)).toEqual(['fiat_sent']);
     expect(await page(3, 2)).toEqual([]);
@@ -267,6 +268,12 @@ describe.each(adapters)('%s persistence', (name, create) => {
       { reason: 'evidence_added', actor: 'merchant', evidenceHash: 'aa', to: 'disputed' },
       { reason: 'evidence_added', actor: 'integrator', evidenceHash: 'aa', to: 'disputed' },
     ]);
+
+    const page = (offset: number) =>
+      p.history.ofOrder('ord_e', { offset, limit: 1, evidenceOf: 'integrator' });
+    expect(await page(0)).toMatchObject([{ reason: 'order_created' }]);
+    expect(await page(1)).toMatchObject([{ reason: 'evidence_added', actor: 'integrator' }]);
+    expect(await page(2)).toEqual([]);
 
     await expect(
       p.transaction(async (repos) => {

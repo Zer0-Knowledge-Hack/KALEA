@@ -144,11 +144,13 @@ function repositoriesOf(sql: Sql): Repositories {
     history: {
       recordRejection: addEntry,
       // jsonb does not keep the order of the keys, which no reader depends on.
-      // A null limit reads every entry.
+      // A null limit reads every entry, and a null party sees the evidence of both.
       ofOrder: (id, page) =>
         data(
-          'SELECT data FROM order_history WHERE order_id = $1 ORDER BY position LIMIT $2 OFFSET $3',
-          [id, page?.limit ?? null, page?.offset ?? 0],
+          `SELECT data FROM order_history WHERE order_id = $1
+           AND ($4::text IS NULL OR data->>'reason' <> 'evidence_added' OR data->>'actor' = $4)
+           ORDER BY position LIMIT $2 OFFSET $3`,
+          [id, page?.limit ?? null, page?.offset ?? 0, page?.evidenceOf ?? null],
         ),
     },
     evidence: {
