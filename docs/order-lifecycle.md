@@ -104,7 +104,7 @@ An order that was locked in the simulation (its escrow id starts with `sim_escro
 ## Disputes
 
 - A dispute resolves to `released` (fiat was paid) or `cancelled` (fiat was not paid; USDC refunded to the depositor).
-- The resolution reason and evidence are recorded in the order's event log.
+- The evidence and the reason of the resolution are recorded in the order's history. The reason is one of the codes in the [operator guide](operator-guide.md#resolve-a-dispute).
 - While the order is `disputed`, either party adds files with `POST /v1/orders/{id}/evidence`: JPEG, PNG or PDF, up to 2,000,000 bytes each and five per party. Each party sees only its own, also in the history.
 - A file and its record are stored together, in PostgreSQL. The record (party, category, type, size, SHA-256 and time) is never changed or deleted. The file is in a table apart: it cannot be changed, but it can be deleted later while its hash stays.
 - TODO (open decision): how long the files are kept. Until it is decided, only test files are allowed, because a real receipt has personal data.
@@ -124,6 +124,7 @@ The history of an order is append-only: the database refuses to change or delete
 | `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied, and `evidence_added` for a file added to a dispute, which leaves the order `disputed`. For a rejected request: `invalid_transition`, `forbidden_actor`, `settled_on_chain` or `lock_in_flight`. For an escrow event that moved nothing: `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition`. For an escrow that reconciliation rejected (actor `system`, `to` is `escrow_locked`): `terms_mismatch` |
 | `at` | Time of the change; the network's time for an escrow event |
 | `txHash`, `evidenceHash` | Present where they exist, otherwise null |
+| `resolutionReason` | Only in the entry that closes a dispute that the arbiter resolved: `payment_verified`, `payment_not_found`, `payment_wrong_amount`, `payment_reversed` or `recipient_cannot_receive` |
 
 - An order and the entry of its change are stored together.
 - It holds no personal data.

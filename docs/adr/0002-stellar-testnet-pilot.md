@@ -45,7 +45,7 @@ The pilot runs on Stellar only. That is a configuration choice (`KALEA_CHAINS=st
 5. The adapter rebuilds the transaction against current state, adds the sponsor's signature and submits it. The API enforces a short validity window on every authorization (60 seconds for the pilot, as in the x402 Stellar example) and rejects any authorization that expires later. If submission fails because the state moved, the adapter rebuilds and resubmits with the same authorization only while it is still valid; after that the owner signs again. While a `cancel` authorization can still land, the order tells the payer not to pay.
 6. The order status changes only when the finalized event is observed and reconciled (ADR 0001 section 7). Submitting a transaction changes no status.
 
-`resolve` needs two of the arbiter's three signatures on one authorization. The API submits it only when both are present; how the pilot collects them is an operator tool, not part of the integrator API.
+`resolve` needs two of the arbiter's three signatures on one authorization. The pilot collects them with operator commands ([operator-guide.md](../operator-guide.md)), not with the integrator API, and they submit it only when both are present. Each signer works on their own machine, so this authorization lasts one hour instead of 60 seconds. The longer window adds no risk of paying twice: the contract resolves a dispute once.
 
 This refines the `WalletPort` and `FeeSponsorPort` signatures, which today exchange signed transactions, as ADR 0001 section 1 allows.
 

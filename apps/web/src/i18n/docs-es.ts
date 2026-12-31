@@ -153,7 +153,7 @@ export const docsEs: DocsDictionary = {
     orderHistory: {
       summary: 'Obtener el historial de una orden',
       purpose:
-        'Cada cambio de la orden y cada solicitud o evento de escrow rechazado, del más antiguo al más reciente, con actor, código de motivo y, cuando existen, los hashes de transacción y de evidencia. De la evidencia de una disputa, solo se muestra la tuya. Las entradas nunca se modifican ni se borran. La lista está paginada: mientras `nextCursor` no sea null, envíelo como `cursor` para leer la página siguiente.',
+        'Cada cambio de la orden y cada solicitud o evento de escrow rechazado, del más antiguo al más reciente, con actor, código de motivo y, cuando existen, los hashes de transacción y de evidencia. De la evidencia de una disputa, solo se muestra la tuya. La entrada que cierra una disputa incluye el motivo del árbitro en `resolutionReason`. Las entradas nunca se modifican ni se borran. La lista está paginada: mientras `nextCursor` no sea null, envíelo como `cursor` para leer la página siguiente.',
     },
     cancelOrder: {
       summary: 'Cancelar una orden',
