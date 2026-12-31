@@ -71,6 +71,8 @@ export const dashboardEs: DashboardDictionary = {
     submitting: 'Enviando transacción…',
     submitted: 'Transacción enviada. La orden se actualizará al confirmarse en cadena.',
     submittedPending: 'Transacción enviada y pendiente de confirmación en cadena.',
+    submittedUnknown:
+      'La red no confirmó esta transacción y la orden no cambió. Puedes intentarlo de nuevo: si llegó a ejecutarse, la red rechaza la segunda.',
     txHashLabel: 'Hash de tx',
     mismatch: 'La transacción del servidor no coincide con esta orden, así que no se firmó nada.',
     rejected: 'La firma fue rechazada o falló. La orden no cambió.',

@@ -20,9 +20,9 @@ import {
 export { TransactionFailedError, TransactionUnknownError };
 
 /**
- * Contract calls paid by a fee sponsor, as proposed in ADR 0002 (#119, under review). The sponsor is the source
- * of the transaction. The owner of the action signs only its Soroban authorization, which stays valid when the
- * transaction has to be built again:
+ * Contract calls paid by a fee sponsor, as decided in ADR 0002. The sponsor is the source of the transaction.
+ * The owner of the action signs only its Soroban authorization, which stays valid when the transaction has to be
+ * built again:
  *
  *   requestAuthorization -> authorize (in the owner's wallet) -> submitSponsored
  */

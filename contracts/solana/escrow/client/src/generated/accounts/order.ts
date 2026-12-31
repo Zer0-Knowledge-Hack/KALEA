@@ -77,6 +77,12 @@ export type Order = {
   externalRef: ReadonlyUint8Array;
   bump: number;
   vaultBump: number;
+  /** Token accounts of the config at lock. The payouts of this order go only to them. */
+  rewardVault: Address;
+  insuranceFund: Address;
+  /** Parts of the release still in the vault because their account could not receive; 0 when nothing is owed. */
+  rewardOwed: bigint;
+  insuranceOwed: bigint;
 };
 
 export type OrderArgs = {
@@ -96,6 +102,12 @@ export type OrderArgs = {
   externalRef: ReadonlyUint8Array;
   bump: number;
   vaultBump: number;
+  /** Token accounts of the config at lock. The payouts of this order go only to them. */
+  rewardVault: Address | HasAddress;
+  insuranceFund: Address | HasAddress;
+  /** Parts of the release still in the vault because their account could not receive; 0 when nothing is owed. */
+  rewardOwed: number | bigint;
+  insuranceOwed: number | bigint;
 };
 
 /** Gets the encoder for {@link OrderArgs} account data. */
@@ -117,6 +129,10 @@ export function getOrderEncoder(): FixedSizeEncoder<OrderArgs> {
       ['externalRef', fixEncoderSize(getBytesEncoder(), 32)],
       ['bump', getU8Encoder()],
       ['vaultBump', getU8Encoder()],
+      ['rewardVault', getAddressEncoder()],
+      ['insuranceFund', getAddressEncoder()],
+      ['rewardOwed', getU64Encoder()],
+      ['insuranceOwed', getU64Encoder()],
     ]),
     (value) => ({ ...value, discriminator: ORDER_DISCRIMINATOR }),
   );
@@ -140,6 +156,10 @@ export function getOrderDecoder(): FixedSizeDecoder<Order> {
     ['externalRef', fixDecoderSize(getBytesDecoder(), 32)],
     ['bump', getU8Decoder()],
     ['vaultBump', getU8Decoder()],
+    ['rewardVault', getAddressDecoder()],
+    ['insuranceFund', getAddressDecoder()],
+    ['rewardOwed', getU64Decoder()],
+    ['insuranceOwed', getU64Decoder()],
   ]);
 }
 
@@ -207,5 +227,5 @@ export async function fetchAllMaybeOrder(
 }
 
 export function getOrderSize(): number {
-  return 219;
+  return 299;
 }

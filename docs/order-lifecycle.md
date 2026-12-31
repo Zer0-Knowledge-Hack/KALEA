@@ -95,6 +95,8 @@ Where the API settles on-chain, the owner of each action signs it:
 2. The owner signs it in their wallet within one minute.
 3. `POST /v1/orders/{id}/transactions/{transactionId}/submit` takes the signed payload. The API accepts it only if it is what it built, pays the network fee and submits it once.
 
+`confirmed: false` in the answer means that the result is not known yet, and submitting the same transaction again returns the same answer. If the order has not moved two minutes later, its owner can request and sign a new one. The contract refuses an action that already ran, so it never happens twice.
+
 Submitting changes no status: the order moves when the event of its escrow arrives. No request sets a status there, with one exception: an order that is still `created` can be cancelled, as long as no `lock` was just sent and the network shows no escrow that holds its USDC.
 
 An order that was locked in the simulation (its escrow id starts with `sim_escrow_`) before the network settled on-chain stays in the simulation until it ends: requests still move it, and it has no transactions. `GET /v1/merchants/me/orders` marks each order with `settlesOnChain`.

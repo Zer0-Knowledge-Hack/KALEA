@@ -26,7 +26,17 @@ interface OrderActionState {
   error?: string;
   /** The order status when the transaction was sent: no action is offered until it changes. */
   sentStatus?: MerchantOrder['status'];
+  /** The result stayed unknown for `RETRY_AFTER_MS`, so the actions are offered again. */
+  canRetry?: boolean;
 }
+
+/** How often the orders are read while a sent transaction has not moved its order. */
+const POLL_MS = 10_000;
+/**
+ * By then a transaction with an unknown result has landed or expired, and its event had time to arrive. Signing again
+ * is safe in any case: the network refuses an action that already ran.
+ */
+const RETRY_AFTER_MS = 120_000;
 
 interface PendingAction {
   orderId: string;
@@ -81,6 +91,13 @@ export default function MerchantDashboard({
     void refreshData();
   }, [refreshData]);
 
+  const isWaiting = orders?.some((o) => actionStates[o.id]?.sentStatus === o.status) ?? false;
+  useEffect(() => {
+    if (!isWaiting) return;
+    const timer = setInterval(() => void refreshData(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [isWaiting, refreshData]);
+
   const setOrderState = (orderId: string, state: OrderActionState) => {
     setActionStates((prev) => ({ ...prev, [orderId]: state }));
   };
@@ -132,6 +149,15 @@ export default function MerchantDashboard({
         txHash: result.txHash,
         confirmed: result.confirmed,
       });
+      if (!result.confirmed)
+        setTimeout(() => {
+          setActionStates((prev) => {
+            const state = prev[order.id];
+            return state?.txHash === result.txHash
+              ? { ...prev, [order.id]: { ...state, canRetry: true } }
+              : prev;
+          });
+        }, RETRY_AFTER_MS);
       void refreshData();
     } catch (e) {
       if (e instanceof ApiRequestError && e.status === 401) {
@@ -253,7 +279,8 @@ export default function MerchantDashboard({
                 {orders?.length === 0 && <p class="p-6 text-deep-soft">{t.orders.empty}</p>}
                 {orders?.map((o) => {
                   const state = actionStates[o.id];
-                  const actions = state?.sentStatus === o.status ? [] : allowedMerchantActions(o);
+                  const isSent = state?.sentStatus === o.status;
+                  const actions = isSent && !state?.canRetry ? [] : allowedMerchantActions(o);
                   const isBusy =
                     state?.phase === 'building' ||
                     state?.phase === 'signing' ||
@@ -411,13 +438,17 @@ export default function MerchantDashboard({
                         </p>
                       )}
 
-                      {state?.phase === 'submitted' && state.txHash && (
+                      {isSent && state?.txHash && (
                         <p
                           role="status"
                           data-testid={`order-submitted-${o.id}`}
                           class="rounded-xl border border-apricot/40 bg-apricot/10 px-3 py-2 text-xs text-surface"
                         >
-                          {state.confirmed ? t.orders.submitted : t.orders.submittedPending}{' '}
+                          {state.confirmed
+                            ? t.orders.submitted
+                            : state.canRetry
+                              ? t.orders.submittedUnknown
+                              : t.orders.submittedPending}{' '}
                           <span class="font-mono">
                             {t.orders.txHashLabel}: {state.txHash}
                           </span>

@@ -39,6 +39,8 @@ export const KALEA_ESCROW_ERROR__OVERFLOW = 0x1779; // 6009
 export const KALEA_ESCROW_ERROR__NOT_ALLOWED = 0x177a; // 6010
 /** SameVaults: Reward vault and insurance fund must be different accounts */
 export const KALEA_ESCROW_ERROR__SAME_VAULTS = 0x177b; // 6011
+/** NoDeferredPayout: This payout of the order is not deferred */
+export const KALEA_ESCROW_ERROR__NO_DEFERRED_PAYOUT = 0x177c; // 6012
 
 export type KaleaEscrowError =
   | typeof KALEA_ESCROW_ERROR__DEADLINE_PASSED
@@ -46,6 +48,7 @@ export type KaleaEscrowError =
   | typeof KALEA_ESCROW_ERROR__INVALID_MERCHANT
   | typeof KALEA_ESCROW_ERROR__INVALID_STATE
   | typeof KALEA_ESCROW_ERROR__INVALID_TIMEOUT
+  | typeof KALEA_ESCROW_ERROR__NO_DEFERRED_PAYOUT
   | typeof KALEA_ESCROW_ERROR__NO_PENDING_ADMIN
   | typeof KALEA_ESCROW_ERROR__NOT_ALLOWED
   | typeof KALEA_ESCROW_ERROR__NOT_EXPIRED
@@ -62,6 +65,7 @@ if (process.env['NODE_ENV'] !== 'production') {
     [KALEA_ESCROW_ERROR__INVALID_MERCHANT]: `Merchant must be the depositor or the recipient`,
     [KALEA_ESCROW_ERROR__INVALID_STATE]: `Order is not in a state that allows this action`,
     [KALEA_ESCROW_ERROR__INVALID_TIMEOUT]: `Timeout must be between 60 seconds and 7 days`,
+    [KALEA_ESCROW_ERROR__NO_DEFERRED_PAYOUT]: `This payout of the order is not deferred`,
     [KALEA_ESCROW_ERROR__NO_PENDING_ADMIN]: `No admin transfer is pending`,
     [KALEA_ESCROW_ERROR__NOT_ALLOWED]: `Signer is not allowed to perform this action`,
     [KALEA_ESCROW_ERROR__NOT_EXPIRED]: `Payment deadline has not passed yet`,

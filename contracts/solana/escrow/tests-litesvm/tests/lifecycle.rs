@@ -15,7 +15,8 @@ use anchor_lang::{
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use kalea_escrow::{
     AdminProposed, Config, ConfigChanged, EscrowError, FiatMarkedSent, LockParams, Order,
-    OrderDisputed, OrderLocked, OrderRefunded, OrderReleased, Status,
+    OrderDisputed, OrderLocked, OrderRefunded, OrderReleased, PayoutDeferred, PayoutKind,
+    PayoutRetried, Status,
 };
 use litesvm::{types::TransactionResult, LiteSVM};
 use litesvm_token::{spl_token, CreateAccount, CreateMint, MintTo};
@@ -196,7 +197,6 @@ struct Env {
     insurance_fund: Address,
     admin: Keypair,
     arbiter: Keypair,
-    operator: Keypair,
     merchant: Keypair,
     user: Keypair,
     outsider: Keypair,
@@ -227,9 +227,9 @@ impl Env {
         let loader = Address::from_str(BPF_LOADER_UPGRADEABLE).unwrap();
         let (program_data, _) = Address::find_program_address(&[program_id.as_ref()], &loader);
 
-        let [admin, arbiter, operator, merchant, user, outsider] =
+        let [admin, arbiter, merchant, user, outsider] =
             std::array::from_fn(|_| Keypair::new());
-        for k in [&admin, &arbiter, &operator, &merchant, &user, &outsider] {
+        for k in [&admin, &arbiter, &merchant, &user, &outsider] {
             svm.airdrop(&k.pubkey(), 100_000_000_000).unwrap();
         }
 
@@ -271,7 +271,6 @@ impl Env {
             insurance_fund,
             admin,
             arbiter,
-            operator,
             merchant,
             user,
             outsider,
@@ -360,7 +359,6 @@ impl Env {
             ],
             data: kalea_escrow::instruction::Initialize {
                 arbiter: pk(self.arbiter.pubkey()),
-                operator: pk(self.operator.pubkey()),
             }
             .data(),
         }
@@ -510,6 +508,22 @@ impl Env {
         )
     }
 
+    fn retry_ix(&self, kind: PayoutKind, order: Address, destination: Address) -> Instruction {
+        let depositor = Address::new_from_array(self.order_state(&order).depositor.to_bytes());
+        Instruction {
+            program_id: self.program_id,
+            accounts: vec![
+                ro(self.mint),
+                rw(order),
+                rw(self.vault_address(&order)),
+                rw(depositor),
+                rw(destination),
+                ro(litesvm_token::TOKEN_ID),
+            ],
+            data: kalea_escrow::instruction::RetryPayout { kind }.data(),
+        }
+    }
+
     fn refund_ix(&self, kind: Exit, caller: Address, order: Address) -> Instruction {
         let depositor = Address::new_from_array(self.order_state(&order).depositor.to_bytes());
         self.refund_ix_with(
@@ -616,6 +630,26 @@ impl Env {
             .unwrap();
     }
 
+    /// Freezes or thaws a token account, as the freeze authority of the mint does.
+    fn set_frozen(&mut self, token_account: &Address, frozen: bool) {
+        let mut account = self.svm.get_account(token_account).unwrap();
+        let mut state = spl_token::state::Account::unpack(&account.data).unwrap();
+        state.state = if frozen {
+            spl_token::state::AccountState::Frozen
+        } else {
+            spl_token::state::AccountState::Initialized
+        };
+        spl_token::state::Account::pack(state, &mut account.data).unwrap();
+        self.svm.set_account(*token_account, account).unwrap();
+    }
+
+    /// Leaves nothing at the address, as closing the token account does.
+    fn close_token_account(&mut self, token_account: &Address) {
+        self.svm
+            .set_account(*token_account, Default::default())
+            .unwrap();
+    }
+
     fn now(&self) -> i64 {
         self.svm.get_sysvar::<Clock>().unix_timestamp
     }
@@ -647,7 +681,6 @@ fn initialize_stores_roles_mint_and_vaults() {
     let c = env.config_state();
     assert_eq!(c.admin, pk(env.admin.pubkey()));
     assert_eq!(c.arbiter, pk(env.arbiter.pubkey()));
-    assert_eq!(c.operator, pk(env.operator.pubkey()));
     assert_eq!(c.mint, pk(env.mint));
     assert_eq!(c.reward_vault, pk(env.reward_vault));
     assert_eq!(c.insurance_fund, pk(env.insurance_fund));
@@ -694,11 +727,7 @@ fn admin_instructions_reject_other_signers() {
     assert_code(env.send(ix, &[&outsider]), not_allowed);
     let ix = env.admin_ix(
         o,
-        kalea_escrow::instruction::SetRoles {
-            arbiter: pk(o),
-            operator: pk(o),
-        }
-        .data(),
+        kalea_escrow::instruction::SetRoles { arbiter: pk(o) }.data(),
     );
     assert_code(env.send(ix, &[&outsider]), not_allowed);
     let ix = env.admin_ix(
@@ -709,24 +738,19 @@ fn admin_instructions_reject_other_signers() {
     let ix = env.set_vaults_ix(o, env.insurance_fund, env.reward_vault);
     assert_code(env.send(ix, &[&outsider]), not_allowed);
 
-    // The operator and the arbiter have no admin rights either.
-    for role in [env.operator.insecure_clone(), env.arbiter.insecure_clone()] {
-        let r = role.pubkey();
-        for data in [
-            kalea_escrow::instruction::SetPaused { paused: true }.data(),
-            kalea_escrow::instruction::SetRoles {
-                arbiter: pk(r),
-                operator: pk(r),
-            }
-            .data(),
-            kalea_escrow::instruction::ProposeAdmin { new_admin: pk(r) }.data(),
-        ] {
-            let ix = env.admin_ix(r, data);
-            assert_code(env.send(ix, &[&role]), not_allowed);
-        }
-        let ix = env.set_vaults_ix(r, env.insurance_fund, env.reward_vault);
+    // The arbiter has no admin rights either.
+    let role = env.arbiter.insecure_clone();
+    let r = role.pubkey();
+    for data in [
+        kalea_escrow::instruction::SetPaused { paused: true }.data(),
+        kalea_escrow::instruction::SetRoles { arbiter: pk(r) }.data(),
+        kalea_escrow::instruction::ProposeAdmin { new_admin: pk(r) }.data(),
+    ] {
+        let ix = env.admin_ix(r, data);
         assert_code(env.send(ix, &[&role]), not_allowed);
     }
+    let ix = env.set_vaults_ix(r, env.insurance_fund, env.reward_vault);
+    assert_code(env.send(ix, &[&role]), not_allowed);
 
     let c = env.config_state();
     assert!(!c.paused);
@@ -738,12 +762,11 @@ fn admin_instructions_reject_other_signers() {
 fn set_roles_and_set_vaults_update_the_config() {
     let mut env = Env::new();
     let admin = env.admin.insecure_clone();
-    let (new_arbiter, new_operator) = (Keypair::new().pubkey(), Keypair::new().pubkey());
+    let new_arbiter = Keypair::new().pubkey();
     let ix = env.admin_ix(
         admin.pubkey(),
         kalea_escrow::instruction::SetRoles {
             arbiter: pk(new_arbiter),
-            operator: pk(new_operator),
         }
         .data(),
     );
@@ -751,8 +774,8 @@ fn set_roles_and_set_vaults_update_the_config() {
     let changed: Vec<ConfigChanged> = events(&meta.logs);
     assert_eq!(changed.len(), 1);
     assert_eq!(
-        (changed[0].admin, changed[0].arbiter, changed[0].operator),
-        (pk(admin.pubkey()), pk(new_arbiter), pk(new_operator))
+        (changed[0].admin, changed[0].arbiter),
+        (pk(admin.pubkey()), pk(new_arbiter))
     );
     assert_eq!(
         (
@@ -772,7 +795,6 @@ fn set_roles_and_set_vaults_update_the_config() {
 
     let c = env.config_state();
     assert_eq!(c.arbiter, pk(new_arbiter));
-    assert_eq!(c.operator, pk(new_operator));
     assert_eq!(c.reward_vault, pk(new_reward));
     assert_eq!(c.insurance_fund, pk(new_insurance));
 }
@@ -780,20 +802,13 @@ fn set_roles_and_set_vaults_update_the_config() {
 #[test]
 fn role_changes_take_effect_on_orders() {
     let mut env = Env::new();
-    let (admin, old_arbiter, old_operator) = (
-        env.admin.insecure_clone(),
-        env.arbiter.insecure_clone(),
-        env.operator.insecure_clone(),
-    );
-    let (new_arbiter, new_operator) = (Keypair::new(), Keypair::new());
-    for k in [&new_arbiter, &new_operator] {
-        env.svm.airdrop(&k.pubkey(), 1_000_000_000).unwrap();
-    }
+    let (admin, old_arbiter) = (env.admin.insecure_clone(), env.arbiter.insecure_clone());
+    let new_arbiter = Keypair::new();
+    env.svm.airdrop(&new_arbiter.pubkey(), 1_000_000_000).unwrap();
     let ix = env.admin_ix(
         admin.pubkey(),
         kalea_escrow::instruction::SetRoles {
             arbiter: pk(new_arbiter.pubkey()),
-            operator: pk(new_operator.pubkey()),
         }
         .data(),
     );
@@ -807,16 +822,6 @@ fn role_changes_take_effect_on_orders() {
     );
     let ix = env.refund_ix(Exit::ResolveRefund, new_arbiter.pubkey(), disputed);
     assert_ok(env.send(ix, &[&new_arbiter]));
-
-    let (merchant, user) = (env.merchant.insecure_clone(), env.user.insecure_clone());
-    let locked = env.lock(&merchant, user.pubkey(), merchant.pubkey(), 61);
-    let ix = env.refund_ix(Exit::Cancel, old_operator.pubkey(), locked);
-    assert_code(
-        env.send(ix, &[&old_operator]),
-        escrow(EscrowError::NotAllowed),
-    );
-    let ix = env.refund_ix(Exit::Cancel, new_operator.pubkey(), locked);
-    assert_ok(env.send(ix, &[&new_operator]));
     assert_eq!(env.balance(&env.merchant_token), START_BALANCE);
 }
 
@@ -1141,7 +1146,7 @@ fn release_rejects_wrong_payout_accounts() {
         env.send(ix, &[&merchant]),
         anchor(AnchorError::ConstraintTokenOwner),
     );
-    // Reward vault or insurance fund that is not the configured one.
+    // Reward vault or insurance fund that is not the one of the order.
     let ix = env.settle_ix_with(
         Settle::Release,
         m,
@@ -1191,16 +1196,16 @@ fn release_rejects_wrong_payout_accounts() {
 fn refunds_reject_substituted_accounts() {
     let mut env = Env::new();
     let (merchant, user) = (env.merchant.insecure_clone(), env.user.insecure_clone());
-    let (operator, outsider) = (env.operator.insecure_clone(), env.outsider.insecure_clone());
+    let outsider = env.outsider.insecure_clone();
     let (m, u) = (merchant.pubkey(), user.pubkey());
     let order = env.lock(&merchant, u, m, 80);
-    let operator_token = env.new_token_account(&operator.pubkey());
+    let outsider_token = env.new_token_account(&outsider.pubkey());
     let (other_mint, _) = env.other_mint(&m);
 
-    // The operator (or anyone calling expire) can only ever refund the depositor's own token account.
-    for (kind, caller) in [(Exit::Cancel, &operator), (Exit::Expire, &outsider)] {
+    // The recipient (or anyone calling expire) can only ever refund the depositor's own token account.
+    for (kind, caller) in [(Exit::Cancel, &user), (Exit::Expire, &outsider)] {
         let c = caller.pubkey();
-        let ix = env.refund_ix_with(kind, c, order, env.mint, m, operator_token);
+        let ix = env.refund_ix_with(kind, c, order, env.mint, m, outsider_token);
         assert_code(
             env.send(ix, &[caller]),
             anchor(AnchorError::ConstraintTokenOwner),
@@ -1232,7 +1237,7 @@ fn refunds_reject_substituted_accounts() {
         anchor(AnchorError::ConstraintTokenOwner),
     );
     assert_eq!(env.balance(&env.vault_address(&disputed)), TOTAL);
-    assert_eq!(env.balance(&operator_token), 0);
+    assert_eq!(env.balance(&outsider_token), 0);
     assert_eq!(env.balance(&arbiter_token), 0);
 }
 
@@ -1281,20 +1286,14 @@ fn tokens_donated_to_a_vault_do_not_block_release() {
 // ---------- cancel, expire ----------
 
 #[test]
-fn cancel_by_recipient_or_operator_refunds_the_depositor() {
+fn cancel_by_recipient_refunds_the_depositor() {
     let mut env = Env::new();
     let (merchant, user) = (env.merchant.insecure_clone(), env.user.insecure_clone());
-    let operator = env.operator.insecure_clone();
 
     let a = env.lock(&merchant, user.pubkey(), merchant.pubkey(), 8);
     let ix = env.refund_ix(Exit::Cancel, user.pubkey(), a);
     assert_ok(env.send(ix, &[&user]));
     assert_eq!(env.order_state(&a).status, Status::Cancelled);
-
-    let b = env.lock(&merchant, user.pubkey(), merchant.pubkey(), 9);
-    let ix = env.refund_ix(Exit::Cancel, operator.pubkey(), b);
-    assert_ok(env.send(ix, &[&operator]));
-    assert_eq!(env.order_state(&b).status, Status::Cancelled);
 
     assert_eq!(env.balance(&env.merchant_token), START_BALANCE);
     assert_eq!(env.balance(&env.user_token), START_BALANCE);
@@ -1311,17 +1310,15 @@ fn cancel_rejects_the_depositor_outsiders_and_orders_past_locked() {
         &merchant,
         &env.outsider.insecure_clone(),
         &env.arbiter.insecure_clone(),
+        &env.admin.insecure_clone(),
     ] {
         let ix = env.refund_ix(Exit::Cancel, caller.pubkey(), order);
         assert_code(env.send(ix, &[caller]), escrow(EscrowError::NotAllowed));
     }
     let ix = env.mark_paid_ix(user.pubkey(), order);
     assert_ok(env.send(ix, &[&user]));
-    let operator = env.operator.insecure_clone();
-    for caller in [&user, &operator] {
-        let ix = env.refund_ix(Exit::Cancel, caller.pubkey(), order);
-        assert_code(env.send(ix, &[caller]), escrow(EscrowError::InvalidState));
-    }
+    let ix = env.refund_ix(Exit::Cancel, user.pubkey(), order);
+    assert_code(env.send(ix, &[&user]), escrow(EscrowError::InvalidState));
     assert_eq!(env.balance(&env.vault_address(&order)), TOTAL);
 }
 
@@ -1431,7 +1428,7 @@ fn arbiter_resolves_a_dispute_to_release() {
     for caller in [
         &env.merchant.insecure_clone(),
         &env.user.insecure_clone(),
-        &env.operator.insecure_clone(),
+        &env.outsider.insecure_clone(),
     ] {
         let ix = env.settle_ix(Settle::ResolveRelease, caller.pubkey(), order);
         assert_code(env.send(ix, &[caller]), escrow(EscrowError::NotAllowed));
@@ -1457,7 +1454,7 @@ fn arbiter_resolves_a_dispute_to_refund() {
     for caller in [
         &env.merchant.insecure_clone(),
         &env.user.insecure_clone(),
-        &env.operator.insecure_clone(),
+        &env.outsider.insecure_clone(),
     ] {
         let ix = env.refund_ix(Exit::ResolveRefund, caller.pubkey(), order);
         assert_code(env.send(ix, &[caller]), escrow(EscrowError::NotAllowed));
@@ -1795,11 +1792,7 @@ fn unsigned(mut ix: Instruction) -> Instruction {
 fn right_key_without_its_signature_is_rejected() {
     let mut env = Env::new();
     let (merchant, user) = (env.merchant.insecure_clone(), env.user.insecure_clone());
-    let (arbiter, operator, admin) = (
-        env.arbiter.insecure_clone(),
-        env.operator.insecure_clone(),
-        env.admin.insecure_clone(),
-    );
+    let (arbiter, admin) = (env.arbiter.insecure_clone(), env.admin.insecure_clone());
     let payer = env.outsider.insecure_clone();
     let not_signer = anchor(AnchorError::AccountNotSigner);
     let (m, u) = (merchant.pubkey(), user.pubkey());
@@ -1807,7 +1800,7 @@ fn right_key_without_its_signature_is_rejected() {
     let locked = env.lock(&merchant, u, m, 90);
     let ix = unsigned(env.mark_paid_ix(u, locked));
     assert_code(env.send_as(ix, &payer), not_signer);
-    let ix = unsigned(env.refund_ix(Exit::Cancel, operator.pubkey(), locked));
+    let ix = unsigned(env.refund_ix(Exit::Cancel, u, locked));
     assert_code(env.send_as(ix, &payer), not_signer);
     let ix = unsigned(env.lock_ix(m, env.default_params(u, m, 91)));
     assert_code(env.send_as(ix, &payer), not_signer);
@@ -1831,7 +1824,6 @@ fn right_key_without_its_signature_is_rejected() {
         kalea_escrow::instruction::SetPaused { paused: true }.data(),
         kalea_escrow::instruction::SetRoles {
             arbiter: pk(payer.pubkey()),
-            operator: pk(payer.pubkey()),
         }
         .data(),
         kalea_escrow::instruction::ProposeAdmin {
@@ -1953,20 +1945,14 @@ fn release_fails_closed_when_the_vault_holds_less_than_the_locked_total() {
 #[test]
 fn disputed_orders_only_accept_the_arbiter_or_the_depositor() {
     let mut env = Env::new();
-    let (user, operator, outsider) = (
-        env.user.insecure_clone(),
-        env.operator.insecure_clone(),
-        env.outsider.insecure_clone(),
-    );
+    let (user, outsider) = (env.user.insecure_clone(), env.outsider.insecure_clone());
     let order = disputed_order(&mut env, 95);
     env.advance(PAYMENT_TIMEOUT as i64 + CONFIRMATION_TIMEOUT as i64);
     let invalid = escrow(EscrowError::InvalidState);
     let ix = env.refund_ix(Exit::Expire, outsider.pubkey(), order);
     assert_code(env.send(ix, &[&outsider]), invalid);
-    for caller in [&user, &operator] {
-        let ix = env.refund_ix(Exit::Cancel, caller.pubkey(), order);
-        assert_code(env.send(ix, &[caller]), invalid);
-    }
+    let ix = env.refund_ix(Exit::Cancel, user.pubkey(), order);
+    assert_code(env.send(ix, &[&user]), invalid);
     let ix = env.mark_paid_ix(user.pubkey(), order);
     assert_code(env.send(ix, &[&user]), invalid);
     assert_eq!(env.order_state(&order).status, Status::Disputed);
@@ -1983,10 +1969,9 @@ fn mark_paid_works_until_the_last_second_before_the_deadline() {
     assert_eq!(env.order_state(&order).status, Status::FiatSent);
 }
 
-/// Documents a trust assumption: the config is read at settlement, so `set_vaults` also redirects the reward
-/// and insurance of orders that are already open. Only the admin can do this.
+/// The vault and the fund are fixed at lock, so the admin cannot redirect the payouts of an open order.
 #[test]
-fn set_vaults_applies_to_orders_already_open() {
+fn set_vaults_does_not_change_orders_already_open() {
     let mut env = Env::new();
     let (merchant, user, admin) = (
         env.merchant.insecure_clone(),
@@ -1998,19 +1983,306 @@ fn set_vaults_applies_to_orders_already_open() {
     let new_insurance = env.new_token_account(&Keypair::new().pubkey());
     let ix = env.set_vaults_ix(admin.pubkey(), new_reward, new_insurance);
     assert_ok(env.send(ix, &[&admin]));
-    let (old_reward, old_insurance) = (env.reward_vault, env.insurance_fund);
-    env.reward_vault = new_reward;
-    env.insurance_fund = new_insurance;
 
     let ix = env.mark_paid_ix(user.pubkey(), order);
     assert_ok(env.send(ix, &[&user]));
+    let ix = env.settle_ix_with(
+        Settle::Release,
+        merchant.pubkey(),
+        order,
+        env.user_token,
+        new_reward,
+        new_insurance,
+    );
+    assert_code(env.send(ix, &[&merchant]), escrow(EscrowError::NotAllowed));
     let ix = env.settle_ix(Settle::Release, merchant.pubkey(), order);
     assert_ok(env.send(ix, &[&merchant]));
-    assert_eq!(env.balance(&new_reward), REWARD);
-    assert_eq!(env.balance(&new_insurance), INSURANCE);
-    assert_eq!(env.balance(&old_reward), 0);
-    assert_eq!(env.balance(&old_insurance), 0);
-    assert_eq!(env.balance(&env.user_token), START_BALANCE + AMOUNT);
+    assert_eq!(env.balance(&env.reward_vault), REWARD);
+    assert_eq!(env.balance(&env.insurance_fund), INSURANCE);
+    assert_eq!(env.balance(&new_reward), 0);
+    assert_eq!(env.balance(&new_insurance), 0);
+}
+
+// ---------- deferred payouts ----------
+
+/// Releases a disputed order, by the depositor or by the arbiter.
+fn settle(env: &mut Env, kind: Settle, order: Address) -> TransactionResult {
+    let caller = match kind {
+        Settle::Release => env.merchant.insecure_clone(),
+        Settle::ResolveRelease => env.arbiter.insecure_clone(),
+    };
+    let ix = env.settle_ix(kind, caller.pubkey(), order);
+    env.send(ix, &[&caller])
+}
+
+#[test]
+fn a_payout_account_that_cannot_receive_does_not_block_the_recipient() {
+    for kind in [Settle::Release, Settle::ResolveRelease] {
+        for (reward_ok, insurance_ok) in [(false, true), (true, false), (false, false)] {
+            for frozen in [true, false] {
+                let mut env = Env::new();
+                let (reward_vault, insurance_fund) = (env.reward_vault, env.insurance_fund);
+                let order = disputed_order(&mut env, 110);
+                for (account, ok) in [(reward_vault, reward_ok), (insurance_fund, insurance_ok)] {
+                    match (ok, frozen) {
+                        (true, _) => {}
+                        (false, true) => env.set_frozen(&account, true),
+                        (false, false) => env.close_token_account(&account),
+                    }
+                }
+                assert_ok(settle(&mut env, kind, order));
+
+                assert_eq!(env.order_state(&order).status, Status::Released);
+                assert_eq!(env.balance(&env.user_token), START_BALANCE + AMOUNT);
+                let mut owed = 0;
+                for (account, ok, amount) in [
+                    (reward_vault, reward_ok, REWARD),
+                    (insurance_fund, insurance_ok, INSURANCE),
+                ] {
+                    if ok {
+                        assert_eq!(env.balance(&account), amount);
+                    } else {
+                        owed += amount;
+                        if frozen {
+                            assert_eq!(env.balance(&account), 0);
+                        }
+                    }
+                }
+                // What was not paid stays in the vault of the order.
+                assert_eq!(env.balance(&env.vault_address(&order)), owed);
+            }
+        }
+    }
+}
+
+#[test]
+fn deferred_payouts_are_recorded_and_paid_once_by_anyone() {
+    let mut env = Env::new();
+    let outsider = env.outsider.insecure_clone();
+    let (reward_vault, insurance_fund) = (env.reward_vault, env.insurance_fund);
+    let merchant = env.merchant.pubkey();
+    let order = disputed_order(&mut env, 112);
+    let vault = env.vault_address(&order);
+    let rent = env.lamports(&vault);
+    env.set_frozen(&reward_vault, true);
+    env.set_frozen(&insurance_fund, true);
+
+    let meta = settle(&mut env, Settle::ResolveRelease, order).expect("release");
+    let deferred: Vec<PayoutDeferred> = events(&meta.logs);
+    let seen: Vec<_> = deferred
+        .iter()
+        .map(|e| (e.order, e.kind, e.destination, e.amount))
+        .collect();
+    let (o, r, i) = (pk(order), pk(reward_vault), pk(insurance_fund));
+    assert_eq!(
+        seen,
+        [
+            (o, PayoutKind::Reward, r, REWARD),
+            (o, PayoutKind::Insurance, i, INSURANCE)
+        ]
+    );
+    let released: Vec<OrderReleased> = events(&meta.logs);
+    assert_eq!(released.len(), 1);
+    let state = env.order_state(&order);
+    assert_eq!(
+        (state.reward_owed, state.insurance_owed),
+        (REWARD, INSURANCE)
+    );
+
+    // Still frozen: the retry fails and the part stays owed.
+    let retry_reward = env.retry_ix(PayoutKind::Reward, order, reward_vault);
+    assert_code(env.send_as(retry_reward.clone(), &outsider), 17);
+    assert_eq!(env.order_state(&order).reward_owed, REWARD);
+
+    env.set_frozen(&reward_vault, false);
+    let before = env.lamports(&merchant);
+    let meta = env
+        .send_as(retry_reward.clone(), &outsider)
+        .expect("retry the reward");
+    let retried: Vec<PayoutRetried> = events(&meta.logs);
+    assert_eq!(retried.len(), 1);
+    assert_eq!(
+        (
+            retried[0].order,
+            retried[0].kind,
+            retried[0].destination,
+            retried[0].amount
+        ),
+        (o, PayoutKind::Reward, r, REWARD)
+    );
+    assert_eq!(env.balance(&reward_vault), REWARD);
+    // The insurance is still in the vault, so it stays open.
+    assert_eq!(env.balance(&vault), INSURANCE);
+    assert_eq!(env.lamports(&merchant), before);
+    assert_code(
+        env.send_as(retry_reward.clone(), &outsider),
+        escrow(EscrowError::NoDeferredPayout),
+    );
+
+    env.set_frozen(&insurance_fund, false);
+    let ix = env.retry_ix(PayoutKind::Insurance, order, insurance_fund);
+    assert_ok(env.send_as(ix, &outsider));
+    assert_eq!(env.balance(&insurance_fund), INSURANCE);
+    // The last payment closes the vault and returns its rent to the depositor.
+    assert_eq!(env.lamports(&vault), 0);
+    assert_eq!(env.lamports(&merchant), before + rent);
+    let state = env.order_state(&order);
+    assert_eq!((state.reward_owed, state.insurance_owed), (0, 0));
+    assert_eq!(state.status, Status::Released);
+
+    // Even with a funded vault back at that address, nothing is paid twice.
+    env.revive_vault(&order);
+    assert_code(
+        env.send_as(retry_reward, &outsider),
+        escrow(EscrowError::NoDeferredPayout),
+    );
+}
+
+#[test]
+fn a_deferred_payout_only_reaches_the_account_fixed_at_lock() {
+    let mut env = Env::new();
+    let (admin, outsider) = (env.admin.insecure_clone(), env.outsider.insecure_clone());
+    let (reward_vault, insurance_fund) = (env.reward_vault, env.insurance_fund);
+    let order = disputed_order(&mut env, 113);
+    env.set_frozen(&reward_vault, true);
+    assert_ok(settle(&mut env, Settle::Release, order));
+
+    // The admin moves the config to other accounts, and the old vault can receive again.
+    let new_reward = env.new_token_account(&admin.pubkey());
+    let new_insurance = env.new_token_account(&admin.pubkey());
+    let ix = env.set_vaults_ix(admin.pubkey(), new_reward, new_insurance);
+    assert_ok(env.send(ix, &[&admin]));
+    env.set_frozen(&reward_vault, false);
+
+    let not_allowed = escrow(EscrowError::NotAllowed);
+    for destination in [new_reward, insurance_fund, env.merchant_token] {
+        let ix = env.retry_ix(PayoutKind::Reward, order, destination);
+        assert_code(env.send_as(ix, &outsider), not_allowed);
+    }
+    // The rent of the vault only goes to the depositor.
+    let mut ix = env.retry_ix(PayoutKind::Reward, order, reward_vault);
+    ix.accounts[3] = rw(outsider.pubkey());
+    assert_code(env.send_as(ix, &outsider), not_allowed);
+    // The insurance of this order was paid at the release.
+    let ix = env.retry_ix(PayoutKind::Insurance, order, insurance_fund);
+    assert_code(
+        env.send_as(ix, &outsider),
+        escrow(EscrowError::NoDeferredPayout),
+    );
+
+    let ix = env.retry_ix(PayoutKind::Reward, order, reward_vault);
+    assert_ok(env.send_as(ix, &outsider));
+    assert_eq!(env.balance(&reward_vault), REWARD);
+    assert_eq!(env.balance(&new_reward), 0);
+}
+
+#[test]
+fn retry_payout_rejects_orders_that_are_not_released() {
+    let mut env = Env::new();
+    let (merchant, user) = (env.merchant.insecure_clone(), env.user.insecure_clone());
+    let outsider = env.outsider.insecure_clone();
+    let locked = env.lock(&merchant, user.pubkey(), merchant.pubkey(), 114);
+    let disputed = disputed_order(&mut env, 115);
+    for order in [locked, disputed] {
+        for (kind, to) in [
+            (PayoutKind::Reward, env.reward_vault),
+            (PayoutKind::Insurance, env.insurance_fund),
+        ] {
+            let ix = env.retry_ix(kind, order, to);
+            assert_code(
+                env.send_as(ix, &outsider),
+                escrow(EscrowError::NoDeferredPayout),
+            );
+        }
+        assert_eq!(env.balance(&env.vault_address(&order)), TOTAL);
+    }
+}
+
+#[test]
+fn tokens_donated_to_a_vault_do_not_block_deferred_payouts() {
+    let mut env = Env::new();
+    let (admin, outsider) = (env.admin.insecure_clone(), env.outsider.insecure_clone());
+    let (reward_vault, insurance_fund) = (env.reward_vault, env.insurance_fund);
+    let order = disputed_order(&mut env, 116);
+    let vault = env.vault_address(&order);
+    let (early, late) = (3 * UNIT, 2 * UNIT);
+    let donate = |env: &mut Env, amount: u64| {
+        MintTo::new(&mut env.svm, &admin, &env.mint, &vault, amount)
+            .send()
+            .unwrap();
+    };
+    donate(&mut env, early);
+    env.set_frozen(&reward_vault, true);
+    env.set_frozen(&insurance_fund, true);
+    assert_ok(settle(&mut env, Settle::Release, order));
+    // As when the fund can receive, the excess at the release belongs to it.
+    assert_eq!(env.order_state(&order).insurance_owed, INSURANCE + early);
+
+    donate(&mut env, late);
+    env.set_frozen(&reward_vault, false);
+    env.set_frozen(&insurance_fund, false);
+    let ix = env.retry_ix(PayoutKind::Insurance, order, insurance_fund);
+    assert_ok(env.send_as(ix, &outsider));
+    assert_eq!(env.balance(&insurance_fund), INSURANCE + early);
+    // The last payment takes what is left, so the vault can close.
+    let ix = env.retry_ix(PayoutKind::Reward, order, reward_vault);
+    assert_ok(env.send_as(ix, &outsider));
+    assert_eq!(env.balance(&reward_vault), REWARD + late);
+    assert_eq!(env.lamports(&vault), 0);
+}
+
+#[test]
+fn a_payout_account_that_is_not_a_usable_token_account_is_deferred() {
+    for shape in 0..5 {
+        for kind in [Settle::Release, Settle::ResolveRelease] {
+            let mut env = Env::new();
+            let outsider = env.outsider.insecure_clone();
+            let rv = env.reward_vault;
+            let order = disputed_order(&mut env, 201);
+            let good = env.svm.get_account(&rv).unwrap();
+            let mut bad = good.clone();
+            match shape {
+                // Not initialized.
+                0 => bad.data = vec![0; 165],
+                // Of another mint.
+                1 => bad.data[..32].copy_from_slice(Address::new_from_array([9; 32]).as_ref()),
+                2 => bad.owner = system_program::ID,
+                3 => bad = env.svm.get_account(&env.mint).unwrap(),
+                // The size of a multisig.
+                _ => bad.data = vec![1; 355],
+            }
+            env.svm.set_account(rv, bad).unwrap();
+            assert_ok(settle(&mut env, kind, order));
+            assert_eq!(env.order_state(&order).reward_owed, REWARD);
+            assert_eq!(env.balance(&env.user_token), START_BALANCE + AMOUNT);
+            let ix = env.retry_ix(PayoutKind::Reward, order, rv);
+            assert!(env.send_as(ix, &outsider).is_err());
+            env.svm.set_account(rv, good).unwrap();
+            let ix = env.retry_ix(PayoutKind::Reward, order, rv);
+            assert_ok(env.send_as(ix, &outsider));
+            assert_eq!(env.balance(&rv), REWARD);
+        }
+    }
+}
+
+#[test]
+fn a_frozen_recipient_blocks_the_release_but_not_the_refund() {
+    let mut env = Env::new();
+    let arbiter = env.arbiter.insecure_clone();
+    let order = disputed_order(&mut env, 111);
+    let user_token = env.user_token;
+    env.set_frozen(&user_token, true);
+    for kind in [Settle::Release, Settle::ResolveRelease] {
+        // SPL Token error 17: the account is frozen.
+        assert_code(settle(&mut env, kind, order), 17);
+    }
+    assert_eq!(env.order_state(&order).status, Status::Disputed);
+    assert_eq!(env.balance(&env.vault_address(&order)), TOTAL);
+
+    let ix = env.refund_ix(Exit::ResolveRefund, arbiter.pubkey(), order);
+    assert_ok(env.send(ix, &[&arbiter]));
+    assert_eq!(env.order_state(&order).status, Status::Cancelled);
+    assert_eq!(env.balance(&env.merchant_token), START_BALANCE);
 }
 
 #[path = "lifecycle/vectors.rs"]

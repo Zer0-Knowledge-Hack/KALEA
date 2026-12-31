@@ -56,6 +56,7 @@ Consequences:
 - The arbiter is a Kalea-operated multisig of at least 2 of 3 keys.
 - The admin is a multisig. The arbiter shares no member with the admin or with the upgrade authority.
 - A change of arbiter applies at once, and only to orders locked after it. No time lock is needed, because each order keeps the arbiter it was locked with.
+- A code upgrade waits for open orders, not for deferred release payouts, which outlive their closed order. New code could therefore move USDC held for a deferred payout. This is accepted so a vault or fund that can never receive USDC cannot block upgrades indefinitely; upgrades must preserve the deferred storage key and retry entry point, and the admin multisig is trusted not to redirect deferred funds.
 
 ## 3. Amounts
 
@@ -92,7 +93,8 @@ Applications show the payment deadline to the fiat payer and leave a margin befo
 | `released` | recipient amount | reward | insurance | 0 |
 | `cancelled` or `expired` | 0 | 0 | 0 | locked total |
 
-- A release pays all parts in one transaction or none.
+- A release pays the recipient in the transaction; if the recipient cannot receive USDC, the release reverts.
+- The reward and insurance parts are attempted in the same transaction. If either cannot receive USDC, the release still pays the recipient and keeps the unpaid amount in the escrow, recorded as owed to the address fixed at `lock`. Anyone can retry that payment to the same address; no caller or admin can redirect it through the contract functions. An upgrade can change that code (section 2.2). Deferred payments and retries emit events.
 - A refund never depends on the recipient, the reward vault or the insurance fund being able to receive USDC.
 
 ## 6. Configuration
@@ -115,7 +117,7 @@ Neither network meets these rules today (section 9, D4 and D5).
 
 ## 8. Events
 
-Every transition and configuration change emits an event. Events carry enough for a watcher to rebuild the order: the order identity, the parties, the three amounts, the arbiter, reward vault and insurance fund at `lock`, the receipt hash at `mark_paid`, and the arbiter's decision at `resolve`.
+Every transition and configuration change emits an event. Events carry enough for a watcher to rebuild the order: the order identity, the parties, the three amounts, the arbiter, reward vault and insurance fund at `lock`, the receipt hash at `mark_paid`, and the arbiter's decision at `resolve`. A deferred release payout emits its own event with the order, payout kind, pinned recipient and amount, and a successful retry emits another.
 
 ## 9. Differences between the contracts
 
@@ -123,8 +125,8 @@ Every transition and configuration change emits an event. Events carry enough fo
 
 | ID | Subject | Stellar (Soroban) | Solana (Anchor) | Outcome |
 | --- | --- | --- | --- | --- |
-| D1 | Cancel authority | Recipient | Recipient or `operator` | **Change Solana** ([#139](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/139)): remove `operator` |
-| D2 | Arbiter, vault and fund of an open order | Fixed at lock | Read at settlement | **Change Solana** |
+| D1 | Cancel authority | Recipient | Recipient | None (resolved in [#139](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/139); `no_operator` enabled) |
+| D2 | Arbiter, vault and fund of an open order | Fixed at lock | Vault and fund fixed at lock; arbiter read at settlement | **Change Solana** (arbiter) |
 | D3 | Arbiter as a party | Rejected | Allowed | **Change Solana** |
 | D4 | 7-day reward lock and slashing | Plain account; [#42](https://github.com/Zer0-Knowledge-Hack/KALEA/pull/42) adds a vault contract | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
 | D5 | Insurance fund payouts | Plain account; #42 adds a fund contract, to be aligned with section 7 | Plain token account | **Change both** (Solana: [#137](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/137)) |
@@ -143,6 +145,7 @@ Every transition and configuration change emits an event. Events carry enough fo
 | D18 | USDC decimals | 7 | 6 | Network |
 | D19 | Token program | One token contract, set at initialization | Token interface, so Token-2022 mints are accepted; only classic SPL Token is tested | Network |
 | D20 | Vault and fund at configuration | Any address | Token accounts of the USDC mint | Network |
+| D21 | Vault or fund cannot receive USDC on release | Recipient paid; unpaid part deferred to the pinned address and retryable by anyone | Same. The accounts are checked before paying, because a failed transfer cannot be caught | None (resolved in [#191](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/191)) |
 
 Before any non-devnet deployment, the admin, arbiter and upgrade roles are held by separate keys.
 

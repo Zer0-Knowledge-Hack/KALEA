@@ -171,7 +171,7 @@ export const docsEs: DocsDictionary = {
     submitTransaction: {
       summary: 'Enviar una transacción firmada',
       purpose:
-        'Recibe el contenido firmado, lo compara con lo que construyó la API, paga la comisión de la red y lo envía una sola vez. La orden no cambia aquí: cambia cuando llega el evento de su escrow. Con `confirmed: false` el resultado todavía no se conoce; consulta la orden en lugar de firmar de nuevo.',
+        'Recibe el contenido firmado, lo compara con lo que construyó la API, paga la comisión de la red y lo envía una sola vez. La orden no cambia aquí: cambia cuando llega el evento de su escrow. Con `confirmed: false` el resultado todavía no se conoce: consulta la orden durante dos minutos. Si su estado no cambió para entonces, construye y firma una transacción nueva. La red rechaza una acción que ya se ejecutó, así que nunca ocurre dos veces.',
     },
     orderEvent: {
       summary: 'Avanzar el ciclo de vida de la orden (simulación)',
