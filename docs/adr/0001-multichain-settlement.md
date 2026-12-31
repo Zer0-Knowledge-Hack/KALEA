@@ -83,7 +83,7 @@ export interface WalletPort {
 
 The exact signatures are refined while the Stellar adapter is extracted. The rules they follow do not change: method names come from [order-lifecycle.md](../order-lifecycle.md), and no server-side port receives a key that belongs to a depositor or recipient.
 
-`WalletPort` is the `WalletProvider` port from [architecture.md](../architecture.md): Freighter on Stellar, a Solana wallet adapter, or an embedded wallet provider such as Privy (#46). `FeeSponsorPort` is the relayer. On Stellar the sponsor is the source account of the transaction and the owner signs only the Soroban authorization entry ([ADR 0002](0002-stellar-testnet-pilot.md) section 6, which replaces the CAP-0015 fee-bump first chosen here). On Solana it is a sponsored fee payer, which adds its own signature. In both, the sponsor pays the fee and authorizes no token movement.
+`WalletPort` is the client-side wallet port listed in [architecture.md](../architecture.md). Each wallet integration is one implementation of it, and no design decision depends on a specific wallet provider. `FeeSponsorPort` is the relayer. On Stellar the sponsor is the source account of the transaction and the owner signs only the Soroban authorization entry ([ADR 0002](0002-stellar-testnet-pilot.md) section 6, which replaces the CAP-0015 fee-bump first chosen here). On Solana it is a sponsored fee payer, which adds its own signature. In both, the sponsor pays the fee and authorizes no token movement.
 
 Port contracts in `packages/settlement/src/errors.ts` and [ADR 0002](0002-stellar-testnet-pilot.md) section 3:
 
@@ -102,16 +102,13 @@ Kalea is non-custodial for USDC: it holds no key that can sign for a depositor o
 | `release`           | Depositor's wallet                         | Builds the transaction           |
 | `dispute`           | Depositor's or recipient's wallet; any account after the confirmation timeout | Builds the transaction; submits it after the timeout |
 | `expire`            | Any account (permissionless after timeout) | Builds and submits it            |
-| `cancel`            | Recipient's wallet, or the `operator` role | See the open decision below      |
+| `cancel`            | Recipient's wallet                         | Builds the transaction           |
 | `resolve`           | `arbiter` role                             | See the open decision below      |
 | Config and upgrades | `admin` role (multisig)                    | Never moves order funds          |
 
-> **Update, 26 December 2026:** [docs/escrow-spec.md](../escrow-spec.md) settled the `operator` decision: the role is removed and only the recipient can cancel (section 2.1).
+> **Update, 26 December 2026:** [docs/escrow-spec.md](../escrow-spec.md) removed the `operator` role that this decision first listed: only the recipient can cancel (section 2.1).
 
-Open decisions, to be closed in `docs/escrow-spec.md` (rollout step 4) before real settlement (step 5):
-
-- **`operator`:** both contracts currently define it as "Kalea's API key, acting for integrators", allowed to cancel before fiat is sent; a cancel can only refund the depositor. The specification decides whether the integrator holds this key instead, or whether the role is removed.
-- **`arbiter`:** who resolves disputes is still open ([order-lifecycle.md](../order-lifecycle.md), Disputes). Its key custody is decided together with that role.
+Open decision: who resolves disputes (`arbiter`) is still open ([order-lifecycle.md](../order-lifecycle.md), Disputes). Its key custody is decided together with that role.
 
 The SEP-10 server key (`SERVER_SIGNING_SECRET`) signs authentication challenges only; it is not an account on the escrow and moves no funds.
 
@@ -167,7 +164,7 @@ Rounding follows the rules already in `packages/shared/src/domain.ts`, applied i
   - **Initialization:** on Solana only the program's upgrade authority can call `initialize`, so nobody can front-run the config after a deploy. On Soroban the config is set atomically by `__constructor` at deploy time.
   - **Reward vault and insurance fund:** on Solana both are plain token accounts. On Soroban, #42 turns the reward vault into a contract with 7-day vesting and arbiter slashing, and adds an insurance fund contract. The 7-day lock and covering dispute losses from unvested rewards are product rules ([business-model.md](../business-model.md)), so every network must meet them; only the mechanism may differ.
   - **Fund isolation:** the Soroban contract holds the USDC of every order in one contract balance and tracks each order in storage. The Solana program holds each order's USDC in its own vault PDA (`["vault", order]`). A bug in Soroban accounting can affect every open order; on Solana it is limited to one vault.
-  - **Upgrades:** Soroban upgrades are time-locked (`UPGRADE_DELAY_SECS`, 3 days) and apply only when no order is open; new locks are refused while a proposal is pending, and a proposal goes stale 15 days after it becomes ready; an order that never settles holds upgrades back, and such a change ships as a new deployment. On Solana the upgrade authority can replace the program immediately, and the same key gates `initialize`. On devnet one key holds the upgrade authority, admin, arbiter and operator roles. Soroban orders also store the arbiter, reward vault and insurance fund named at lock time, covered by the depositor's signature, so a config change only affects new orders. This is Soroban-only for now: the Solana program reads them from its config when an order settles. Solana is expected to follow, because without it the admin can redirect a locked order's payouts or choose who decides its dispute; the specification records whether this divergence is resolved or accepted as network-specific.
+  - **Upgrades:** Soroban upgrades are time-locked (`UPGRADE_DELAY_SECS`, 3 days) and apply only when no order is open; new locks are refused while a proposal is pending, and a proposal goes stale 15 days after it becomes ready; an order that never settles holds upgrades back, and such a change ships as a new deployment. On Solana the upgrade authority can replace the program immediately, and the same key gates `initialize`. On devnet one key holds the upgrade authority, admin and arbiter roles. Both contracts store the reward vault and insurance fund in each order at lock time, so a config change only affects new orders. Soroban also stores the arbiter; the Solana program still reads it from its config when an order settles, so the admin can choose who decides an open dispute. The specification records this divergence as one to resolve on Solana (D2).
   - The specification states, for each divergence, whether it is resolved (both contracts changed) or accepted as network-specific. A divergence that breaks a business rule cannot be accepted. Before any non-devnet deployment, the Solana upgrade authority moves to a multisig and is either time-locked or made immutable, and the roles are held by separate keys.
 
 ### 7. Chain events enter the domain through `canTransition()`
@@ -183,7 +180,7 @@ An event is never trusted on its own:
 
 ### 8. Wallet authentication is behind the port
 
-SEP-10 stays inside `chain-stellar`. A Solana adapter would use signed-message sign-in (for example, Sign-In With Solana / CAIP-122). The Privy embedded wallets explored for onboarding in #46 are expected to fit behind the same port: Privy would provide the wallet, and the wallet would sign the sign-in message and the escrow instructions. This is **not verified yet**: signing a sign-in message or a Kalea escrow instruction with a Privy wallet has not been tested on devnet, so Privy stays a candidate until that test passes. CAIP-122 is not adopted as the single cross-chain standard, because its current tooling covers Solana and EVM but not Stellar.
+SEP-10 stays inside `chain-stellar`. A Solana adapter would use signed-message sign-in (for example, Sign-In With Solana / CAIP-122). The port does not depend on which wallet or provider holds the key: what it verifies is a signature that proves control of the account. CAIP-122 is not adopted as the single cross-chain standard, because its current tooling covers Solana and EVM but not Stellar.
 
 Every `WalletAuthPort` implementation keeps the protections SEP-10 gives on Stellar:
 
@@ -216,7 +213,6 @@ Each step is a separate pull request. The layout of section 2 is not a step of i
 | PR #49 (Solana LiteSVM tests)                 | Superseded by #54 (merged), which covers its scenarios in a separate crate. Those tests seed the shared test vectors in step 4.                                                                          |
 | PR #42 (reward vault and insurance fund)      | Kept and reviewed against step 4. Vesting and slashing apply on every network; the specification defines how each contract meets them, and the PR is rewritten if that changes its design.     |
 | PR #47 (Solana tooling research)              | Kept as reference for the Solana adapter in step 6; recommendations that conflict with this ADR are updated or dropped.                                                                                 |
-| Privy (#46): allowed origins, Google, wallets | Re-filed with step 6. Configuring allowed origins is required before any non-devnet environment, and the signing test above gates adopting Privy.                                                       |
 
 ## Consequences
 

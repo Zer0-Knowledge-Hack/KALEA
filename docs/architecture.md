@@ -87,7 +87,8 @@ SEP-10 login already exists in `apps/api` (`GET /v1/merchants/auth/challenge`, `
 External providers sit behind ports so they can be swapped per country or replaced:
 
 - `IdentityProvider`: KYC, liveness checks, social proofs.
-- `WalletProvider`: wallet creation, signing and authentication.
+- `WalletPort`: the user's wallet signs transactions and sign-in messages on the client.
+- `WalletAuthPort`: the API verifies that a signed challenge proves control of an account.
 - `RateSource`: market reference rate per country currency. CoinGecko serves BRL and MXN, and [Yadio](https://yadio.io) the other currencies.
 
 The other concrete providers are out of MVP scope and are not chosen yet.
