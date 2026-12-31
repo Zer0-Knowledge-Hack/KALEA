@@ -78,11 +78,13 @@ export const docsPtBr: DocsDictionary = {
     auth: '60 requisições por minuto por IP',
     transactions:
       '60 requisições por minuto por integrador ou merchant, compartilhadas entre construir e enviar',
+    evidence: '60 requisições por minuto por integrador ou merchant',
   },
   params: {
     action: 'O que o dono da ação vai assinar.',
     evidence:
       'Hash SHA-256 do comprovante de pagamento, em hexadecimal minúsculo. Só para `mark_paid`.',
+    category: 'O que o arquivo mostra. Não muda como ele é tratado.',
     transactionId: 'O `id` da transação que a API construiu.',
     signedPayload: 'O que a carteira devolveu depois de assinar o `payload`.',
     id: 'Id da ordem devolvido na criação, por exemplo `ord_…`.',
@@ -151,7 +153,7 @@ export const docsPtBr: DocsDictionary = {
     orderHistory: {
       summary: 'Obter o histórico de uma ordem',
       purpose:
-        'Cada mudança da ordem e cada solicitação ou evento de escrow rejeitado, do mais antigo ao mais recente, com ator, código de motivo e, quando existem, os hashes da transação e da evidência. As entradas nunca são alteradas nem apagadas. A lista é paginada: enquanto `nextCursor` não for null, envie-o como `cursor` para ler a próxima página.',
+        'Cada mudança da ordem e cada solicitação ou evento de escrow rejeitado, do mais antigo ao mais recente, com ator, código de motivo e, quando existem, os hashes da transação e da evidência. Da evidência de uma disputa, só a sua é mostrada. As entradas nunca são alteradas nem apagadas. A lista é paginada: enquanto `nextCursor` não for null, envie-o como `cursor` para ler a próxima página.',
     },
     cancelOrder: {
       summary: 'Cancelar uma ordem',
@@ -172,6 +174,16 @@ export const docsPtBr: DocsDictionary = {
       summary: 'Enviar uma transação assinada',
       purpose:
         'Recebe o conteúdo assinado, compara com o que a API construiu, paga a taxa da rede e o envia uma única vez. A ordem não muda aqui: ela muda quando chega o evento do seu escrow. Com `confirmed: false` o resultado ainda não é conhecido: consulte a ordem durante dois minutos. Se o status não tiver mudado até lá, construa e assine uma nova transação. A rede recusa uma ação que já foi executada, então ela nunca acontece duas vezes.',
+    },
+    addEvidence: {
+      summary: 'Adicionar evidência a uma disputa',
+      purpose:
+        'Adiciona um arquivo a uma ordem em status `disputed`, para o árbitro ler. O corpo é o próprio arquivo: um JPEG, um PNG ou um PDF de até 2 MB (2.000.000 bytes). Cada parte pode adicionar até cinco, e nenhuma pode alterá-los nem excluí-los. A API calcula o `hash` SHA-256 e o registra no histórico. Enviar o mesmo arquivo de novo devolve o primeiro registro com 200. A ordem não muda. Isto é um piloto: envie apenas arquivos de teste, nunca um comprovante real.',
+    },
+    listEvidence: {
+      summary: 'Listar sua evidência',
+      purpose:
+        'Os registros dos arquivos que quem chama adicionou à ordem, do mais antigo ao mais recente. Os da outra parte não são listados.',
     },
     orderEvent: {
       summary: 'Avançar o ciclo de vida da ordem (simulação)',
@@ -232,6 +244,11 @@ export const docsPtBr: DocsDictionary = {
     not_found: 'A rota não existe.',
     settlement_unavailable:
       'Esta ordem não é liquidada on-chain, então não tem transações para assinar.',
+    order_not_disputed: 'Somente uma ordem em status `disputed` recebe evidência.',
+    evidence_limit_reached: 'Você já adicionou cinco arquivos a esta ordem.',
+    file_too_large: 'O arquivo passa de 2 MB (2.000.000 bytes).',
+    unsupported_file_type:
+      'O arquivo não é um JPEG, um PNG nem um PDF. O conteúdo é verificado, não o tipo declarado.',
     settled_on_chain: 'Esta ordem só muda por meio do seu escrow. Solicite uma transação.',
     lock_in_flight:
       'O bloqueio desta ordem já foi enviado, então ela não pode ser cancelada por solicitação.',
@@ -567,10 +584,30 @@ export const docsPtBr: DocsDictionary = {
         timeout: 'A API demorou demais para responder (8 segundos). Verifique se está em execução.',
         offline: 'Você está offline. Esta requisição precisa da API.',
       },
+      webhooks: {
+        title: 'Webhooks',
+        p: [
+          'Em vez de consultar o status, seu servidor pode receber um `POST` cada vez que uma das suas ordens muda de status (`order.status_changed`), e um lembrete 90 segundos antes do prazo de pagamento (`order.payment_reminder`) enquanto o pagamento em moeda local não estiver marcado. Para ativá-los, envie sua URL `https` ao operador da Kalea, que fornece um segredo de assinatura.',
+          'A API não entra em contato com seus usuários finais. Use o lembrete para avisar o seu que pague e confirme o pagamento a tempo.',
+        ],
+        list: [
+          '`actionRequiredBy` indica quem precisa agir: `end_user`, `merchant` ou `null`. Quem paga a moeda local é o usuário final em uma compra e o merchant em uma venda.',
+          'Responda com um status 2xx em até 10 segundos. Qualquer outra resposta, incluindo um redirecionamento, conta como falha.',
+          'Uma entrega com falha é repetida após 30 segundos, 2 minutos, 10 minutos, 1 hora, 6 horas e 24 horas. Um lembrete não é repetido após o prazo.',
+          'O mesmo webhook pode chegar mais de uma vez, sempre com o mesmo `webhook-id`: ignore os que você já processou.',
+          'Os webhooks podem chegar fora de ordem: leia `GET /v1/orders/{id}` antes de agir.',
+          'Eles não trazem valores, contas nem dados pessoais. Criar uma ordem não envia nenhum, porque você a recebe na resposta.',
+          'No piloto hospedado eles são enviados uma vez por minuto, então um pode levar cerca de um minuto para chegar.',
+        ],
+        verifyTitle: 'Verifique a assinatura',
+        verify: [
+          'Confira cada requisição antes de confiar nela. A assinatura é um HMAC-SHA256 do id, do timestamp e do corpo bruto, e segue o Standard Webhooks (standardwebhooks.com), então as bibliotecas dele também funcionam. Use o corpo exatamente como chegou, antes de interpretá-lo.',
+        ],
+      },
       sdk: {
         title: 'SDKs e exemplos',
         p: [
-          'Não há SDK no repositório. Os exemplos de código usam `curl`, JavaScript (`fetch`) e Python (`requests`) contra a API HTTP e estão identificados como exemplos. Os webhooks estão planejados e não implementados: consulte o status da ordem.',
+          'Não há SDK no repositório. Os exemplos de código usam `curl`, JavaScript (`fetch`) e Python (`requests`) contra a API HTTP e estão identificados como exemplos. Para verificar os webhooks você pode usar qualquer biblioteca do Standard Webhooks.',
         ],
       },
     },
@@ -649,7 +686,7 @@ export const docsPtBr: DocsDictionary = {
         list: [
           'Idempotência: repetir a transição que produziu o status atual de uma ordem é seguro e devolve a ordem sem alteração. `POST /v1/orders` aceita o header opcional `Idempotency-Key` (1–255 caracteres ASCII imprimíveis, sem espaços): repetir a mesma chave e corpo devolve a ordem original com 200 mesmo após a cotação expirar, enquanto reutilizar a chave com outro corpo devolve `409 idempotency_key_reused`.',
           'Novas tentativas: repita 429 após `Retry-After` e 503 após uma breve espera com backoff. Não repita outros erros 4xx sem alterar a requisição.',
-          'Webhooks: não implementados. Consulte `GET /v1/orders/{id}` para acompanhar uma ordem.',
+          'Webhooks: receba cada mudança de status e um lembrete de pagamento, e verifique a assinatura. Sem eles, consulte `GET /v1/orders/{id}`.',
           'Paginação: não implementada. `GET /v1/orders` devolve todas as suas ordens.',
           'Valores: guarde os valores exatos devolvidos pela API; eles ficam fixos quando a ordem é criada.',
         ],
@@ -678,7 +715,7 @@ export const docsPtBr: DocsDictionary = {
           'Você consulta o status da ordem e trata cada status terminal: released, cancelled e expired.',
           'Você mostra aos usuários finais apenas o preço all-in e os valores exatos.',
           'Você sabe que o piloto hospedado simula a liquidação e que os contratos são implantações de teste sem auditoria.',
-          'Antes de usar fundos reais, continuam pendentes: armazenamento persistente, conexão real com o escrow, webhooks, uma auditoria externa e licenças por país.',
+          'Antes de usar fundos reais, continuam pendentes: armazenamento persistente, conexão real com o escrow, uma auditoria externa e licenças por país.',
         ],
       },
     ],
@@ -781,11 +818,7 @@ export const docsPtBr: DocsDictionary = {
             'planned',
           ],
           ['Persistência', 'Um banco de dados no lugar da memória.', 'planned'],
-          [
-            'Webhooks, SDK, painel de integradores',
-            'Entrega de eventos e bibliotecas cliente.',
-            'planned',
-          ],
+          ['SDK, painel de integradores', 'Bibliotecas cliente e um painel web.', 'planned'],
         ],
       },
       frontend: {
@@ -1031,7 +1064,7 @@ export const docsPtBr: DocsDictionary = {
         'No piloto hospedado, o ciclo de vida da ordem é uma simulação com ids de escrow sintéticos: a API pode montar e enviar as transações do escrow na Stellar, mas o piloto ainda não habilitou isso.',
         'O estado fica em memória. Reiniciar a API perde ordens, saldos e recompensas.',
         'Não há endpoint para recarregar saldo; os saldos vêm da configuração demo.',
-        'Não há webhooks, SDK nem paginação.',
+        'Não há SDK nem paginação.',
         'Disputas não podem ser resolvidas pela API e quem as resolve ainda é uma decisão de produto em aberto.',
         'As rotas de integradores não têm limite de taxa nem há limite de tamanho do corpo.',
         'Os contratos não foram auditados. A implantação na Stellar é anterior às correções da revisão.',

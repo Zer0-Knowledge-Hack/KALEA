@@ -9,12 +9,14 @@ import {
   creditBalance,
   linkAccount,
   setCapacity,
+  setWebhook,
 } from './commands.js';
 
 const USAGE = `Usage: operator <command> [options]
 
   integrator:create --id int_name --name <name> --fee-bps <bps>
   integrator:credit --id int_name --amount <usdc>
+  integrator:webhook --id int_name --url <https url>
   merchant:create   --id mer_name --alias <name> --countries BO,PE --rails qr_simple
                     --chains stellar:testnet --capacity <usdc> [--rating 0-5]
   merchant:link     --id mer_name --account <account>
@@ -28,6 +30,7 @@ const text = { type: 'string' } as const;
 const OPTIONS: Record<string, readonly string[]> = {
   'integrator:create': ['id', 'name', 'fee-bps'],
   'integrator:credit': ['id', 'amount'],
+  'integrator:webhook': ['id', 'url'],
   'merchant:create': ['id', 'alias', 'countries', 'rails', 'chains', 'capacity', 'rating'],
   'merchant:link': ['id', 'account'],
   'merchant:capacity': ['id', 'capacity'],
@@ -48,6 +51,7 @@ async function main() {
       capacity: text,
       rating: text,
       account: text,
+      url: text,
     },
   });
   const required = (name: keyof typeof values) => {
@@ -73,6 +77,10 @@ async function main() {
     },
     'integrator:credit': (p) =>
       creditBalance(p, { integratorId: required('id'), amountUsdc: number('amount') }),
+    'integrator:webhook': async (p) => {
+      const set = await setWebhook(p, { integratorId: required('id'), url: required('url') });
+      return { ...set, note: 'The signing secret is shown only once. Store it now.' };
+    },
     'merchant:create': (p) =>
       createMerchant(p, env.chainRegistry, {
         id: required('id'),

@@ -124,6 +124,12 @@ retried by the next. This is the saved position:
 SELECT * FROM watcher_cursors;
 ```
 
+## Webhooks
+
+A second Cron Trigger, also every minute, delivers the [webhooks](order-lifecycle.md#webhooks) in runs of its own. After
+the first deployment, check in the Worker logs that `scheduled` events appear with both `* * * * *` and `*/1 * * * *`. A
+failed delivery is logged and does not mark the run as an error.
+
 ## Not covered yet
 
 Nothing watches the balance of the fee account yet ([#117](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/117)).

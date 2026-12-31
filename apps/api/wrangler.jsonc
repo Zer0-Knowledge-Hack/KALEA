@@ -18,7 +18,8 @@
     { "name": "LIMITER", "namespace_id": "1170", "simple": { "limit": 120, "period": 60 } },
   ],
   // Reads the escrow events, then runs the order timeouts. Every tenth run also checks the open orders.
-  "triggers": { "crons": ["* * * * *"] },
+  // The second one delivers the webhooks (WEBHOOKS_CRON in src/worker.ts), in runs of its own.
+  "triggers": { "crons": ["* * * * *", "*/1 * * * *"] },
   "vars": {
     "NODE_ENV": "production",
     // The pilot runs on Stellar testnet only.

@@ -18,12 +18,14 @@ export interface Endpoint {
   method: 'GET' | 'POST';
   path: string;
   auth: Auth;
-  rateLimited?: 'demo' | 'auth' | 'transactions';
+  rateLimited?: 'demo' | 'auth' | 'transactions' | 'evidence';
   pathParams?: Param[];
   query?: Param[];
   body?: Param[];
   /** Example request body. */
   request?: unknown;
+  /** The request body is a file, with this example name. */
+  file?: string;
   /** Key into the sample file, or an inline response. */
   response: { status: number; body: unknown };
   /** Status codes this route can answer with, with the error codes behind each one. */
@@ -65,6 +67,17 @@ const history = (() => {
   };
   return { status: 200, body: { history: [created], nextCursor: null } };
 })();
+
+const evidence = {
+  id: 'evd_9f0c6a1e-2f57-4c0e-8a55-5d1b7f3e2c40',
+  orderId: 'ord_…',
+  actor: 'integrator',
+  category: 'payment_receipt',
+  contentType: 'application/pdf',
+  size: 48213,
+  hash: 'cd'.repeat(32),
+  at: '2026-11-08T12:20:00.000Z',
+};
 
 export const ENDPOINTS: Endpoint[] = [
   {
@@ -332,6 +345,49 @@ export const ENDPOINTS: Endpoint[] = [
     ],
   },
   {
+    id: 'addEvidence',
+    group: 'lifecycle',
+    method: 'POST',
+    path: '/v1/orders/{id}/evidence',
+    auth: 'actor',
+    rateLimited: 'evidence',
+    pathParams: orderId,
+    query: [
+      {
+        name: 'category',
+        type: 'payment_receipt | account_statement | conversation | other',
+        required: true,
+      },
+    ],
+    file: 'receipt.pdf',
+    response: { status: 201, body: { evidence } },
+    statuses: [
+      { code: 200 },
+      { code: 201 },
+      { code: 400, errors: ['invalid_request'] },
+      { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
+      { code: 404, errors: ['order_not_found'] },
+      { code: 409, errors: ['order_not_disputed', 'evidence_limit_reached'] },
+      { code: 413, errors: ['file_too_large'] },
+      { code: 415, errors: ['unsupported_file_type'] },
+      { code: 429, errors: ['rate_limited'] },
+    ],
+  },
+  {
+    id: 'listEvidence',
+    group: 'lifecycle',
+    method: 'GET',
+    path: '/v1/orders/{id}/evidence',
+    auth: 'actor',
+    pathParams: orderId,
+    response: { status: 200, body: { evidence: [evidence] } },
+    statuses: [
+      { code: 200 },
+      { code: 401, errors: ['missing_credentials', 'invalid_api_key', 'invalid_token'] },
+      { code: 404, errors: ['order_not_found'] },
+    ],
+  },
+  {
     id: 'orderEvent',
     group: 'lifecycle',
     method: 'POST',
@@ -449,6 +505,10 @@ export const ERROR_CODES: { code: string; status: number }[] = [
   { code: 'quote_already_used', status: 409 },
   { code: 'idempotency_key_reused', status: 409 },
   { code: 'account_cannot_receive_usdc', status: 409 },
+  { code: 'order_not_disputed', status: 409 },
+  { code: 'evidence_limit_reached', status: 409 },
+  { code: 'file_too_large', status: 413 },
+  { code: 'unsupported_file_type', status: 415 },
   { code: 'rate_limited', status: 429 },
   { code: 'internal_error', status: 500 },
   { code: 'reference_rate_unavailable', status: 503 },

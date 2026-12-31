@@ -60,7 +60,7 @@ test.describe('Documentation page', () => {
   }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/docs/');
-    await expect(page.locator('details.endpoint')).toHaveCount(18);
+    await expect(page.locator('details.endpoint')).toHaveCount(20);
     const quotes = page.locator('#ep-quotes');
     await quotes.locator('summary').click();
     await expect(quotes).toContainText('integratorFeeUsdc');
@@ -98,11 +98,19 @@ test.describe('Documentation page', () => {
   test('documents Idempotency-Key and omits features the API still lacks', async ({ page }) => {
     await page.goto('/docs/');
     expect(await page.locator('main').innerText()).toMatch(/Idempotency-Key/i);
-    await expect(page.locator('#api-sdk')).toContainText(
-      'Webhooks are planned and not implemented',
-    );
-    await expect(page.locator('#limitations')).toContainText('No webhooks, no SDK');
+    await expect(page.locator('#api-sdk')).toContainText('There is no SDK');
+    await expect(page.locator('#limitations')).toContainText('No SDK and no pagination');
   });
+
+  for (const path of ['/docs/', '/es/docs/', '/pt-br/docs/'])
+    test(`${path} documents the webhooks and how to verify them`, async ({ page }) => {
+      await page.goto(path);
+      const section = page.locator('#api-webhooks');
+      await expect(section).toContainText('order.payment_reminder');
+      await expect(section).toContainText('actionRequiredBy');
+      await expect(section).toContainText('timingSafeEqual');
+      await expect(page.locator('a[href$="#api-webhooks"]').first()).toBeAttached();
+    });
 
   test('live demo request shows an error state when the API is unreachable', async ({ page }) => {
     await page.goto('/docs/');

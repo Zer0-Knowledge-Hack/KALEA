@@ -1,6 +1,6 @@
 import { USDC_DECIMALS, isTerminalStatus, roundTo, type Order } from '@kalea/shared';
 import { externalRefOf } from '../escrow-terms.js';
-import { transitionEntry, type HistoryEntry } from './history.js';
+import { evidenceEntry, transitionEntry, type HistoryEntry } from './history.js';
 import type {
   CreditEntry,
   EventKey,
@@ -8,12 +8,15 @@ import type {
   IdempotencyRecord,
   IntegratorKey,
   MerchantAccount,
+  OrderEvidence,
   OrderTransaction,
   Persistence,
   Repositories,
   RewardEntry,
   Seed,
   StoredQuote,
+  WebhookDelivery,
+  WebhookEndpoint,
 } from './port.js';
 
 const emptyState = () => ({
@@ -28,11 +31,15 @@ const emptyState = () => ({
   orders: new Map<string, Order>(),
   transactions: new Map<string, OrderTransaction>(),
   history: [] as HistoryEntry[],
+  evidence: [] as OrderEvidence[],
+  evidenceFiles: new Map<string, Uint8Array>(),
   quotes: new Map<string, StoredQuote>(),
   idempotencyKeys: new Map<string, IdempotencyRecord>(),
   fees: [] as FeeEntry[],
   rewards: [] as RewardEntry[],
   insurance: new Map<string, number>(),
+  webhookEndpoints: new Map<string, WebhookEndpoint>(),
+  webhookDeliveries: new Map<string, WebhookDelivery>(),
   appliedEvents: new Set<string>(),
   cursors: new Map<string, string>(),
 });
@@ -48,6 +55,12 @@ const sum = (values: number[]) =>
   );
 const eventId = (k: EventKey) => JSON.stringify([k.chain, k.txHash, k.eventIndex]);
 const copy = <T>(value: T): T => structuredClone(value);
+
+/** The deliveries with an attempt left, the earliest first. */
+const byNextAttempt = (state: State) =>
+  [...state.webhookDeliveries.values()]
+    .filter((d) => d.nextAttemptAt !== null)
+    .sort((a, b) => Date.parse(a.nextAttemptAt!) - Date.parse(b.nextAttemptAt!));
 
 function applySeed(state: State, seed: Partial<Seed>) {
   for (const i of seed.integrators ?? [])
@@ -153,9 +166,22 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
     history: {
       recordRejection: async (entry) => append((s) => s.history, entry),
       ofOrder: async (id, page) => {
-        const entries = read().history.filter((e) => e.orderId === id);
+        const entries = read().history.filter(
+          (e) =>
+            e.orderId === id &&
+            (!page || e.reason !== 'evidence_added' || e.actor === page.evidenceOf),
+        );
         return copy(page ? entries.slice(page.offset, page.offset + page.limit) : entries);
       },
+    },
+    evidence: {
+      add: async (evidence, file) => {
+        append((s) => s.evidence, evidence);
+        put((s) => s.evidenceFiles, evidence.id, file);
+        append((s) => s.history, evidenceEntry(evidence));
+      },
+      byOrder: async (id) => copy(read().evidence.filter((e) => e.orderId === id)),
+      file: async (id) => copy(read().evidenceFiles.get(id)),
     },
     quotes: {
       get: async (id) => copy(read().quotes.get(id)),
@@ -185,6 +211,33 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
       rewards: async (id) => copy(read().rewards.filter((r) => r.merchantId === id)),
       addInsurance: async (orderId, amountUsdc) => put((s) => s.insurance, orderId, amountUsdc),
       insuranceUsdc: async () => sum([...read().insurance.values()]),
+    },
+    webhooks: {
+      endpoint: async (id) => copy(read().webhookEndpoints.get(id)),
+      setEndpoint: async (id, endpoint) => put((s) => s.webhookEndpoints, id, endpoint),
+      add: async (delivery) => put((s) => s.webhookDeliveries, delivery.id, delivery),
+      takeDue: async (now, retryAt, limit) => {
+        const turns = new Map<string, number>();
+        const due = byNextAttempt(read())
+          .filter((d) => d.nextAttemptAt! <= now)
+          .map((d) => {
+            const key = JSON.stringify([d.integratorId, d.type]);
+            const turn = turns.get(key) ?? 0;
+            turns.set(key, turn + 1);
+            return { d, turn, reminder: Number(d.type === 'order.payment_reminder') };
+          })
+          .sort((a, b) => b.reminder - a.reminder || a.turn - b.turn)
+          .slice(0, limit)
+          .map(({ d }) => ({
+            ...d,
+            attempts: d.attempts + 1,
+            nextAttemptAt: retryAt[d.attempts] ?? null,
+          }));
+        for (const d of due) put((s) => s.webhookDeliveries, d.id, d);
+        return copy(due);
+      },
+      nextAttemptAt: async () => byNextAttempt(read())[0]?.nextAttemptAt ?? undefined,
+      remove: async (id) => write((state) => void state.webhookDeliveries.delete(id)),
     },
     chainEvents: {
       markApplied: async (key) => {

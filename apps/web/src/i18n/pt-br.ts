@@ -246,9 +246,10 @@ export const ptBr: Dictionary = {
     features: [
       'Chaves de API por integrador',
       'Endpoints de corredores, cotações, ordens e saldo',
+      'Webhooks assinados para cada mudança de status de uma ordem',
       'Endpoint público de cotação de demonstração, sem chave',
     ],
-    featuresNext: ['Webhooks e um SDK'],
+    featuresNext: ['Um SDK'],
     next: '— em breve',
     docs: 'Leia a documentação',
     response: 'Resposta',
@@ -321,7 +322,7 @@ export const ptBr: Dictionary = {
         },
         {
           q: 'Vocês oferecem webhooks ou um SDK?',
-          a: 'Ainda não; os dois vêm em breve. Hoje você consulta o status de uma ordem no endpoint de ordens.',
+          a: 'Webhooks, sim: seu servidor recebe cada mudança de status das suas ordens, assinada, e um lembrete antes do prazo de pagamento. O SDK vem em breve.',
         },
       ],
     },
