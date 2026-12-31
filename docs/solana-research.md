@@ -29,7 +29,7 @@ Solana publishes an official MCP server.
 - Cursor: `{"mcpServers":{"solanaMcp":{"url":"https://mcp.solana.com/mcp"}}}` in `.cursor/mcp.json`.
 - Agent skills from the Solana Foundation: `npx skills add solana-foundation/solana-dev-skill`. The installer takes the default branch, which can change without review, so read the skill at a tagged release first (v2.9.0 on 2026-12-10) and note which one you installed.
 
-This repository ships a project-scoped [`.mcp.json`](../.mcp.json) with both servers, so Claude Code picks them up when it opens the repo. Both endpoints answered an MCP `initialize` request with HTTP 200 on 2026-11-28.
+This repository ships a project-scoped [`.mcp.json`](../.mcp.json) with that server and the Privy docs server (`https://docs.privy.io/mcp`), which documents the API's Privy sign-in, so Claude Code picks them up when it opens the repo. Both endpoints answered an MCP `initialize` request with HTTP 200 on 2026-11-28.
 
 Their responses enter the agent's context, so they are a prompt-injection and supply-chain surface in a repo that holds escrow code. Treat them as read-only documentation sources: never allow their tools to run commands or edit files without review, and do not enable them in sessions that hold keypairs or secrets. Claude Code asks each contributor to approve project servers; other agents may not. [CONTRIBUTING.md](../CONTRIBUTING.md#security-rules) states the same rule.
 
