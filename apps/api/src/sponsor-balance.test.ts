@@ -1,3 +1,4 @@
+import { createStellarKeypair } from '@kalea/chain-stellar';
 import { describe, expect, it, vi } from 'vitest';
 import { checkSponsorBalance, fetchNativeBalanceXlm } from './sponsor-balance.js';
 
@@ -54,6 +55,23 @@ describe('sponsor balance check', () => {
     ).rejects.toThrow('Native XLM balance missing');
     await expect(
       fetchNativeBalanceXlm('stellar:testnet', `stellar:pubnet:${ACCOUNT}`, mockFetch(200, {})),
-    ).rejects.toThrow('Expected account on stellar:testnet');
+    ).rejects.toThrow('Expected a Stellar public key (G...) on stellar:testnet');
+  });
+
+  it('refuses a secret key before any request, without repeating it', async () => {
+    const { secret } = createStellarKeypair();
+    const fetchImpl = mockFetch(200, {});
+
+    for (const account of [secret, `stellar:testnet:${secret}`]) {
+      const error = await checkSponsorBalance({
+        chain: 'stellar:testnet',
+        account,
+        minXlm: 20,
+        fetchImpl,
+      }).catch((e: Error) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).not.toContain(secret);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { parseAccountRef } from '@kalea/shared';
+import { createStellarWalletAuth } from '@kalea/chain-stellar';
 
 export type StellarChainId = 'stellar:testnet' | 'stellar:pubnet';
 
@@ -15,14 +15,15 @@ export interface SponsorBalanceStatus {
   low: boolean;
 }
 
-/** Strips a CAIP-10 prefix when present and validates that the account belongs to the given Stellar network. */
+/**
+ * Strips a CAIP-10 prefix when present, accepting only a public key of the given network. The value is never
+ * part of the error: an operator may paste a secret key by mistake.
+ */
 function rawAddressOf(chain: StellarChainId, account: string): string {
-  if (!account.includes(':')) return account;
-  const parsed = parseAccountRef(account);
-  if (parsed.chain !== chain) {
-    throw new Error(`Expected account on ${chain}, got ${parsed.chain}`);
-  }
-  return parsed.address;
+  const auth = createStellarWalletAuth({ chain, homeDomain: 'sponsor-balance' });
+  if (!auth.isValidAccount(account))
+    throw new Error(`Expected a Stellar public key (G...) on ${chain}`);
+  return account.slice(account.lastIndexOf(':') + 1);
 }
 
 /** Reads the native XLM balance of a Stellar account from Horizon using a single GET request. */
