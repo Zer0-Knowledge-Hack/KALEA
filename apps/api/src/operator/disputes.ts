@@ -160,55 +160,59 @@ export async function submitResolution(
   if (!first || files.some(({ id }) => id !== first.id))
     throw new Error('The signed files are not of the same resolution');
 
-  const pending = async (repos: Repositories) => {
+  const find = async (repos: Repositories) => {
     const found = await repos.transactions.get(first.id);
     if (found?.action !== 'resolve') throw new Error(`Resolution ${first.id} not found`);
     return found;
   };
-  const known = await pending(persistence);
-  const { orderId, built } = known;
-  if (known.txHash !== null) return { orderId, txHash: known.txHash, confirmed: known.confirmed };
-  const signed = combine(built, files, ARBITER_SIGNATURES);
-
-  const claimed = await persistence.transaction(async (repos) => {
-    const transaction = await pending(repos);
+  const assertPending = async (repos: Repositories, transaction: OrderTransaction) => {
     if (transaction.submittedAt !== null)
       throw new Error('This resolution was already sent; read the order to see its result');
     if (now() >= Date.parse(transaction.expiresAt))
       throw new Error('This resolution expired; build and sign a new one');
-    assertDisputed(await orderById(repos, orderId), settlement.chain);
-    const next = { ...transaction, submittedAt: new Date(now()).toISOString() };
-    await repos.transactions.save(next);
-    return next;
-  });
-  const save = (change: Partial<OrderTransaction>) =>
-    persistence.transaction((repos) => repos.transactions.save({ ...claimed, ...change }));
+    assertDisputed(await orderById(repos, transaction.orderId), settlement.chain);
+  };
+  const known = await find(persistence);
+  const { orderId, built } = known;
+  if (known.txHash !== null) return { orderId, txHash: known.txHash, confirmed: known.confirmed };
+  const signed = combine(built, files, ARBITER_SIGNATURES);
+  await assertPending(persistence, known);
+
+  /** The claim and the hash are stored together, so a resolution that was not sent never looks sent. */
+  const claim = (txHash: string) =>
+    persistence.transaction(async (repos) => {
+      const transaction = await find(repos);
+      await assertPending(repos, transaction);
+      const claimed = { ...transaction, submittedAt: new Date(now()).toISOString(), txHash };
+      await repos.transactions.save(claimed);
+      return claimed;
+    });
+  const save = (transaction: OrderTransaction) =>
+    persistence.transaction((repos) => repos.transactions.save(transaction));
 
   for (let attempt = 1; ; attempt++) {
-    let sponsored: SignedTx;
-    let txHash: string;
-    try {
-      sponsored = await feeSponsor.sponsor(signed, built);
-      txHash = hashOf(sponsored);
-      await save({ txHash });
-    } catch (error) {
-      // Nothing was sent.
-      await save({ submittedAt: null });
-      if (error instanceof SponsorRejectedError)
-        throw new Error(`The network does not accept this resolution: ${error.message}`);
-      throw error;
-    }
+    const sponsored = await feeSponsor.sponsor(signed, built).catch((error: unknown) => {
+      if (!(error instanceof SponsorRejectedError)) throw error;
+      throw new Error(`The network does not accept this resolution: ${error.message}`, {
+        cause: error,
+      });
+    });
+    const txHash = hashOf(sponsored);
+    const claimed = await claim(txHash);
     try {
       await settlement.submit(sponsored);
-      await save({ txHash, confirmed: true });
-      return { orderId, txHash, confirmed: true };
     } catch (error) {
       if (error instanceof TransactionUnknownError) return { orderId, txHash, confirmed: false };
       // It may have been sent, so it is not sent again.
       if (!(error instanceof TransactionFailedError)) throw error;
+      await save({ ...claimed, submittedAt: null, txHash: null });
       if (error.canSponsorAgain && attempt < SUBMIT_ATTEMPTS) continue;
-      await save({ submittedAt: null });
-      throw new Error('The network rejected the resolution and nothing changed; submit it again');
+      const next = error.canSponsorAgain ? 'submit it again' : 'build and sign a new one';
+      throw new Error(`The network rejected ${txHash} and nothing changed; ${next}`, {
+        cause: error,
+      });
     }
+    await save({ ...claimed, confirmed: true });
+    return { orderId, txHash, confirmed: true };
   }
 }

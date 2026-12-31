@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { signStellarResolution } from '@kalea/chain-stellar';
@@ -63,9 +63,9 @@ const OPTIONS: Record<string, readonly string[]> = {
 const pathOf = (path: string) => resolve(process.env.INIT_CWD ?? '', path);
 const readJson = async (path: string): Promise<unknown> =>
   JSON.parse(await readFile(pathOf(path), 'utf8'));
-/** Never replaces a file. */
+/** Never replaces a file. Only its owner can read it: evidence is private. */
 const writeNew = (path: string, content: string | Uint8Array) =>
-  writeFile(pathOf(path), content, { flag: 'wx' });
+  writeFile(pathOf(path), content, { flag: 'wx', mode: 0o600 });
 const toJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 async function main() {
@@ -157,18 +157,30 @@ async function main() {
       const { dispute, files } = await showDispute(p, required('order'));
       if (values.out === undefined) return dispute;
       const folder = required('out');
-      await mkdir(pathOf(folder));
+      await mkdir(pathOf(folder), { mode: 0o700 });
       for (const { name, content } of files) await writeNew(join(folder, name), content);
       return dispute;
     },
     'dispute:build': async (p) => {
       const out = required('out');
-      const built = await buildResolution(p, disputes(p), {
+      const network = disputes(p);
+      const input = {
         orderId: required('order'),
         outcome: required('outcome'),
         reason: required('reason'),
-      });
-      await writeNew(out, toJson(built));
+      };
+      // Reserved first, so that a path that cannot be written stores nothing.
+      const file = await open(pathOf(out), 'wx', 0o600);
+      let built;
+      try {
+        built = await buildResolution(p, network, input);
+        await file.writeFile(toJson(built));
+      } catch (error) {
+        await file.close();
+        await rm(pathOf(out));
+        throw error;
+      }
+      await file.close();
       const { payload: _payload, ...shown } = built;
       return { ...shown, file: out };
     },

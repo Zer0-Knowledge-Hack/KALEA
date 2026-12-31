@@ -310,9 +310,23 @@ describe.each(adapters)('disputes on %s persistence', (_name, open) => {
     network.settlement.submit
       .mockRejectedValueOnce(new TransactionFailedError('x', true))
       .mockRejectedValueOnce(new TransactionFailedError('x', false));
-    await expect(submit(built)).rejects.toThrow('nothing changed');
+    await expect(submit(built)).rejects.toThrow(
+      'rejected h a+b #2 and nothing changed; build and sign a new one',
+    );
     expect(network.settlement.submit).toHaveBeenCalledTimes(2);
     expect(await submit(built)).toMatchObject({ txHash: 'h a+b #3', confirmed: true });
+  });
+
+  it('stays unsent when the hash cannot be stored', async () => {
+    const { persistence, network, build, submit } = await placed();
+    const built = await build();
+    const failing = vi
+      .spyOn(persistence, 'transaction')
+      .mockRejectedValue(new Error('database unavailable'));
+    await expect(submit(built)).rejects.toThrow('database unavailable');
+    failing.mockRestore();
+    expect(network.settlement.submit).not.toHaveBeenCalled();
+    expect(await submit(built)).toMatchObject({ confirmed: true });
   });
 
   it('is sent once by two operators at the same time', async () => {
