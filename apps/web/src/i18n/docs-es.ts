@@ -225,6 +225,8 @@ export const docsEs: DocsDictionary = {
       'La cotización no existe, pertenece a otro integrador o venció hace más de una hora.',
     quote_expired:
       'La cotización venció. Pide una nueva y muestra el nuevo precio a tu usuario final.',
+    idempotency_key_reused:
+      'El `Idempotency-Key` ya se usó con otra solicitud. Envía una clave nueva.',
     quote_already_used:
       'La cotización ya creó una orden con otro `endUserRef`, `endUserAccount` o `payee`. Pide una cotización nueva.',
     not_found: 'La ruta no existe.',
@@ -647,7 +649,7 @@ export const docsEs: DocsDictionary = {
         id: 'integration',
         title: 'Consideraciones de integración',
         list: [
-          'Idempotencia: repetir la transición que produjo el estado actual de una orden es seguro y devuelve la orden sin cambios. `POST /v1/orders` requiere el header `Idempotency-Key` (1–255 caracteres ASCII imprimibles, sin espacios): repetir la misma clave y cuerpo devuelve la orden original con 200 aunque la cotización haya vencido, mientras que reutilizar la clave con otro cuerpo devuelve `409 idempotency_key_reused`.',
+          'Idempotencia: repetir la transición que produjo el estado actual de una orden es seguro y devuelve la orden sin cambios. `POST /v1/orders` acepta el header opcional `Idempotency-Key` (1–255 caracteres ASCII imprimibles, sin espacios): repetir la misma clave y cuerpo devuelve la orden original con 200 aunque la cotización haya vencido, mientras que reutilizar la clave con otro cuerpo devuelve `409 idempotency_key_reused`.',
           'Reintentos: reintenta 429 tras `Retry-After` y 503 tras una breve espera con backoff. No reintentes otros errores 4xx sin cambiar la solicitud.',
           'Webhooks: no están implementados. Consulta `GET /v1/orders/{id}` para seguir una orden.',
           'Paginación: no está implementada. `GET /v1/orders` devuelve todas tus órdenes.',

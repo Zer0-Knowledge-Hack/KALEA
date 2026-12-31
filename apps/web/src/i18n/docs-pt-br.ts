@@ -225,6 +225,8 @@ export const docsPtBr: DocsDictionary = {
     quote_not_found:
       'A cotação não existe, pertence a outro integrador ou expirou há mais de uma hora.',
     quote_expired: 'A cotação expirou. Peça uma nova e mostre o novo preço ao seu usuário final.',
+    idempotency_key_reused:
+      'O `Idempotency-Key` já foi usado em outra solicitação. Envie uma nova chave.',
     quote_already_used:
       'A cotação já criou uma ordem com outro `endUserRef`, `endUserAccount` ou `payee`. Peça uma nova cotação.',
     not_found: 'A rota não existe.',
@@ -645,7 +647,7 @@ export const docsPtBr: DocsDictionary = {
         id: 'integration',
         title: 'Considerações de integração',
         list: [
-          'Idempotência: repetir a transição que produziu o status atual de uma ordem é seguro e devolve a ordem sem alteração. `POST /v1/orders` exige o header `Idempotency-Key` (1–255 caracteres ASCII imprimíveis, sem espaços): repetir a mesma chave e corpo devolve a ordem original com 200 mesmo após a cotação expirar, enquanto reutilizar a chave com outro corpo devolve `409 idempotency_key_reused`.',
+          'Idempotência: repetir a transição que produziu o status atual de uma ordem é seguro e devolve a ordem sem alteração. `POST /v1/orders` aceita o header opcional `Idempotency-Key` (1–255 caracteres ASCII imprimíveis, sem espaços): repetir a mesma chave e corpo devolve a ordem original com 200 mesmo após a cotação expirar, enquanto reutilizar a chave com outro corpo devolve `409 idempotency_key_reused`.',
           'Novas tentativas: repita 429 após `Retry-After` e 503 após uma breve espera com backoff. Não repita outros erros 4xx sem alterar a requisição.',
           'Webhooks: não implementados. Consulte `GET /v1/orders/{id}` para acompanhar uma ordem.',
           'Paginação: não implementada. `GET /v1/orders` devolve todas as suas ordens.',

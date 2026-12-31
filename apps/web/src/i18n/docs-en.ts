@@ -226,6 +226,8 @@ export const docsEn = {
     quote_not_found:
       'The quote does not exist, belongs to someone else or expired more than an hour ago.',
     quote_expired: 'The quote expired. Request a new one and show the new price to your end user.',
+    idempotency_key_reused:
+      'The `Idempotency-Key` was already used for a different request. Send a new key.',
     quote_already_used:
       'The quote already created an order with a different `endUserRef`, `endUserAccount` or `payee`. Request a new quote.',
     not_found: 'The route does not exist.',
@@ -633,7 +635,7 @@ export const docsEn = {
         id: 'integration',
         title: 'Integration considerations',
         list: [
-          'Idempotency: repeating the transition that produced an order’s current status is safe and returns the order unchanged. `POST /v1/orders` requires an `Idempotency-Key` header (1–255 printable ASCII characters, no whitespace): repeating the same key and body returns the original order with 200 even after the quote expires, while reusing a key with a different body returns `409 idempotency_key_reused`.',
+          'Idempotency: repeating the transition that produced an order’s current status is safe and returns the order unchanged. `POST /v1/orders` accepts an optional `Idempotency-Key` header (1–255 printable ASCII characters, no whitespace): repeating the same key and body returns the original order with 200 even after the quote expires, while reusing a key with a different body returns `409 idempotency_key_reused`.',
           'Retries: retry 429 after `Retry-After`, and 503 after a short delay with backoff. Do not retry other 4xx errors without changing the request.',
           'Webhooks: not implemented. Poll `GET /v1/orders/{id}` to follow an order.',
           'Pagination: not implemented. `GET /v1/orders` returns all of your orders.',

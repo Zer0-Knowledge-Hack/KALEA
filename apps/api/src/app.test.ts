@@ -471,14 +471,8 @@ describe('POST /v1/orders', () => {
     });
   });
 
-  it('requires Idempotency-Key and replays or rejects reuse', async () => {
-    const { call, quote, order } = await setupQuoted();
-    const missing = await call('/v1/orders', {
-      key: KEYS.wallet,
-      body: { quoteId: quote.id, endUserRef: 'user-42', endUserAccount: END_USER },
-    });
-    expect(await codeOf(missing)).toEqual([400, 'invalid_request']);
-
+  it('replays or rejects a reused Idempotency-Key', async () => {
+    const { order } = await setupQuoted();
     const bad = await order({}, KEYS.wallet, 'has space');
     expect(await codeOf(bad)).toEqual([400, 'invalid_request']);
 
@@ -492,6 +486,34 @@ describe('POST /v1/orders', () => {
 
     const conflict = await order({ endUserRef: 'other-user' }, KEYS.wallet, 'idem-fixed');
     expect(await codeOf(conflict)).toEqual([409, 'idempotency_key_reused']);
+  });
+
+  it('accepts an order without an Idempotency-Key', async () => {
+    const { call, quote } = await setupQuoted();
+    const request = () =>
+      call('/v1/orders', {
+        key: KEYS.wallet,
+        body: { quoteId: quote.id, endUserRef: 'user-42', endUserAccount: END_USER },
+      });
+    expect((await request()).status).toBe(201);
+    expect((await request()).status).toBe(200);
+  });
+
+  it('stores a key that replays an order by quote, so it cannot serve another quote', async () => {
+    const { call, quote, order } = await setupQuoted();
+    const first = await order({}, KEYS.wallet, 'k1');
+    expect(first.status).toBe(201);
+    expect((await order({}, KEYS.wallet, 'k2')).status).toBe(200);
+
+    const quoted = await call('/v1/quotes', { key: KEYS.wallet, body: buyBo });
+    const other = (await quoted.json()).quote;
+    expect(other.id).not.toBe(quote.id);
+    const reused = await call('/v1/orders', {
+      key: KEYS.wallet,
+      headers: { 'Idempotency-Key': 'k2' },
+      body: { quoteId: other.id, endUserRef: 'user-42', endUserAccount: END_USER },
+    });
+    expect(await codeOf(reused)).toEqual([409, 'idempotency_key_reused']);
   });
 
   it('rejects requests without a quote or with pricing fields of their own', async () => {

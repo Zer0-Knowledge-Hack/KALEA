@@ -470,11 +470,11 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     .post('/orders', requireIntegrator, async (c) => {
       const integrator = integratorOf(c.get('actor'));
       const idempotencyKey = c.req.header('Idempotency-Key');
-      if (!idempotencyKey || !/^[\x21-\x7e]{1,255}$/.test(idempotencyKey)) {
+      if (idempotencyKey !== undefined && !/^[\x21-\x7e]{1,255}$/.test(idempotencyKey)) {
         throw new ApiError(
           400,
           'invalid_request',
-          'Idempotency-Key header is required (1-255 printable ASCII characters, no whitespace)',
+          'Idempotency-Key must be 1-255 printable ASCII characters without whitespace',
         );
       }
       const { quoteId, endUserRef, endUserAccount, payee } = await parseBody(c, orderSchema);
@@ -491,7 +491,19 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       // The idempotency key and quote are checked and used in one unit of work, so concurrent requests share one
       // order; capacity and fee are reserved by storing that order.
       const { order, created } = await persistence.transaction(async (repos) => {
-        const storedKey = await repos.idempotencyKeys.get(integrator.id, idempotencyKey);
+        const storedKey = idempotencyKey
+          ? await repos.idempotencyKeys.get(integrator.id, idempotencyKey)
+          : undefined;
+        // Every key that gets an order is stored, so it cannot be reused later for a different request.
+        const storeKey = async (orderId: string) => {
+          if (idempotencyKey && !storedKey)
+            await repos.idempotencyKeys.insert({
+              integratorId: integrator.id,
+              key: idempotencyKey,
+              fingerprint,
+              orderId,
+            });
+        };
         if (storedKey) {
           if (storedKey.fingerprint !== fingerprint) {
             throw new ApiError(
@@ -510,8 +522,10 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
             used.endUserRef === endUserRef &&
             used.endUserAccount === endUserAccount &&
             used.payee?.qrPayload === payee?.qrPayload
-          )
+          ) {
+            await storeKey(used.id);
             return { order: used, created: false };
+          }
           throw new ApiError(
             409,
             'quote_already_used',
@@ -598,12 +612,7 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           updatedAt: at,
         };
         await repos.orders.save(order, { actor: 'integrator', reason: 'order_created' });
-        await repos.idempotencyKeys.insert({
-          integratorId: integrator.id,
-          key: idempotencyKey,
-          fingerprint,
-          orderId: order.id,
-        });
+        await storeKey(order.id);
         await repos.quotes.delete(quoteId);
         return { order, created: true };
       });
