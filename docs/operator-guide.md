@@ -34,6 +34,16 @@ pnpm --filter @kalea/api operator merchant:capacity --id mer_acme --capacity 300
 `merchant:link` accepts an account on an enabled chain, a Privy DID or a Solana wallet. A merchant has at most one
 account per chain.
 
+## Check the fee sponsor balance
+
+```bash
+pnpm --filter @kalea/api operator sponsor:balance --account <G...> [--min-xlm 20]
+```
+
+This command reads Horizon directly and does not need `DATABASE_URL`. When `--account` is omitted, it derives the public
+key from `FEE_SPONSOR_SECRET`. It prints the balance as JSON and exits with code `1` when the balance is below
+`--min-xlm` (or `FEE_SPONSOR_MIN_XLM`, default `20`).
+
 ## Demo data
 
 With `DATABASE_URL` set, the API seeds no demo integrators or merchants. Set `SEED_DEMO_DATA=true` to seed them, for

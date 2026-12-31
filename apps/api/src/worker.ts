@@ -1,5 +1,7 @@
 // Cloudflare Workers entry. `index.ts` is the Node one. Deployment: docs/deployment.md
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { stellarAccountOf } from '@kalea/chain-stellar';
+import { parseAccountRef } from '@kalea/shared';
 import { createApp } from './app.js';
 import { env as config } from './env.js';
 import { createPgDatabase, type Database } from './persistence/database.js';
@@ -12,6 +14,7 @@ import {
   liveTimeoutActions,
 } from './settlement-live.js';
 import { RECONCILE_EVERY_MS } from './settlement-sync.js';
+import { checkSponsorBalance } from './sponsor-balance.js';
 import { createPgTimeoutClaimStore, runOrderTimeouts } from './timeouts.js';
 
 interface Bindings {
@@ -54,6 +57,10 @@ const app = createApp({
 const sync = liveSettlementSync(persistence);
 const lookup = liveEscrowLookup(persistence);
 const actions = liveTimeoutActions(persistence);
+const sponsorAccount =
+  config.escrow && config.feeSponsorSecret
+    ? parseAccountRef(stellarAccountOf(config.escrow.chain, config.feeSponsorSecret)).address
+    : undefined;
 const claims = createPgTimeoutClaimStore({
   query: (text, params) => current().query(text, params),
 });
@@ -68,14 +75,15 @@ export default {
     const database = connect(env);
     try {
       await connections.run(database, async () => {
+        const reconcile =
+          Math.floor(scheduledTime / MINUTE_MS) % (RECONCILE_EVERY_MS / MINUTE_MS) === 0;
         let eventsRead = false;
         let failure: { error: unknown } | undefined;
         if (sync) {
           const signal = AbortSignal.timeout(50_000);
           try {
             await sync({
-              reconcile:
-                Math.floor(scheduledTime / MINUTE_MS) % (RECONCILE_EVERY_MS / MINUTE_MS) === 0,
+              reconcile,
               // The free plan allows 50 network requests per run, an order takes up to two, and the
               // timeouts that are submitted need their share.
               limit: actions ? 8 : 15,
@@ -87,6 +95,19 @@ export default {
             // Thrown after the timeouts, which do not all depend on the network.
             console.warn('Escrow sync failed:', error);
             failure = { error };
+          }
+        }
+        if (reconcile && config.escrow && sponsorAccount) {
+          try {
+            const status = await checkSponsorBalance({
+              chain: config.escrow.chain,
+              account: sponsorAccount,
+              minXlm: config.feeSponsorMinXlm,
+              signal: AbortSignal.timeout(5_000),
+            });
+            if (status.low) console.warn('Fee sponsor balance is low:', status);
+          } catch (error) {
+            console.warn('Fee sponsor balance check failed:', error);
           }
         }
         const { failed } = await runOrderTimeouts({

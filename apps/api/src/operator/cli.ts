@@ -1,8 +1,10 @@
 import { parseArgs } from 'node:util';
+import { stellarAccountOf } from '@kalea/chain-stellar';
 import { env } from '../env.js';
 import { createPgDatabase } from '../persistence/database.js';
 import type { Persistence } from '../persistence/port.js';
 import { createPostgresPersistence } from '../persistence/postgres.js';
+import { checkSponsorBalance } from '../sponsor-balance.js';
 import {
   createIntegrator,
   createMerchant,
@@ -19,8 +21,9 @@ const USAGE = `Usage: operator <command> [options]
                     --chains stellar:testnet --capacity <usdc> [--rating 0-5]
   merchant:link     --id mer_name --account <account>
   merchant:capacity --id mer_name --capacity <usdc>
+  sponsor:balance   [--account <G...>] [--min-xlm <xlm>]
 
-DATABASE_URL must point at the environment's database.`;
+DATABASE_URL must point at the environment's database (not needed for sponsor:balance).`;
 
 const text = { type: 'string' } as const;
 
@@ -31,6 +34,7 @@ const OPTIONS: Record<string, readonly string[]> = {
   'merchant:create': ['id', 'alias', 'countries', 'rails', 'chains', 'capacity', 'rating'],
   'merchant:link': ['id', 'account'],
   'merchant:capacity': ['id', 'capacity'],
+  'sponsor:balance': ['account', 'min-xlm'],
 };
 
 async function main() {
@@ -48,6 +52,7 @@ async function main() {
       capacity: text,
       rating: text,
       account: text,
+      'min-xlm': text,
     },
   });
   const required = (name: keyof typeof values) => {
@@ -90,6 +95,22 @@ async function main() {
   };
 
   const [name = ''] = positionals;
+  if (name === 'sponsor:balance' && positionals.length === 1) {
+    const unused = Object.keys(values).find((option) => !OPTIONS[name]!.includes(option));
+    if (unused) throw new Error(`${name} does not take --${unused}`);
+    const chain = env.stellarNetwork === 'public' ? 'stellar:pubnet' : 'stellar:testnet';
+    const account =
+      values.account?.trim() ||
+      (env.feeSponsorSecret ? stellarAccountOf(chain, env.feeSponsorSecret) : '');
+    if (!account) throw new Error('Pass --account <G...> or set FEE_SPONSOR_SECRET');
+    const minXlm = values['min-xlm'] ? Number(values['min-xlm']) : env.feeSponsorMinXlm;
+    if (!Number.isFinite(minXlm) || minXlm <= 0)
+      throw new Error('--min-xlm must be a positive number');
+    const status = await checkSponsorBalance({ chain, account, minXlm });
+    console.log(JSON.stringify(status, null, 2));
+    if (status.low) process.exitCode = 1;
+    return;
+  }
   const command = Object.hasOwn(commands, name) && positionals.length === 1 && commands[name];
   if (!command) throw new Error(USAGE);
   const unused = Object.keys(values).find((option) => !OPTIONS[name]!.includes(option));

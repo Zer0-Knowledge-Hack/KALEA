@@ -124,6 +124,13 @@ retried by the next. This is the saved position:
 SELECT * FROM watcher_cursors;
 ```
 
-## Not covered yet
+## Fee sponsor balance monitoring
 
-Nothing watches the balance of the fee account yet ([#117](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/117)).
+Every tenth scheduled run (the same cadence as reconciliation), when `FEE_SPONSOR_SECRET` is set, the Worker reads the
+sponsor account's native XLM balance from Horizon with a single GET request and logs a warning if it is below
+`FEE_SPONSOR_MIN_XLM` (default `20`). The secret is never logged. Operators can also check it on demand without a
+database connection:
+
+```bash
+pnpm --filter @kalea/api operator sponsor:balance --account <G...>
+```
