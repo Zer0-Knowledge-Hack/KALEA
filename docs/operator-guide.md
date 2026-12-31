@@ -82,6 +82,7 @@ one hour. These commands work for orders on Stellar.
 - `confirmed: false` means that the result is not known yet. Submitting the same files again does not send it again. If
   the order is still `disputed` a few minutes later, build and sign a new resolution. The contract resolves a dispute
   only once.
+- If the result was not seen and its event never arrives either, the order still closes, without a reason in its history.
 - If the depositor concedes first by releasing, the network refuses the resolution.
 - The signers of the arbiter account, their weights and its threshold are set on the network. The command asks for two
   signatures, and the network checks that they are enough.

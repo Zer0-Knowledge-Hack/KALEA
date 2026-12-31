@@ -6,7 +6,7 @@ import type { EscrowState, SettlementPort } from '@kalea/settlement';
 import { ORDER_TRANSITIONS, isTerminalStatus, type Order, type OrderStatus } from '@kalea/shared';
 import { escrowTermsOf } from './escrow-terms.js';
 import { SIMULATED_ESCROW, applyTransition } from './lifecycle.js';
-import { resolutionReasonOf } from './resolution.js';
+import { awaitsResolutionEvent, resolutionReasonOf } from './resolution.js';
 import type { OrderChange } from './persistence/history.js';
 import type { Persistence, Repositories } from './persistence/port.js';
 import { hasReached, mismatches, rejectEscrow } from './settlement-events.js';
@@ -88,6 +88,7 @@ async function catchUp(
   }
   // The watcher moved the order after the escrow was read, or the node that answered is behind.
   if (hasReached(current.status, escrow.status)) return undefined;
+  if (await awaitsResolutionEvent(repos, current, now)) return undefined;
   const path = pathTo(current.status, escrow.status);
   if (!path)
     return {

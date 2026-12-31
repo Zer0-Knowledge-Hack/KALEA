@@ -122,9 +122,9 @@ async function main() {
         { escrowId: required('escrow'), outcome: required('outcome') },
         secret,
       );
-      const { id, orderId, expiresAt } = built;
+      const { id, orderId } = built;
       await writeNew(out, toJson({ id, orderId, ...signed }));
-      return { orderId, signer, ...resolution, expiresAt, file: out };
+      return { orderId, signer, ...resolution, file: out };
     },
   };
 

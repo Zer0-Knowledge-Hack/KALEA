@@ -19,6 +19,7 @@ import type { Persistence } from '../persistence/port.js';
 import { createPostgresPersistence } from '../persistence/postgres.js';
 import { createEscrowEventProcessor } from '../settlement-events.js';
 import { reconcileOpenOrders } from '../settlement-reconciliation.js';
+import { RESOLUTION_EVENT_WAIT_MS } from '../resolution.js';
 import { KEYS, T0, buyBo, setup } from '../test-helpers.js';
 import {
   ARBITER_SIGNATURES,
@@ -251,6 +252,28 @@ describe.each(adapters)('disputes on %s persistence', (_name, open) => {
       reason: 'reconciliation',
       resolutionReason: 'payment_reversed',
     });
+  });
+
+  it('waits for the event of a resolution that was just sent, but not forever', async () => {
+    const { persistence, escrow, order, last, network, build, submit } = await placed();
+    const reconcile = (now: number) =>
+      reconcileOpenOrders({
+        persistence,
+        settlement: {
+          chain: CHAIN,
+          getEscrow: async () => escrow('released'),
+          findEscrow: async () => null,
+        },
+        now: () => now,
+      });
+    network.settlement.submit.mockRejectedValueOnce(new TransactionUnknownError('x', undefined));
+    await submit(await build());
+    await reconcile(T0 + RESOLUTION_EVENT_WAIT_MS - 1);
+    expect((await order()).status).toBe('disputed');
+    // Without the event, nothing proves that the resolution closed it.
+    await reconcile(T0 + RESOLUTION_EVENT_WAIT_MS);
+    expect(await last()).toMatchObject({ to: 'released', reason: 'reconciliation' });
+    expect(await last()).not.toHaveProperty('resolutionReason');
   });
 
   it('refuses what it cannot resolve, and stores nothing', async () => {
