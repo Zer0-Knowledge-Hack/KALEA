@@ -5,7 +5,7 @@ import { seedPersistence } from './app.js';
 import { hashApiKey } from './auth.js';
 import { MAX_FILE_BYTES } from './evidence.js';
 import { createMemoryPersistence } from './persistence/memory.js';
-import { KEYS, T0, buyBo, setup, type TestKeypair } from './test-helpers.js';
+import { KEYS, SEEDED, T0, buyBo, setup, type TestKeypair } from './test-helpers.js';
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG = [0xff, 0xd8, 0xff, 0xe0];
@@ -177,6 +177,17 @@ describe('evidence of a disputed order', () => {
     expect(await persistence.history.ofOrder(id)).toHaveLength(entries);
     // The other party can hold the same receipt.
     expect((await upload('merchant', file(PNG))).status).toBe(201);
+  });
+
+  it('still answers a repeated file once the dispute is over, and takes no new one', async () => {
+    const { upload, persistence, id } = await placed();
+    const first = await upload('integrator', file(PNG));
+    await persistence.orders.save(
+      { ...(await persistence.orders.get(id))!, status: 'released' },
+      SEEDED,
+    );
+    expect(await upload('integrator', file(PNG))).toEqual({ ...first, status: 200 });
+    expect((await upload('integrator', file(PDF))).status).toBe(409);
   });
 
   it('takes five files from each party', async () => {
