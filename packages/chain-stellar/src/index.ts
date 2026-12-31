@@ -15,6 +15,13 @@ export {
 } from '@kalea/settlement';
 export { lockCall, markPaidCall, releaseCall, type LockTerms } from './escrow-calls';
 export {
+  combineStellarResolution,
+  readStellarResolution,
+  signStellarResolution,
+  stellarTransactionHash,
+  type StellarResolution,
+} from './resolution';
+export {
   createStellarSettlementReader,
   type SettlementReader,
   type StellarSettlementReaderConfig,
