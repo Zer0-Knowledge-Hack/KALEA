@@ -141,6 +141,16 @@ function feeSponsorSecret(): string | null {
   return secret;
 }
 
+/** Minimum native XLM balance expected on the fee sponsor account before warning (default 20). */
+function feeSponsorMinXlm(): number {
+  const raw = process.env.FEE_SPONSOR_MIN_XLM?.trim();
+  if (!raw) return 20;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0)
+    throw new Error('FEE_SPONSOR_MIN_XLM: expected a positive number');
+  return n;
+}
+
 /** Number of reverse proxies in front of the API (TRUST_PROXY). 0 means X-Forwarded-For is ignored. */
 function trustedProxies(): number {
   const raw = process.env.TRUST_PROXY?.trim();
@@ -240,4 +250,5 @@ export const env = {
   reflector: reflectorConfig(),
   escrow: escrowConfig(),
   feeSponsorSecret: sponsorSecret,
+  feeSponsorMinXlm: feeSponsorMinXlm(),
 };

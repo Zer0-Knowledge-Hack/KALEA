@@ -47,6 +47,27 @@ vi.mock('./settlement-live.js', async (original) => ({
   }),
 }));
 
+// A configured fee sponsor, so the cron also checks its balance on Horizon.
+vi.mock('./env.js', async (original) => {
+  const { env } = await original<typeof import('./env.js')>();
+  const { createStellarKeypair } = await import('@kalea/chain-stellar');
+  return {
+    env: {
+      ...env,
+      escrow: {
+        chain: 'stellar:testnet',
+        contractId: 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM',
+        rpcUrl: 'https://rpc.invalid',
+      },
+      feeSponsorSecret: createStellarKeypair().secret,
+    },
+  };
+});
+
+const horizon = vi.fn<typeof fetch>();
+const balance = (xlm: string) => async () =>
+  Response.json({ balances: [{ asset_type: 'native', balance: xlm }] });
+
 const raw = new PGlite();
 const toSql = (client: Pick<PGlite, 'query'>): Sql => ({
   query: (text, params) => client.query<any>(text, params),
@@ -110,6 +131,8 @@ describe('Worker scheduled handler', () => {
   let persistence: Awaited<ReturnType<typeof createPostgresPersistence>>;
 
   beforeAll(async () => {
+    horizon.mockImplementation(balance('100'));
+    vi.stubGlobal('fetch', horizon);
     persistence = await createPostgresPersistence(database);
     await persistence.seed({
       integrators: DEMO_INTEGRATORS,
@@ -118,7 +141,10 @@ describe('Worker scheduled handler', () => {
       merchantAccounts: [],
     });
   }, 30_000);
-  afterAll(() => raw.close());
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    return raw.close();
+  });
 
   it('expires an overdue created order at the scheduled time and closes the database', async () => {
     await persistence.orders.save(order('ord_c'), SEEDED);
@@ -235,6 +261,37 @@ describe('Worker scheduled handler', () => {
     await scheduled(T0 + 360_000);
     expect((await persistence.orders.get('ord_g'))?.status).toBe('created');
     timeout.mockRestore();
+    warn.mockRestore();
+  });
+
+  it('warns when the fee sponsor balance is low, only on every tenth run', async () => {
+    horizon.mockClear();
+    horizon.mockImplementation(balance('1'));
+    network.sync = async () => {};
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    for (let minute = 1; minute < 10; minute++) await scheduled(T0 + minute * 60_000);
+    expect(horizon).not.toHaveBeenCalled();
+
+    await scheduled(T0 + 600_000);
+    expect(horizon).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      'Fee sponsor balance is low:',
+      expect.objectContaining({ balanceXlm: 1, low: true }),
+    );
+    horizon.mockImplementation(balance('100'));
+    warn.mockRestore();
+  });
+
+  it('applies the order timeouts when Horizon fails', async () => {
+    await persistence.orders.save(order('ord_i'), SEEDED);
+    horizon.mockRejectedValueOnce(new Error('Horizon down'));
+    network.sync = async () => {};
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await scheduled(T0 + 600_000);
+    expect((await persistence.orders.get('ord_i'))?.status).toBe('expired');
+    expect(warn).toHaveBeenCalledWith('Fee sponsor balance check failed:', expect.any(Error));
     warn.mockRestore();
   });
 });

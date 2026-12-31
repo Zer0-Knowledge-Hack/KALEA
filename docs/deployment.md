@@ -130,6 +130,13 @@ A second Cron Trigger, also every minute, delivers the [webhooks](order-lifecycl
 the first deployment, check in the Worker logs that `scheduled` events appear with both `* * * * *` and `*/1 * * * *`. A
 failed delivery is logged and does not mark the run as an error.
 
-## Not covered yet
+## Fee sponsor balance monitoring
 
-Nothing watches the balance of the fee account yet ([#117](https://github.com/Zer0-Knowledge-Hack/KALEA/issues/117)).
+Every tenth scheduled run (the same cadence as reconciliation), when `FEE_SPONSOR_SECRET` is set, the Worker reads the
+sponsor account's native XLM balance from Horizon with a single GET request and logs a warning if it is below
+`FEE_SPONSOR_MIN_XLM` (default `20`). The secret is never logged. Operators can also check it on demand without a
+database connection:
+
+```bash
+pnpm --filter @kalea/api operator sponsor:balance --account <G...>
+```
