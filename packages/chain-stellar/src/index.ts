@@ -35,4 +35,5 @@ export {
   type StellarFeeSponsorConfig,
   type StellarSettlementConfig,
 } from './transactions';
+export { createStellarKeyWallet } from './wallet';
 export { EventHistoryGapError } from './watch';

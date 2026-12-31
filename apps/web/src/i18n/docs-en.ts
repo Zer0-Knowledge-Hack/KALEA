@@ -81,10 +81,12 @@ export const docsEn = {
     demo: '30 requests per minute per IP',
     auth: '60 requests per minute per IP',
     transactions: '60 requests per minute per integrator or merchant, shared by build and submit',
+    evidence: '60 requests per minute per integrator or merchant',
   },
   params: {
     action: 'What the owner is going to sign.',
     evidence: 'SHA-256 hash of the payment receipt, in lowercase hex. Only for `mark_paid`.',
+    category: 'What the file shows. It does not change how it is handled.',
     transactionId: 'The `id` of the transaction the API built.',
     signedPayload: 'What the wallet returned after signing the `payload`.',
     id: 'Order id returned when the order was created, for example `ord_…`.',
@@ -153,7 +155,7 @@ export const docsEn = {
     orderHistory: {
       summary: 'Get the history of an order',
       purpose:
-        'Every change of the order and every rejected request or escrow event, oldest first, with actor, reason code and, where they exist, transaction and evidence hashes. Entries are never changed or deleted. The list is paginated: while `nextCursor` is not null, send it back as `cursor` to read the next page.',
+        'Every change of the order and every rejected request or escrow event, oldest first, with actor, reason code and, where they exist, transaction and evidence hashes. Of the evidence of a dispute, only yours is shown. Entries are never changed or deleted. The list is paginated: while `nextCursor` is not null, send it back as `cursor` to read the next page.',
     },
     cancelOrder: {
       summary: 'Cancel an order',
@@ -174,6 +176,16 @@ export const docsEn = {
       summary: 'Submit a signed transaction',
       purpose:
         'Takes the signed payload, checks it against what the API built, pays the network fee and submits it once. The order does not change here: it moves when the event of its escrow arrives. With `confirmed: false` the result is not known yet: read the order for two minutes. If its status has not changed by then, build and sign a new transaction. The network refuses an action that already ran, so it never happens twice.',
+    },
+    addEvidence: {
+      summary: 'Add evidence to a dispute',
+      purpose:
+        'Adds a file to an order in `disputed` status, for the arbiter to read. The body is the file itself: a JPEG, a PNG or a PDF of up to 2 MB (2,000,000 bytes). Each party can add up to five, and neither can change or delete them. The API computes the SHA-256 `hash` and records it in the history. Sending the same file again returns the first record with 200. The order does not change. This is a pilot: send test files only, never a real receipt.',
+    },
+    listEvidence: {
+      summary: 'List your evidence',
+      purpose:
+        'The records of the files that the caller added to the order, oldest first. The other party’s files are not listed.',
     },
     orderEvent: {
       summary: 'Advance the order lifecycle (simulation)',
@@ -231,6 +243,11 @@ export const docsEn = {
     not_found: 'The route does not exist.',
     settlement_unavailable:
       'This order does not settle on-chain, so it has no transactions to sign.',
+    order_not_disputed: 'Only an order in `disputed` status takes evidence.',
+    evidence_limit_reached: 'You already added five files to this order.',
+    file_too_large: 'The file is larger than 2 MB (2,000,000 bytes).',
+    unsupported_file_type:
+      'The file is not a JPEG, a PNG or a PDF. Its content is checked, not its declared type.',
     settled_on_chain: 'This order changes only through its escrow. Request a transaction instead.',
     lock_in_flight:
       'The lock of this order was already sent, so the order cannot be cancelled by request.',

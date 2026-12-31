@@ -1,7 +1,7 @@
 import { ORDER_STATUSES, isTerminalStatus } from '@kalea/shared';
 import { externalRefOf } from '../escrow-terms.js';
 import type { Database, Sql } from './database.js';
-import { transitionEntry, type HistoryEntry } from './history.js';
+import { evidenceEntry, transitionEntry, type HistoryEntry } from './history.js';
 import { WRITE_LOCK, migrate } from './migrations.js';
 import type { Persistence, Repositories } from './port.js';
 
@@ -19,6 +19,13 @@ function repositoriesOf(sql: Sql): Repositories {
        WHERE ${owner} = $1 AND NOT (status = ANY($2))`,
       [id, CLOSED],
     );
+
+  const addEntry = async (entry: HistoryEntry) => {
+    await rows('INSERT INTO order_history (order_id, data) VALUES ($1, $2)', [
+      entry.orderId,
+      JSON.stringify(entry),
+    ]);
+  };
 
   return {
     integrators: {
@@ -135,19 +142,45 @@ function repositoriesOf(sql: Sql): Repositories {
       committedUsdc: (id) => openSum('escrow_usdc', 'merchant_id', id),
     },
     history: {
-      recordRejection: async (e) => {
-        await rows('INSERT INTO order_history (order_id, data) VALUES ($1, $2)', [
-          e.orderId,
-          JSON.stringify(e),
-        ]);
-      },
+      recordRejection: addEntry,
       // jsonb does not keep the order of the keys, which no reader depends on.
-      // A null limit reads every entry.
+      // A null limit reads every entry, and a null party sees the evidence of both.
       ofOrder: (id, page) =>
         data(
-          'SELECT data FROM order_history WHERE order_id = $1 ORDER BY position LIMIT $2 OFFSET $3',
-          [id, page?.limit ?? null, page?.offset ?? 0],
+          `SELECT data FROM order_history WHERE order_id = $1
+           AND ($4::text IS NULL OR data->>'reason' <> 'evidence_added' OR data->>'actor' = $4)
+           ORDER BY position LIMIT $2 OFFSET $3`,
+          [id, page?.limit ?? null, page?.offset ?? 0, page?.evidenceOf ?? null],
         ),
+    },
+    evidence: {
+      // One statement, so that no part is stored without the others outside a unit of work.
+      add: async (evidence, file) => {
+        await rows(
+          `WITH record AS (
+             INSERT INTO order_evidence (id, order_id, data) VALUES ($1, $2, $3) RETURNING id
+           ), entry AS (
+             INSERT INTO order_history (order_id, data) VALUES ($2, $4)
+           )
+           INSERT INTO order_evidence_files (evidence_id, content) SELECT id, $5 FROM record`,
+          [
+            evidence.id,
+            evidence.orderId,
+            JSON.stringify(evidence),
+            JSON.stringify(evidenceEntry(evidence)),
+            file,
+          ],
+        );
+      },
+      byOrder: (orderId) =>
+        data('SELECT data FROM order_evidence WHERE order_id = $1 ORDER BY position', [orderId]),
+      file: async (id) => {
+        const [r] = await rows('SELECT content FROM order_evidence_files WHERE evidence_id = $1', [
+          id,
+        ]);
+        // Some drivers return a Buffer.
+        return r && new Uint8Array(r.content);
+      },
     },
     quotes: {
       get: async (id) => (await data('SELECT data FROM quotes WHERE id = $1', [id]))[0],
