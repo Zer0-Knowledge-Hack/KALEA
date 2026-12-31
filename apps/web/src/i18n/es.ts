@@ -249,9 +249,10 @@ export const es: Dictionary = {
     features: [
       'Claves de API por integrador',
       'Endpoints de corredores, cotizaciones, órdenes y saldo',
+      'Webhooks firmados para cada cambio de estado de una orden',
       'Endpoint público de cotización demo, sin clave',
     ],
-    featuresNext: ['Webhooks y un SDK'],
+    featuresNext: ['Un SDK'],
     next: '— próximamente',
     docs: 'Lee la documentación',
     response: 'Respuesta',
@@ -323,7 +324,7 @@ export const es: Dictionary = {
         },
         {
           q: '¿Ofrecen webhooks o un SDK?',
-          a: 'Todavía no; ambos llegan próximamente. Hoy consultas el estado de una orden en el endpoint de órdenes.',
+          a: 'Webhooks, sí: tu servidor recibe cada cambio de estado de sus órdenes, firmado, y un recordatorio antes del límite de pago. El SDK llega próximamente.',
         },
       ],
     },

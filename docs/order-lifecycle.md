@@ -105,6 +105,9 @@ An order that was locked in the simulation (its escrow id starts with `sim_escro
 
 - A dispute resolves to `released` (fiat was paid) or `cancelled` (fiat was not paid; USDC refunded to the depositor).
 - The resolution reason and evidence are recorded in the order's event log.
+- While the order is `disputed`, either party adds files with `POST /v1/orders/{id}/evidence`: JPEG, PNG or PDF, up to 2,000,000 bytes each and five per party. Each party sees only its own, also in the history.
+- A file and its record are stored together, in PostgreSQL. The record (party, category, type, size, SHA-256 and time) is never changed or deleted. The file is in a table apart: it cannot be changed, but it can be deleted later while its hash stays.
+- TODO (open decision): how long the files are kept. Until it is decided, only test files are allowed, because a real receipt has personal data.
 - Losses from a resolved dispute can be covered by the merchant's unvested rewards and then by the insurance fund.
 - The arbiter resolves disputes ([escrow-spec.md](escrow-spec.md), section 2.2). The depositor can also concede by releasing.
 - TODO (open decision): the evidence and response deadlines.
@@ -118,7 +121,7 @@ The history of an order is append-only: the database refuses to change or delete
 | `outcome` | `applied`, or `rejected` when the order did not change |
 | `from`, `to` | Statuses. `from` is null for the creation; on a rejection `to` is the one asked for |
 | `actor` | `integrator`, `merchant`, `chain` (an escrow event) or `system` |
-| `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied. For a rejected request: `invalid_transition`, `forbidden_actor`, `settled_on_chain` or `lock_in_flight`. For an escrow event that moved nothing: `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition`. For an escrow that reconciliation rejected (actor `system`, `to` is `escrow_locked`): `terms_mismatch` |
+| `reason` | `order_created`, `requested`, `escrow_event`, `lock_timeout` or `reconciliation` when applied, and `evidence_added` for a file added to a dispute, which leaves the order `disputed`. For a rejected request: `invalid_transition`, `forbidden_actor`, `settled_on_chain` or `lock_in_flight`. For an escrow event that moved nothing: `terms_mismatch`, `other_escrow`, `chain_disagrees`, `order_closed` or `invalid_transition`. For an escrow that reconciliation rejected (actor `system`, `to` is `escrow_locked`): `terms_mismatch` |
 | `at` | Time of the change; the network's time for an escrow event |
 | `txHash`, `evidenceHash` | Present where they exist, otherwise null |
 
@@ -128,6 +131,21 @@ The history of an order is append-only: the database refuses to change or delete
 - Events that name no stored order are reported and not stored: the escrow is public, so anyone could grow the history.
 - A rejected escrow has one entry. A payment window that only looks wrong to reconciliation rejects nothing and adds none.
 - Orders created before the history existed have no earlier entries.
+
+## Webhooks
+
+An integrator with an endpoint, set by an [operator](operator-guide.md#set-the-webhooks-of-an-integrator), receives:
+
+| Type | When |
+| --- | --- |
+| `order.status_changed` | Every change of status. Creating the order is not one: the integrator gets it in the response |
+| `order.payment_reminder` | Once, 90 seconds before `paymentDeadline`, while the order is `escrow_locked`. Not sent when a `mark_paid` transaction is already confirmed |
+
+- A change and its webhook are stored in one unit of work (`recordStatusChange` in `apps/api/src/webhooks.ts`), and another process sends it. A failed delivery never delays or changes an order.
+- A failed delivery is retried after 30 seconds, 2 and 10 minutes, and 1, 6 and 24 hours. Reminders go before the other deliveries, and one that did not arrive by the deadline is logged and deleted.
+- The address must be public and use `https`. It is checked again on every delivery, and redirects are not followed.
+- The body has the order id, its statuses, side and payment deadline, and `actionRequiredBy` (`end_user`, `merchant` or null). It holds no personal data.
+- The signature follows [Standard Webhooks](https://www.standardwebhooks.com). The [API documentation](https://getkalea.pages.dev/docs/#api-webhooks) has an example that verifies it.
 
 ## Rules for every transition
 

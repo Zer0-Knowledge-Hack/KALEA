@@ -124,6 +124,12 @@ retried by the next. This is the saved position:
 SELECT * FROM watcher_cursors;
 ```
 
+## Webhooks
+
+A second Cron Trigger, also every minute, delivers the [webhooks](order-lifecycle.md#webhooks) in runs of its own. After
+the first deployment, check in the Worker logs that `scheduled` events appear with both `* * * * *` and `*/1 * * * *`. A
+failed delivery is logged and does not mark the run as an error.
+
 ## Fee sponsor balance monitoring
 
 Every tenth scheduled run (the same cadence as reconciliation), when `FEE_SPONSOR_SECRET` is set, the Worker reads the

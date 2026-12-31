@@ -16,6 +16,8 @@ import {
 import { RECONCILE_EVERY_MS } from './settlement-sync.js';
 import { checkSponsorBalance } from './sponsor-balance.js';
 import { createPgTimeoutClaimStore, runOrderTimeouts } from './timeouts.js';
+import { fetchSender } from './webhook-send.js';
+import { deliverWebhooksDuring } from './webhooks.js';
 
 interface Bindings {
   HYPERDRIVE: { connectionString: string };
@@ -65,16 +67,32 @@ const claims = createPgTimeoutClaimStore({
   query: (text, params) => current().query(text, params),
 });
 const MINUTE_MS = 60_000;
+/** The other Cron Trigger in wrangler.jsonc. It also runs every minute, with its own limit of network requests. */
+const WEBHOOKS_CRON = '*/1 * * * *';
 
 export default {
   /**
-   * Cron Trigger, every minute: reads the escrow events and then applies the order timeouts, so that a
+   * Cron Triggers. `WEBHOOKS_CRON` delivers the webhooks. The other one, every minute, reads the escrow events and then applies the order timeouts, so that a
    * lock already on the network is not taken for a missing one. Passes can overlap: nothing settles twice.
    */
-  async scheduled({ scheduledTime }: { scheduledTime: number }, env: Bindings): Promise<void> {
+  async scheduled(
+    { scheduledTime, cron }: { scheduledTime: number; cron?: string },
+    env: Bindings,
+  ): Promise<void> {
     const database = connect(env);
     try {
       await connections.run(database, async () => {
+        if (cron === WEBHOOKS_CRON) {
+          // The free plan allows 50 network requests per run, and a delivery takes up to three with its DNS lookups.
+          await deliverWebhooksDuring({
+            persistence,
+            send: fetchSender(),
+            limit: 5,
+            max: 15,
+            windowMs: MINUTE_MS,
+          });
+          return;
+        }
         const reconcile =
           Math.floor(scheduledTime / MINUTE_MS) % (RECONCILE_EVERY_MS / MINUTE_MS) === 0;
         let eventsRead = false;

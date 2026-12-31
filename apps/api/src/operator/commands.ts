@@ -5,6 +5,8 @@ import type { ChainRegistry } from '@kalea/settlement';
 import { z } from 'zod';
 import { assertMerchantLinks, hashApiKey, isSolanaAccount, type AuthConfig } from '../auth.js';
 import { isPrivyDid } from '../env.js';
+import { parseWebhookUrl, publicAddresses, type ResolveHost } from '../webhook-address.js';
+import { newWebhookSecret } from '../webhooks.js';
 import type { MerchantAccount, Persistence, Repositories } from '../persistence/port.js';
 
 const id = (prefix: 'int' | 'mer') =>
@@ -69,6 +71,23 @@ export async function creditBalance(
     });
     return { integratorId: integrator.id, balanceUsdc };
   });
+}
+
+/** Sets where an integrator receives its webhooks, with a new signing secret that replaces the previous one. */
+export async function setWebhook(
+  persistence: Persistence,
+  input: { integratorId: string; url: string },
+  resolve?: ResolveHost,
+) {
+  const url = parseWebhookUrl(input.url);
+  await publicAddresses(url, resolve);
+  const secret = newWebhookSecret();
+  await persistence.transaction(async (repos) => {
+    if (!(await repos.integrators.get(input.integratorId)))
+      throw new Error(`Integrator ${input.integratorId} not found`);
+    await repos.webhooks.setEndpoint(input.integratorId, { url: url.href, secret });
+  });
+  return { integratorId: input.integratorId, url: url.href, secret };
 }
 
 export async function createMerchant(

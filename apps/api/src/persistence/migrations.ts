@@ -122,6 +122,46 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     )`,
     `CREATE INDEX order_transactions_by_order ON order_transactions (order_id)`,
   ],
+  [
+    // The files are apart from their records, so that a file can be deleted later and its hash stays.
+    `CREATE TABLE order_evidence (
+      position bigserial,
+      id text PRIMARY KEY,
+      order_id text NOT NULL REFERENCES orders (id),
+      data jsonb NOT NULL
+    )`,
+    `CREATE INDEX order_evidence_by_order ON order_evidence (order_id, position)`,
+    `CREATE FUNCTION order_evidence_is_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+     BEGIN RAISE EXCEPTION 'order_evidence is append-only'; END $$`,
+    `CREATE TRIGGER order_evidence_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON order_evidence
+     FOR EACH STATEMENT EXECUTE FUNCTION order_evidence_is_append_only()`,
+    `CREATE TABLE order_evidence_files (
+      evidence_id text PRIMARY KEY REFERENCES order_evidence (id),
+      content bytea NOT NULL
+    )`,
+    `CREATE TRIGGER order_evidence_files_no_update BEFORE UPDATE ON order_evidence_files
+     FOR EACH STATEMENT EXECUTE FUNCTION order_evidence_is_append_only()`,
+  ],
+  [
+    `CREATE TABLE webhook_endpoints (
+      integrator_id text PRIMARY KEY REFERENCES integrators (id),
+      url text NOT NULL,
+      secret text NOT NULL
+    )`,
+    // Times are ISO 8601 in UTC, so byte order is time order. Without a next attempt, the delivery was given up.
+    `CREATE TABLE webhook_deliveries (
+      position bigserial,
+      id text PRIMARY KEY,
+      integrator_id text NOT NULL REFERENCES integrators (id),
+      order_id text NOT NULL REFERENCES orders (id),
+      type text NOT NULL,
+      body text NOT NULL,
+      attempts integer NOT NULL,
+      next_attempt_at text COLLATE "C"
+    )`,
+    `CREATE INDEX webhook_deliveries_due ON webhook_deliveries (next_attempt_at)
+     WHERE next_attempt_at IS NOT NULL`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */

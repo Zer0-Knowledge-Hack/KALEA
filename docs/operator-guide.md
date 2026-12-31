@@ -22,6 +22,15 @@ pnpm --filter @kalea/api operator integrator:credit --id int_acme --amount 500
 `integrator:credit` adds test USDC to the prefunded balance and records the credit in the `balance_credits` ledger.
 It is not a real deposit.
 
+## Set the webhooks of an integrator
+
+```bash
+pnpm --filter @kalea/api operator integrator:webhook --id int_acme --url https://acme.example/kalea
+```
+
+It prints the signing secret once. Give it to the integrator over a private channel, as with the API key. Running the
+command again changes the URL and replaces the secret at once.
+
 ## Add a merchant
 
 ```bash

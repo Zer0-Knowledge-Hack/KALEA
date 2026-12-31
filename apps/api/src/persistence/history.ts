@@ -3,6 +3,7 @@
  * only: no personal data.
  */
 import type { Order, OrderStatus } from '@kalea/shared';
+import type { OrderEvidence } from './port.js';
 
 /** `chain` is an escrow event and `system` is the API acting on its own. */
 export type HistoryActor = 'integrator' | 'merchant' | 'chain' | 'system';
@@ -13,6 +14,8 @@ export type HistoryReason =
   | 'escrow_event'
   | 'lock_timeout'
   | 'reconciliation'
+  // The order stays disputed.
+  | 'evidence_added'
   // Why a request was rejected.
   | 'invalid_transition'
   | 'forbidden_actor'
@@ -70,3 +73,16 @@ export function transitionEntry(
     evidenceHash: change.evidenceHash ?? null,
   };
 }
+
+/** The entry of adding evidence, which leaves the order as it was. */
+export const evidenceEntry = ({ orderId, actor, at, hash }: OrderEvidence): HistoryEntry => ({
+  orderId,
+  outcome: 'applied',
+  from: 'disputed',
+  to: 'disputed',
+  actor,
+  reason: 'evidence_added',
+  at,
+  txHash: null,
+  evidenceHash: hash,
+});

@@ -1,16 +1,34 @@
 import { SEEDED } from './test-helpers.js';
+import { fileURLToPath } from 'node:url';
+import { unstable_readConfig } from 'wrangler';
 import { PGlite } from '@electric-sql/pglite';
 import { DEMO_INTEGRATORS, DEMO_MERCHANTS, type Order } from '@kalea/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Database, Sql } from './persistence/database.js';
 import { createPostgresPersistence } from './persistence/postgres.js';
+import { applyTransition } from './lifecycle.js';
 import worker from './worker.js';
+
+const readConfig = (): { triggers: { crons: string[] } } =>
+  unstable_readConfig({
+    config: fileURLToPath(new URL('../wrangler.jsonc', import.meta.url)),
+  }) as any;
 
 /** What the watched network answers. */
 const network = vi.hoisted(() => ({
   sync: (async () => {}) as () => Promise<void>,
   escrow: null as { ref: { escrowId: string } } | null,
   expired: [] as string[],
+  sent: [] as string[],
+}));
+
+vi.mock('./webhook-send.js', () => ({
+  fetchSender:
+    () =>
+    async ({ url }: { url: string }) => {
+      network.sent.push(url);
+      return 200;
+    },
 }));
 
 vi.mock('./settlement-live.js', async (original) => ({
@@ -203,6 +221,28 @@ describe('Worker scheduled handler', () => {
     await scheduled(T0 + 600_000);
     await scheduled(T0 + 660_000);
     expect(network.expired).toEqual(['ord_h']);
+  });
+
+  it('delivers the webhooks in their own trigger, which does nothing else', async () => {
+    const { crons } = readConfig().triggers;
+    expect(crons).toHaveLength(2);
+    const locked = (await persistence.orders.get('ord_e'))!;
+    await persistence.webhooks.setEndpoint('int_wallet', {
+      url: 'https://a.example',
+      secret: 'whsec_',
+    });
+    await persistence.transaction((repos) =>
+      applyTransition(repos, locked, 'cancelled', T0, SEEDED),
+    );
+    network.sync = async () => {
+      throw new Error('not in this trigger');
+    };
+
+    await worker.scheduled({ scheduledTime: T0, cron: crons[1]! }, env);
+    expect(network.sent).toEqual(['https://a.example']);
+    network.sync = async () => {};
+    await worker.scheduled({ scheduledTime: T0, cron: crons[0]! }, env);
+    expect(network.sent).toHaveLength(1);
   });
 
   it('expires no order of the network when its events cannot be read', async () => {

@@ -245,9 +245,10 @@ export const en = {
     features: [
       'API keys per integrator',
       'Corridors, quotes, orders and balance endpoints',
+      'Signed webhooks for every order status change',
       'Public demo quote endpoint, no key needed',
     ],
-    featuresNext: ['Webhooks and an SDK'],
+    featuresNext: ['An SDK'],
     next: '— next',
     docs: 'Read the docs',
     response: 'Response',
@@ -313,7 +314,7 @@ export const en = {
         },
         {
           q: 'Do you offer webhooks or an SDK?',
-          a: "Not yet; both are next. Today you read an order's status from the orders endpoint.",
+          a: 'Webhooks, yes: your server receives each status change of its orders, signed, and a reminder before the payment deadline. The SDK is next.',
         },
       ],
     },
