@@ -7,6 +7,8 @@ import { createMemoryPersistence } from './persistence/memory.js';
 import { createPostgresPersistence } from './persistence/postgres.js';
 import { liveChainRegistry, liveSettlementSync } from './settlement-live.js';
 import { runSettlementLoop } from './settlement-sync.js';
+import { nodeSender } from './webhook-send.js';
+import { runWebhookLoop } from './webhooks.js';
 
 if (env.integratorKeys.length === 0)
   console.warn('INTEGRATOR_API_KEYS is not set: no integrator can authenticate.');
@@ -36,6 +38,7 @@ const app = createApp({
 
 const sync = liveSettlementSync(persistence);
 if (sync) runSettlementLoop(sync);
+runWebhookLoop({ persistence, send: nodeSender(), limit: 20 });
 
 serve({ fetch: app.fetch, port: env.port }, (i) =>
   console.log(`KALEA API -> http://localhost:${i.port}`),

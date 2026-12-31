@@ -584,10 +584,30 @@ export const docsEs: DocsDictionary = {
           'La API tardó demasiado en responder (8 segundos). Comprueba que esté en ejecución.',
         offline: 'Sin conexión. Esta solicitud necesita la API.',
       },
+      webhooks: {
+        title: 'Webhooks',
+        p: [
+          'En lugar de consultar el estado, tu servidor puede recibir un `POST` cada vez que una de tus órdenes cambia de estado (`order.status_changed`), y un recordatorio 90 segundos antes del límite de pago (`order.payment_reminder`) mientras el pago en moneda local no esté marcado. Para activarlos, envía tu URL `https` al operador de Kalea, que te entrega un secreto de firma.',
+          'La API no contacta a tus usuarios finales. Usa el recordatorio para avisar al tuyo que pague y confirme el pago a tiempo.',
+        ],
+        list: [
+          '`actionRequiredBy` indica quién debe actuar: `end_user`, `merchant` o `null`. Quien paga la moneda local es el usuario final en una compra y el merchant en una venta.',
+          'Responde con un estado 2xx en menos de 10 segundos. Cualquier otra respuesta, incluida una redirección, cuenta como un fallo.',
+          'Una entrega fallida se reintenta después de 30 segundos, 2 minutos, 10 minutos, 1 hora, 6 horas y 24 horas. Un recordatorio no se reintenta después del límite.',
+          'El mismo webhook puede llegar más de una vez, siempre con el mismo `webhook-id`: ignora los que ya procesaste.',
+          'Los webhooks pueden llegar desordenados: lee `GET /v1/orders/{id}` antes de actuar.',
+          'No incluyen montos, cuentas ni datos personales. Crear una orden no envía ninguno, porque la recibes en la respuesta.',
+          'En el piloto alojado se envían una vez por minuto, así que uno puede tardar cerca de un minuto en llegar.',
+        ],
+        verifyTitle: 'Verifica la firma',
+        verify: [
+          'Comprueba cada solicitud antes de confiar en ella. La firma es un HMAC-SHA256 del id, la marca de tiempo y el cuerpo sin procesar, y sigue Standard Webhooks (standardwebhooks.com), así que sus bibliotecas también sirven. Usa el cuerpo exactamente como llegó, antes de interpretarlo.',
+        ],
+      },
       sdk: {
         title: 'SDK y ejemplos',
         p: [
-          'No hay un SDK en el repositorio. Los ejemplos de código usan `curl`, JavaScript (`fetch`) y Python (`requests`) contra la API HTTP y están identificados como ejemplos. Los webhooks están planificados y no implementados: lee el estado de la orden en su lugar.',
+          'No hay un SDK en el repositorio. Los ejemplos de código usan `curl`, JavaScript (`fetch`) y Python (`requests`) contra la API HTTP y están identificados como ejemplos. Para verificar los webhooks puedes usar cualquier biblioteca de Standard Webhooks.',
         ],
       },
     },
@@ -666,7 +686,7 @@ export const docsEs: DocsDictionary = {
         list: [
           'Idempotencia: repetir la transición que produjo el estado actual de una orden es seguro y devuelve la orden sin cambios. `POST /v1/orders` también se puede reintentar sin riesgo: cada cotización crea una sola orden, así que tras una falla de red vuelve a enviar los mismos `quoteId`, `endUserRef`, `endUserAccount` y `payee`. Recibes la orden original con 200, aunque la cotización ya haya vencido.',
           'Reintentos: reintenta 429 tras `Retry-After` y 503 tras una breve espera con backoff. No reintentes otros errores 4xx sin cambiar la solicitud.',
-          'Webhooks: no están implementados. Consulta `GET /v1/orders/{id}` para seguir una orden.',
+          'Webhooks: recibe cada cambio de estado y un recordatorio de pago, y verifica la firma. Sin ellos, consulta `GET /v1/orders/{id}`.',
           'Paginación: no está implementada. `GET /v1/orders` devuelve todas tus órdenes.',
           'Montos: conserva los valores exactos que devuelve la API; quedan fijos al crear la orden.',
         ],
@@ -695,7 +715,7 @@ export const docsEs: DocsDictionary = {
           'Consultas el estado de la orden y manejas cada estado terminal: released, cancelled y expired.',
           'Muestras a tus usuarios finales solo el precio all-in y los montos exactos.',
           'Sabes que el piloto alojado simula la liquidación y que los contratos son despliegues de prueba sin auditar.',
-          'Antes de usar fondos reales siguen pendientes: almacenamiento persistente, conexión real al escrow, webhooks, una auditoría externa y licencias por país.',
+          'Antes de usar fondos reales siguen pendientes: almacenamiento persistente, conexión real al escrow, una auditoría externa y licencias por país.',
         ],
       },
     ],
@@ -798,11 +818,7 @@ export const docsEs: DocsDictionary = {
             'planned',
           ],
           ['Persistencia', 'Una base de datos en lugar de memoria.', 'planned'],
-          [
-            'Webhooks, SDK, panel de integradores',
-            'Entrega de eventos y librerías cliente.',
-            'planned',
-          ],
+          ['SDK, panel de integradores', 'Librerías cliente y un panel web.', 'planned'],
         ],
       },
       frontend: {
@@ -1055,7 +1071,7 @@ export const docsEs: DocsDictionary = {
         'En el piloto alojado, el ciclo de vida de la orden es una simulación con ids de escrow sintéticos: la API puede armar y enviar las transacciones del escrow en Stellar, pero el piloto todavía no lo tiene habilitado.',
         'El estado vive en memoria. Reiniciar la API pierde órdenes, saldos y recompensas.',
         'No hay endpoint para recargar saldo; los saldos salen de la configuración demo.',
-        'No hay webhooks, SDK ni paginación.',
+        'No hay SDK ni paginación.',
         'Las disputas no se pueden resolver por la API y quién las resuelve sigue siendo una decisión de producto abierta.',
         'Las rutas de integradores no tienen límite de tasa ni hay un límite de tamaño del cuerpo.',
         'Los contratos no están auditados. El despliegue en Stellar es anterior a las correcciones de la revisión.',

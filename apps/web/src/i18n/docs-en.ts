@@ -570,10 +570,30 @@ export const docsEn = {
         timeout: 'The API took too long to answer (8 seconds). Check that it is running.',
         offline: 'You are offline. This request needs the API.',
       },
+      webhooks: {
+        title: 'Webhooks',
+        p: [
+          'Instead of polling, your server can receive a `POST` each time one of your orders changes status (`order.status_changed`), and one reminder 90 seconds before the payment deadline (`order.payment_reminder`) while the fiat payment is not marked. To enable them, send your `https` URL to the Kalea operator, who gives you a signing secret.',
+          'The API does not contact your end users. Use the reminder to tell yours to pay and confirm the payment in time.',
+        ],
+        list: [
+          '`actionRequiredBy` says who has to act: `end_user`, `merchant` or `null`. The fiat payer is the end user on a buy and the merchant on a sell.',
+          'Answer with a 2xx status within 10 seconds. Any other answer, a redirect included, counts as a failure.',
+          'A failed delivery is retried after 30 seconds, 2 minutes, 10 minutes, 1 hour, 6 hours and 24 hours. A reminder is not retried after the deadline.',
+          'The same webhook can arrive more than once, always with the same `webhook-id`: ignore the ones you already handled.',
+          'Webhooks can arrive out of order: read `GET /v1/orders/{id}` before you act.',
+          'They carry no amounts, accounts or personal data. Creating an order sends none, because you get it in the response.',
+          'On the hosted pilot they are sent once a minute, so one can take about a minute to arrive.',
+        ],
+        verifyTitle: 'Verify the signature',
+        verify: [
+          'Check every request before you trust it. The signature is an HMAC-SHA256 of the id, the timestamp and the raw body, and follows Standard Webhooks (standardwebhooks.com), so its libraries work too. Use the body exactly as received, before parsing it.',
+        ],
+      },
       sdk: {
         title: 'SDKs and examples',
         p: [
-          'There is no SDK in the repository. The code samples use `curl`, JavaScript (`fetch`) and Python (`requests`) against the HTTP API and are labelled as examples. Webhooks are planned and not implemented: read the order status instead.',
+          'There is no SDK in the repository. The code samples use `curl`, JavaScript (`fetch`) and Python (`requests`) against the HTTP API and are labelled as examples. To verify webhooks you can use any Standard Webhooks library.',
         ],
       },
     },
@@ -652,7 +672,7 @@ export const docsEn = {
         list: [
           'Idempotency: repeating the transition that produced an order’s current status is safe and returns the order unchanged. `POST /v1/orders` is safe to retry too: each quote creates one order, so after a network failure send the same `quoteId`, `endUserRef`, `endUserAccount` and `payee` again. You get the original order with 200, even if the quote has expired since.',
           'Retries: retry 429 after `Retry-After`, and 503 after a short delay with backoff. Do not retry other 4xx errors without changing the request.',
-          'Webhooks: not implemented. Poll `GET /v1/orders/{id}` to follow an order.',
+          'Webhooks: receive each status change and a payment reminder, and verify the signature. Without them, poll `GET /v1/orders/{id}`.',
           'Pagination: not implemented. `GET /v1/orders` returns all of your orders.',
           'Amounts: keep the exact values the API returns; they are fixed when the order is created.',
         ],
@@ -681,7 +701,7 @@ export const docsEn = {
           'You poll order status and handle every terminal status: released, cancelled and expired.',
           'You show your end users only the all-in price and exact amounts.',
           'You know that the hosted pilot simulates settlement and that contracts are unaudited test deployments.',
-          'Before real funds: persistent storage, real escrow connection, webhooks, an external audit and licensing per country are still pending.',
+          'Before real funds: persistent storage, real escrow connection, an external audit and licensing per country are still pending.',
         ],
       },
     ],
@@ -784,11 +804,7 @@ export const docsEn = {
             'planned',
           ],
           ['Persistence', 'A database instead of memory.', 'planned'],
-          [
-            'Webhooks, SDK, integrator dashboard',
-            'Event delivery and client libraries.',
-            'planned',
-          ],
+          ['SDK, integrator dashboard', 'Client libraries and a web panel.', 'planned'],
         ],
       },
       frontend: {
@@ -1023,7 +1039,7 @@ export const docsEn = {
         'In the hosted pilot the order lifecycle is a simulation with synthetic escrow ids: the API can build and submit the escrow transactions on Stellar, but the pilot has not enabled it yet.',
         'State lives in memory. Restarting the API loses orders, balances and rewards.',
         'There is no balance top-up endpoint; balances come from the demo configuration.',
-        'No webhooks, no SDK and no pagination.',
+        'No SDK and no pagination.',
         'Disputes cannot be resolved through the API, and who resolves them is still an open product decision.',
         'Integrator routes are not rate limited and there is no request body size limit.',
         'Contracts are unaudited. The Stellar deployment predates the review fixes.',

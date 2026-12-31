@@ -11,7 +11,12 @@ import {
   type Group,
   type Param,
 } from '../../lib/docs/endpoints';
-import { FILE_TYPE, clientSamples } from '../../lib/docs/samples';
+import {
+  FILE_TYPE,
+  WEBHOOK_EXAMPLE,
+  clientSamples,
+  webhookSamples,
+} from '../../lib/docs/samples';
 import { toJson } from '../../lib/docs/highlight';
 import { useDocs, type Locale } from '../../i18n';
 import Icon from '../ui/Icon.astro';
@@ -34,6 +39,7 @@ const sections = [
   'limits',
   'endpoints',
   'explorer',
+  'webhooks',
   'sdk',
 ] as const;
 const groups: Group[] = ['public', 'integrator', 'lifecycle', 'merchant'];
@@ -340,6 +346,32 @@ const cols4 = [ui.name, ui.type, ui.required, ui.description];
       tabindex="0"
       class="min-h-16 overflow-x-auto rounded-[6px] border border-deep-line bg-deep p-3 font-mono text-[13px] text-deep-soft empty:hidden"
     ></pre>
+  </div>
+</section>
+
+<section id={`${p}-webhooks`}>
+  <h2>{s.webhooks.title}</h2>
+  <Prose p={s.webhooks.p} />
+  <CodeBlock
+    id="api-webhook"
+    code={toJson(WEBHOOK_EXAMPLE)}
+    lang="json"
+    label={`${ui.example} · ${ui.illustrative}`}
+    copy={ui.copy}
+    copied={ui.copied}
+    class="mt-4"
+  />
+  <Prose list={s.webhooks.list} />
+  <h3>{s.webhooks.verifyTitle}</h3>
+  <Prose p={s.webhooks.verify} />
+  <div class="mt-4">
+    <CodeTabs
+      group="api-webhook-verify"
+      title={s.webhooks.verifyTitle}
+      tabs={webhookSamples}
+      copy={ui.copy}
+      copied={ui.copied}
+    />
   </div>
 </section>
 

@@ -310,7 +310,7 @@ CI (`.github/workflows/ci.yml`) runs `pnpm typecheck`, `pnpm test` and the web b
 | Area | In code today | Planned |
 | --- | --- | --- |
 | Domain model | Countries, fiat currencies, rails, integrators, merchants, all-in quotes, QR payments, one order lifecycle (demo data) | — |
-| API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock, state in memory or PostgreSQL. Hosted for the pilot on Cloudflare Workers with PostgreSQL ([deployment](docs/deployment.md), [health check](https://kalea-pilot-api.moisescisnerosdl.workers.dev/health)) | Real Soroban escrow, webhooks, integrator SDK |
+| API | `/v1` integrator API (hashed API keys, corridors, quotes, orders, prefunded balance and fee debit), merchant SEP-10 login, simulated escrow lifecycle with a 7-day reward lock, state in memory or PostgreSQL, [signed webhooks](docs/order-lifecycle.md#webhooks). Hosted for the pilot on Cloudflare Workers with PostgreSQL ([deployment](docs/deployment.md), [health check](https://kalea-pilot-api.moisescisnerosdl.workers.dev/health)) | Real Soroban escrow, integrator SDK |
 | Web | B2B landing in English, Spanish and Portuguese, corridor quote demo, merchant dashboard (orders and rewards) | Integrator dashboard |
 | Escrow | Soroban escrow v1 with the review fixes, deployed on testnet ([Stellar (testnet)](#stellar-testnet)). Solana port deployed on devnet ([Solana (devnet)](#solana-devnet)). Neither is audited. | API integration, merchant reward vault and insurance fund contracts, external audit ([contracts/README.md](contracts/README.md)) |
 | Identity | Not implemented | KYC, liveness and social-proof providers behind ports |

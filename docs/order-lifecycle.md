@@ -132,6 +132,21 @@ The history of an order is append-only: the database refuses to change or delete
 - A rejected escrow has one entry. A payment window that only looks wrong to reconciliation rejects nothing and adds none.
 - Orders created before the history existed have no earlier entries.
 
+## Webhooks
+
+An integrator with an endpoint, set by an [operator](operator-guide.md#set-the-webhooks-of-an-integrator), receives:
+
+| Type | When |
+| --- | --- |
+| `order.status_changed` | Every change of status. Creating the order is not one: the integrator gets it in the response |
+| `order.payment_reminder` | Once, 90 seconds before `paymentDeadline`, while the order is `escrow_locked`. Not sent when a `mark_paid` transaction is already confirmed |
+
+- A change and its webhook are stored in one unit of work (`recordStatusChange` in `apps/api/src/webhooks.ts`), and another process sends it. A failed delivery never delays or changes an order.
+- A failed delivery is retried after 30 seconds, 2 and 10 minutes, and 1, 6 and 24 hours. Reminders go before the other deliveries, and one that did not arrive by the deadline is logged and deleted.
+- The address must be public and use `https`. It is checked again on every delivery, and redirects are not followed.
+- The body has the order id, its statuses, side and payment deadline, and `actionRequiredBy` (`end_user`, `merchant` or null). It holds no personal data.
+- The signature follows [Standard Webhooks](https://www.standardwebhooks.com). The [API documentation](https://getkalea.pages.dev/docs/#api-webhooks) has an example that verifies it.
+
 ## Rules for every transition
 
 - An order takes its price and amounts from an unexpired quote (valid for five minutes) and they never change afterwards. A quote creates at most one order.

@@ -142,6 +142,26 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE TRIGGER order_evidence_files_no_update BEFORE UPDATE ON order_evidence_files
      FOR EACH STATEMENT EXECUTE FUNCTION order_evidence_is_append_only()`,
   ],
+  [
+    `CREATE TABLE webhook_endpoints (
+      integrator_id text PRIMARY KEY REFERENCES integrators (id),
+      url text NOT NULL,
+      secret text NOT NULL
+    )`,
+    // Times are ISO 8601 in UTC, so byte order is time order. Without a next attempt, the delivery was given up.
+    `CREATE TABLE webhook_deliveries (
+      position bigserial,
+      id text PRIMARY KEY,
+      integrator_id text NOT NULL REFERENCES integrators (id),
+      order_id text NOT NULL REFERENCES orders (id),
+      type text NOT NULL,
+      body text NOT NULL,
+      attempts integer NOT NULL,
+      next_attempt_at text COLLATE "C"
+    )`,
+    `CREATE INDEX webhook_deliveries_due ON webhook_deliveries (next_attempt_at)
+     WHERE next_attempt_at IS NOT NULL`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */
