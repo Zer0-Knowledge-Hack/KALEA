@@ -1,6 +1,6 @@
 import { USDC_DECIMALS, isTerminalStatus, roundTo, type Order } from '@kalea/shared';
 import { externalRefOf } from '../escrow-terms.js';
-import { transitionEntry, type HistoryEntry } from './history.js';
+import { evidenceEntry, transitionEntry, type HistoryEntry } from './history.js';
 import type {
   CreditEntry,
   EventKey,
@@ -8,6 +8,7 @@ import type {
   IdempotencyRecord,
   IntegratorKey,
   MerchantAccount,
+  OrderEvidence,
   OrderTransaction,
   Persistence,
   Repositories,
@@ -28,6 +29,8 @@ const emptyState = () => ({
   orders: new Map<string, Order>(),
   transactions: new Map<string, OrderTransaction>(),
   history: [] as HistoryEntry[],
+  evidence: [] as OrderEvidence[],
+  evidenceFiles: new Map<string, Uint8Array>(),
   quotes: new Map<string, StoredQuote>(),
   idempotencyKeys: new Map<string, IdempotencyRecord>(),
   fees: [] as FeeEntry[],
@@ -156,6 +159,15 @@ function repositoriesOf(read: () => State, write: Write): Repositories {
         const entries = read().history.filter((e) => e.orderId === id);
         return copy(page ? entries.slice(page.offset, page.offset + page.limit) : entries);
       },
+    },
+    evidence: {
+      add: async (evidence, file) => {
+        append((s) => s.evidence, evidence);
+        put((s) => s.evidenceFiles, evidence.id, file);
+        append((s) => s.history, evidenceEntry(evidence));
+      },
+      byOrder: async (id) => copy(read().evidence.filter((e) => e.orderId === id)),
+      file: async (id) => copy(read().evidenceFiles.get(id)),
     },
     quotes: {
       get: async (id) => copy(read().quotes.get(id)),

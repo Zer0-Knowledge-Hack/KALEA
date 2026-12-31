@@ -9,7 +9,7 @@ import { escrowTermsOf, externalRefOf } from '../escrow-terms.js';
 import { createPgDatabase, type Database, type Sql } from './database.js';
 import { createMemoryPersistence } from './memory.js';
 import { migrate } from './migrations.js';
-import type { OrderTransaction, Persistence, Repositories, Seed } from './port.js';
+import type { OrderEvidence, OrderTransaction, Persistence, Repositories, Seed } from './port.js';
 import { createPostgresPersistence } from './postgres.js';
 
 const seed: Seed = {
@@ -114,6 +114,32 @@ async function stalled(p: Persistence, write: (repos: Repositories) => Promise<v
   return { done, finish, fail };
 }
 
+it('refuses to update or delete the records of evidence in the database', async () => {
+  const db = new PGlite();
+  cleanups.push(() => db.close());
+  const p = await createPostgresPersistence(pgliteDatabase(db));
+  await p.seed(seed);
+  await p.orders.save(order('a', 'disputed'), SEEDED);
+  const record: OrderEvidence = {
+    id: 'evd_1',
+    orderId: 'a',
+    actor: 'merchant',
+    category: 'other',
+    contentType: 'image/png',
+    size: 1,
+    hash: 'aa',
+    at: '2026-11-08T12:00:00.000Z',
+  };
+  await p.evidence.add(record, new Uint8Array([1]));
+  for (const statement of [
+    "UPDATE order_evidence SET order_id = 'b'",
+    'DELETE FROM order_evidence',
+    'TRUNCATE order_evidence CASCADE',
+  ])
+    await expect(db.query(statement)).rejects.toThrow(/append-only/);
+  expect(await p.evidence.byOrder('a')).toEqual([record]);
+});
+
 it('refuses to update or delete the history in the database', async () => {
   const db = new PGlite();
   cleanups.push(() => db.close());
@@ -212,6 +238,45 @@ describe.each(adapters)('%s persistence', (name, create) => {
     expect(await page(0, 2)).toEqual(['created', 'escrow_locked']);
     expect(await page(2, 2)).toEqual(['fiat_sent']);
     expect(await page(3, 2)).toEqual([]);
+  });
+
+  it('keeps the evidence of an order with its file and its history entry', async () => {
+    const p = await seeded();
+    await p.orders.save(order('ord_e', 'disputed'), SEEDED);
+    const evidence = (id: string, actor: OrderEvidence['actor'], hash: string): OrderEvidence => ({
+      id,
+      orderId: 'ord_e',
+      actor,
+      category: 'payment_receipt',
+      contentType: 'image/png',
+      size: 3,
+      hash,
+      at: '2026-11-08T12:00:00.000Z',
+    });
+    const bytes = new Uint8Array([0, 255, 128]);
+    const first = evidence('evd_1', 'merchant', 'aa');
+    await p.evidence.add(first, bytes);
+    await p.evidence.add(evidence('evd_2', 'integrator', 'aa'), bytes);
+
+    expect((await p.evidence.byOrder('ord_e')).map((e) => e.id)).toEqual(['evd_1', 'evd_2']);
+    expect((await p.evidence.byOrder('ord_e'))[0]).toEqual(first);
+    expect(await p.evidence.byOrder('ord_other')).toEqual([]);
+    expect(await p.evidence.file('evd_1')).toEqual(bytes);
+    expect(await p.evidence.file('evd_9')).toBeUndefined();
+    expect((await p.history.ofOrder('ord_e')).slice(1)).toMatchObject([
+      { reason: 'evidence_added', actor: 'merchant', evidenceHash: 'aa', to: 'disputed' },
+      { reason: 'evidence_added', actor: 'integrator', evidenceHash: 'aa', to: 'disputed' },
+    ]);
+
+    await expect(
+      p.transaction(async (repos) => {
+        await repos.evidence.add(evidence('evd_3', 'merchant', 'bb'), bytes);
+        throw new Error('rolled back');
+      }),
+    ).rejects.toThrow('rolled back');
+    expect(await p.evidence.byOrder('ord_e')).toHaveLength(2);
+    expect(await p.evidence.file('evd_3')).toBeUndefined();
+    expect(await p.history.ofOrder('ord_e')).toHaveLength(3);
   });
 
   it('lists the open orders of a network, oldest first', async () => {

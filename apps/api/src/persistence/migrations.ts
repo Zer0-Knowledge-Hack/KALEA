@@ -122,6 +122,24 @@ const MIGRATIONS: readonly (readonly string[])[] = [
     )`,
     `CREATE INDEX order_transactions_by_order ON order_transactions (order_id)`,
   ],
+  [
+    // The files are apart from their records, so that a file can be deleted later and its hash stays.
+    `CREATE TABLE order_evidence (
+      position bigserial,
+      id text PRIMARY KEY,
+      order_id text NOT NULL REFERENCES orders (id),
+      data jsonb NOT NULL
+    )`,
+    `CREATE INDEX order_evidence_by_order ON order_evidence (order_id, position)`,
+    `CREATE FUNCTION order_evidence_is_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+     BEGIN RAISE EXCEPTION 'order_evidence is append-only'; END $$`,
+    `CREATE TRIGGER order_evidence_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON order_evidence
+     FOR EACH STATEMENT EXECUTE FUNCTION order_evidence_is_append_only()`,
+    `CREATE TABLE order_evidence_files (
+      evidence_id text PRIMARY KEY REFERENCES order_evidence (id),
+      content bytea NOT NULL
+    )`,
+  ],
 ];
 
 /** Every writer takes this transaction-scoped lock, so units of work never interleave across instances. */
