@@ -190,6 +190,7 @@ export const ENDPOINTS: Endpoint[] = [
         errors: [
           'quote_expired',
           'quote_already_used',
+          'idempotency_key_reused',
           'account_cannot_receive_usdc',
           'no_merchant_capacity',
         ],
@@ -502,6 +503,7 @@ export const ERROR_CODES: { code: string; status: number }[] = [
   { code: 'no_merchant_capacity', status: 409 },
   { code: 'quote_expired', status: 409 },
   { code: 'quote_already_used', status: 409 },
+  { code: 'idempotency_key_reused', status: 409 },
   { code: 'account_cannot_receive_usdc', status: 409 },
   { code: 'order_not_disputed', status: 409 },
   { code: 'evidence_limit_reached', status: 409 },

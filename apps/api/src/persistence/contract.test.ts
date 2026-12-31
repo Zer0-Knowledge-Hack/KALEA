@@ -473,9 +473,14 @@ describe.each(adapters)('%s persistence', (name, create) => {
   const quoteOf = async (ctx: Awaited<ReturnType<typeof apiWith>>) =>
     (await (await ctx.call('/v1/quotes', { key: KEYS.wallet, body: buyBo })).json()).quote.id;
 
-  const orderFrom = (ctx: Awaited<ReturnType<typeof apiWith>>, quoteId: string) =>
+  const orderFrom = (
+    ctx: Awaited<ReturnType<typeof apiWith>>,
+    quoteId: string,
+    idempotencyKey = `idem_${quoteId}`,
+  ) =>
     ctx.call('/v1/orders', {
       key: KEYS.wallet,
+      headers: { 'Idempotency-Key': idempotencyKey },
       body: { quoteId, endUserRef: 'u', endUserAccount: END_USER },
     });
 
