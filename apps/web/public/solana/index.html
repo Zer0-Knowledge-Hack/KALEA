@@ -600,18 +600,27 @@
         return j.result;
       }
 
+      const CONFIG_SIZE_NEW = 203;
+      const CONFIG_SIZE_OLD = 235;
       function decodeConfig(d) {
-        if (!sameBytes(d, CONFIG_DISC)) throw new Error('Unexpected config account data');
+        if (
+          !sameBytes(d, CONFIG_DISC) ||
+          (d.length !== CONFIG_SIZE_NEW && d.length !== CONFIG_SIZE_OLD)
+        ) {
+          throw new Error('Unexpected config account data');
+        }
         let o = 8;
         const key = () => b58(d.subarray(o, (o += 32)));
         const admin = key();
         const hasPending = d[o++] === 1;
         const pending = hasPending ? key() : null;
+        const arbiter = key();
+        const operator = d.length === CONFIG_SIZE_OLD ? key() : null;
         return {
           admin,
           pending,
-          arbiter: key(),
-          operator: key(),
+          arbiter,
+          operator,
           mint: key(),
           reward: key(),
           insurance: key(),
@@ -649,7 +658,7 @@
           ) +
           row('Admin', link('address', c.admin, c.admin)) +
           row('Arbiter', link('address', c.arbiter, c.arbiter)) +
-          row('Operator', link('address', c.operator, c.operator)) +
+          (c.operator ? row('Operator', link('address', c.operator, c.operator)) : '') +
           row('USDC mint', link('address', c.mint, c.mint)) +
           row('Reward vault', link('address', c.reward, c.reward)) +
           row('Insurance fund', link('address', c.insurance, c.insurance)) +

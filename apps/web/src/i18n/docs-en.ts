@@ -173,7 +173,7 @@ export const docsEn = {
     submitTransaction: {
       summary: 'Submit a signed transaction',
       purpose:
-        'Takes the signed payload, checks it against what the API built, pays the network fee and submits it once. The order does not change here: it moves when the event of its escrow arrives. With `confirmed: false` the result is not known yet, so read the order instead of signing again.',
+        'Takes the signed payload, checks it against what the API built, pays the network fee and submits it once. The order does not change here: it moves when the event of its escrow arrives. With `confirmed: false` the result is not known yet: read the order for two minutes. If its status has not changed by then, build and sign a new transaction. The network refuses an action that already ran, so it never happens twice.',
     },
     orderEvent: {
       summary: 'Advance the order lifecycle (simulation)',

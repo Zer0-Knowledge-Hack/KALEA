@@ -171,7 +171,7 @@ export const docsPtBr: DocsDictionary = {
     submitTransaction: {
       summary: 'Enviar uma transação assinada',
       purpose:
-        'Recebe o conteúdo assinado, compara com o que a API construiu, paga a taxa da rede e o envia uma única vez. A ordem não muda aqui: ela muda quando chega o evento do seu escrow. Com `confirmed: false` o resultado ainda não é conhecido; consulte a ordem em vez de assinar de novo.',
+        'Recebe o conteúdo assinado, compara com o que a API construiu, paga a taxa da rede e o envia uma única vez. A ordem não muda aqui: ela muda quando chega o evento do seu escrow. Com `confirmed: false` o resultado ainda não é conhecido: consulte a ordem durante dois minutos. Se o status não tiver mudado até lá, construa e assine uma nova transação. A rede recusa uma ação que já foi executada, então ela nunca acontece duas vezes.',
     },
     orderEvent: {
       summary: 'Avançar o ciclo de vida da ordem (simulação)',

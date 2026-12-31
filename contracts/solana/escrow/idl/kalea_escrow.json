@@ -34,8 +34,8 @@
     {
       "name": "cancel",
       "docs": [
-        "`escrow_locked -> cancelled`: the counterparty (the recipient) or the operator acting for the integrator",
-        "cancels before fiat is sent. The full total goes back to the depositor."
+        "`escrow_locked -> cancelled`: the counterparty (the recipient) cancels before fiat is sent.",
+        "The full total goes back to the depositor."
       ],
       "discriminator": [232, 219, 223, 41, 219, 236, 220, 190],
       "accounts": [
@@ -273,10 +273,6 @@
       "args": [
         {
           "name": "arbiter",
-          "type": "pubkey"
-        },
-        {
-          "name": "operator",
           "type": "pubkey"
         }
       ]
@@ -689,6 +685,78 @@
       "args": []
     },
     {
+      "name": "retry_payout",
+      "docs": [
+        "Pays a deferred part of a release to the account fixed at lock. Anyone can call it. It fails, and the part",
+        "stays owed, while that account still cannot receive. The last payment closes the vault."
+      ],
+      "discriminator": [224, 103, 40, 78, 167, 0, 200, 238],
+      "accounts": [
+        {
+          "name": "mint"
+        },
+        {
+          "name": "order",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [111, 114, 100, 101, 114]
+              },
+              {
+                "kind": "account",
+                "path": "order.depositor",
+                "account": "Order"
+              },
+              {
+                "kind": "account",
+                "path": "order.external_ref",
+                "account": "Order"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [118, 97, 117, 108, 116]
+              },
+              {
+                "kind": "account",
+                "path": "order"
+              }
+            ]
+          }
+        },
+        {
+          "name": "depositor",
+          "writable": true
+        },
+        {
+          "name": "destination",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": {
+            "defined": {
+              "name": "PayoutKind"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "set_paused",
       "discriminator": [91, 60, 125, 192, 176, 225, 166, 218],
       "accounts": [
@@ -742,10 +810,6 @@
       "args": [
         {
           "name": "arbiter",
-          "type": "pubkey"
-        },
-        {
-          "name": "operator",
           "type": "pubkey"
         }
       ]
@@ -823,6 +887,14 @@
     {
       "name": "OrderReleased",
       "discriminator": [171, 232, 93, 217, 184, 222, 234, 29]
+    },
+    {
+      "name": "PayoutDeferred",
+      "discriminator": [170, 53, 25, 193, 9, 231, 59, 42]
+    },
+    {
+      "name": "PayoutRetried",
+      "discriminator": [160, 183, 37, 208, 115, 48, 30, 85]
     }
   ],
   "errors": [
@@ -885,6 +957,11 @@
       "code": 6011,
       "name": "SameVaults",
       "msg": "Reward vault and insurance fund must be different accounts"
+    },
+    {
+      "code": 6012,
+      "name": "NoDeferredPayout",
+      "msg": "This payout of the order is not deferred"
     }
   ],
   "types": [
@@ -917,10 +994,6 @@
           },
           {
             "name": "arbiter",
-            "type": "pubkey"
-          },
-          {
-            "name": "operator",
             "type": "pubkey"
           },
           {
@@ -959,10 +1032,6 @@
           },
           {
             "name": "arbiter",
-            "type": "pubkey"
-          },
-          {
-            "name": "operator",
             "type": "pubkey"
           },
           {
@@ -1116,6 +1185,28 @@
           {
             "name": "vault_bump",
             "type": "u8"
+          },
+          {
+            "name": "reward_vault",
+            "docs": [
+              "Token accounts of the config at lock. The payouts of this order go only to them."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "insurance_fund",
+            "type": "pubkey"
+          },
+          {
+            "name": "reward_owed",
+            "docs": [
+              "Parts of the release still in the vault because their account could not receive; 0 when nothing is owed."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "insurance_owed",
+            "type": "u64"
           }
         ]
       }
@@ -1221,6 +1312,80 @@
           },
           {
             "name": "insurance",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PayoutDeferred",
+      "docs": [
+        "A release could not pay this part, which stays in the order's vault until `retry_payout`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "order",
+            "type": "pubkey"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "PayoutKind"
+              }
+            }
+          },
+          {
+            "name": "destination",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PayoutKind",
+      "docs": ["A part of the release that can be deferred."],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Reward"
+          },
+          {
+            "name": "Insurance"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PayoutRetried",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "order",
+            "type": "pubkey"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "PayoutKind"
+              }
+            }
+          },
+          {
+            "name": "destination",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
             "type": "u64"
           }
         ]

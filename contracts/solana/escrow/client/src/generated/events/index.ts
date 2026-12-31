@@ -13,3 +13,5 @@ export * from './orderDisputed.ts';
 export * from './orderLocked.ts';
 export * from './orderRefunded.ts';
 export * from './orderReleased.ts';
+export * from './payoutDeferred.ts';
+export * from './payoutRetried.ts';

@@ -1,6 +1,8 @@
 packages:
   - apps/*
   - packages/*
+  - contracts/solana/escrow/client
+  - contracts/solana/escrow/scripts
 allowBuilds:
   bufferutil: false
   esbuild: true

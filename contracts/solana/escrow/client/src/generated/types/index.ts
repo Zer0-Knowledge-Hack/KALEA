@@ -6,4 +6,5 @@
  * @see https://github.com/codama-idl/codama
  */
 
+export * from './payoutKind.ts';
 export * from './status.ts';
