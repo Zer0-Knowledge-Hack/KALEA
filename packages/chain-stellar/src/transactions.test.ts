@@ -23,6 +23,8 @@ import {
   combineStellarResolution,
   createStellarFeeSponsor,
   createStellarSettlement,
+  createStellarKeyWallet,
+  createStellarWalletAuth,
   readStellarResolution,
   signStellarResolution,
   signStellarTransaction,
@@ -353,6 +355,19 @@ describe('sponsoring', () => {
     expect(sponsor.verify(tx.hash(), tx.signatures[0]!.signature)).toBe(true);
     const [entry] = (tx.operations[0] as any).auth;
     expect(entry.toXDR('base64')).toBe(payloadOf(signed.signedPayload).auth[0]!.toXDR('base64'));
+  });
+
+  it('completes the round trip of an action that its owner signs in a wallet', async () => {
+    const owner = createStellarKeyWallet(CHAIN, depositor.secret());
+    expect(await owner.account()).toBe(account(depositor));
+    const built = await settlement.buildRelease(ref, await owner.account());
+    const sponsored = await feeSponsor.sponsor(await owner.signTransaction(built), built);
+    await expect(settlement.submit(sponsored)).resolves.toMatchObject({ chain: CHAIN });
+    expect(network.sent).toHaveLength(1);
+
+    await expect(owner.signTransaction({ ...built, chain: 'stellar:pubnet' })).rejects.toThrow(
+      'This wallet signs for',
+    );
   });
 
   it('sponsors expire without any signature', async () => {
@@ -776,5 +791,21 @@ describe('submitting', () => {
     ])
       await expect(settlement.submit(candidate)).rejects.toThrow(TypeError);
     expect(network.sent).toHaveLength(0);
+  });
+});
+
+describe('the wallet of a key', () => {
+  it('signs in to the API, but not with the challenge of another account', async () => {
+    const auth = createStellarWalletAuth({
+      chain: CHAIN,
+      serverSecret: undefined,
+      homeDomain: 'localhost',
+    });
+    const owner = createStellarKeyWallet(CHAIN, depositor.secret());
+    const challenge = await auth.createChallenge(account(depositor));
+    expect(await auth.verifyChallenge(await owner.signMessage(challenge))).toBe(account(depositor));
+    await expect(owner.signMessage(await auth.createChallenge(account(recipient)))).rejects.toThrow(
+      'another account',
+    );
   });
 });
