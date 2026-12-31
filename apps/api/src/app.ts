@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import {
@@ -32,6 +33,7 @@ import {
   type AuthConfig,
 } from './auth.js';
 import { ApiError, notFound, onError, parseBody, parseQuery } from './errors.js';
+import { MAX_FILE_BYTES, createEvidence, evidenceQuerySchema, fileTooLarge } from './evidence.js';
 import { EVENT_TYPES, applyEvent, integratorView, mayRequest, merchantView } from './lifecycle.js';
 import {
   buildSchema,
@@ -76,7 +78,10 @@ export interface AppConfig extends AuthConfig, Partial<Pick<Seed, 'integrators' 
   trustedProxies: number;
   /** Per-IP fixed window for the public merchant sign-in routes. */
   authRateLimit: RateLimitConfig;
-  /** Fixed window per integrator or merchant, shared by the routes that build and submit order transactions. */
+  /**
+   * Fixed window per integrator or merchant, shared by the routes that build and submit order transactions. Evidence
+   * uploads have the same limit, counted apart.
+   */
   transactionRateLimit: RateLimitConfig;
   /**
    * Mid-market reference rates. The default adapter serves each corridor's configured `midRate` from `pricing`;
@@ -214,13 +219,17 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
   const rates = config.rates ?? createStaticRates(pricingTable, config.now);
   const auth = createAuth(persistence, config);
   const { requireIntegrator, requireMerchant, requireActor } = auth;
-  // Runs after `requireActor`: these routes read the network and spend the balance of the fee sponsor.
-  const limitTransactions = rateLimitBy<AppEnv>(config.transactionRateLimit, config.now, (c) => {
-    const actor = c.get('actor');
-    return actor.kind === 'integrator'
-      ? `integrator:${actor.integrator.id}`
-      : `merchant:${actor.merchant.id}`;
-  });
+  // These run after `requireActor`.
+  const limitByActor = () =>
+    rateLimitBy<AppEnv>(config.transactionRateLimit, config.now, (c) => {
+      const actor = c.get('actor');
+      return actor.kind === 'integrator'
+        ? `integrator:${actor.integrator.id}`
+        : `merchant:${actor.merchant.id}`;
+    });
+  // Its routes read the network and spend the balance of the fee sponsor.
+  const limitTransactions = limitByActor();
+  const limitEvidence = limitByActor();
 
   const integratorOf = (actor: Actor): Integrator => {
     if (actor.kind !== 'integrator') throw new ApiError(401, 'invalid_api_key', 'Invalid API key');
@@ -350,6 +359,8 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
     now: config.now,
     findOrder,
   });
+
+  const evidence = createEvidence({ persistence, now: config.now, findOrder });
 
   async function saveQuote(quote: StoredQuote) {
     await persistence.quotes.deleteExpired(
@@ -588,7 +599,11 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
       const { id } = await findOrder(persistence, c.req.param('id'), c.get('actor'));
       const { limit, cursor: offset } = parseQuery(c, historyQuerySchema);
       // One entry more tells whether there is a next page.
-      const entries = await persistence.history.ofOrder(id, { offset, limit: limit + 1 });
+      const entries = await persistence.history.ofOrder(id, {
+        offset,
+        limit: limit + 1,
+        evidenceOf: 'integrator',
+      });
       return c.json({
         history: entries.slice(0, limit),
         nextCursor: entries.length > limit ? historyCursor(offset + limit) : null,
@@ -623,6 +638,28 @@ export function createApp(overrides: Partial<AppConfig> = {}) {
           202,
         );
       },
+    )
+
+    // ---- Evidence of a dispute (integrator key or merchant JWT) ----------
+    .post(
+      '/orders/:id/evidence',
+      requireActor,
+      limitEvidence,
+      bodyLimit({
+        maxSize: MAX_FILE_BYTES,
+        onError: () => {
+          throw fileTooLarge();
+        },
+      }),
+      async (c) => {
+        const { category } = parseQuery(c, evidenceQuerySchema);
+        const file = new Uint8Array(await c.req.arrayBuffer());
+        const added = await evidence.add(c.req.param('id'), c.get('actor'), category, file);
+        return c.json({ evidence: added.evidence }, added.isNew ? 201 : 200);
+      },
+    )
+    .get('/orders/:id/evidence', requireActor, async (c) =>
+      c.json({ evidence: await evidence.list(c.req.param('id'), c.get('actor')) }),
     )
 
     // ---- Lifecycle simulation (integrator key or merchant JWT) -----------

@@ -86,6 +86,22 @@ export interface OrderTransaction {
   confirmed: boolean;
 }
 
+/** A file that a party added to a disputed order. */
+export interface OrderEvidence {
+  id: string;
+  orderId: string;
+  actor: 'integrator' | 'merchant';
+  category: 'payment_receipt' | 'account_statement' | 'conversation' | 'other';
+  /** Read from the content of the file. */
+  contentType: 'image/jpeg' | 'image/png' | 'application/pdf';
+  /** Bytes. */
+  size: number;
+  /** SHA-256 of the file, in lowercase hex. */
+  hash: string;
+  /** ISO 8601. */
+  at: string;
+}
+
 export interface Seed {
   integrators: readonly Integrator[];
   merchants: readonly Merchant[];
@@ -146,8 +162,21 @@ export interface Repositories {
   history: {
     /** Records something that did not change an order. Entries of changes come from `orders.save`. */
     recordRejection(entry: HistoryEntry & { outcome: 'rejected' }): Promise<void>;
-    /** Oldest first. `page` skips `offset` entries and returns at most `limit`; without it, every entry. */
-    ofOrder(orderId: string, page?: { offset: number; limit: number }): Promise<HistoryEntry[]>;
+    /**
+     * Oldest first. `page` skips `offset` entries and returns at most `limit`; without it, every entry. A page counts
+     * only what the party `evidenceOf` may see, which leaves out the evidence that the other party added.
+     */
+    ofOrder(
+      orderId: string,
+      page?: { offset: number; limit: number; evidenceOf: OrderEvidence['actor'] },
+    ): Promise<HistoryEntry[]>;
+  };
+  evidence: {
+    /** Stores the record, its file and its history entry. Records are never changed or deleted. */
+    add(evidence: OrderEvidence, file: Uint8Array): Promise<void>;
+    /** Oldest first. */
+    byOrder(orderId: string): Promise<OrderEvidence[]>;
+    file(id: string): Promise<Uint8Array | undefined>;
   };
   quotes: {
     get(id: string): Promise<StoredQuote | undefined>;
